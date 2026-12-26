@@ -70,7 +70,9 @@ export function rolesOf(operations: readonly Stateful[], places: Places): Map<St
     if (!methods.has(o.method)) methods.set(o.method, o);
     // Some paths differ only in what comes after "?" or "#"
     const key = `${o.method} ${path}`;
-    all.set(key, [...(all.get(key) ?? []), o]);
+    const same = all.get(key);
+    if (same === undefined) all.set(key, [o]);
+    else same.push(o);
   }
   const byId = new Map(operations.flatMap((o) => (o.id === undefined ? [] : [[o.id, o] as const])));
   const byPlace = new Map(operations.map((o) => [`${o.place.uri} ${JSON.stringify(o.place.pointer.map(String))}`, o]));
@@ -163,7 +165,8 @@ export function rolesOf(operations: readonly Stateful[], places: Places): Map<St
     // "/settings" is always there, but "/mocks/{name}" is only there once someone has put it
     const puts = put !== undefined && methods.has("GET") && bare(path).endsWith("}") && (documented || !made.has(path));
     if (!made.has(path) && !puts) continue;
-    for (const method of ["GET", "HEAD", "PUT", "PATCH", "DELETE"]) for (const o of all.get(`${method} ${path}`) ?? []) roles.set(o, { at: path, ...shownAt(path), ...(method === "PUT" && puts ? { puts } : {}) });
+    const shown = shownAt(path);
+    for (const method of ["GET", "HEAD", "PUT", "PATCH", "DELETE"]) for (const o of all.get(`${method} ${path}`) ?? []) roles.set(o, { at: path, ...shown, ...(method === "PUT" && puts ? { puts } : {}) });
   }
   for (const post of posts) {
     const at = below.get(shape(clean(post.path)));

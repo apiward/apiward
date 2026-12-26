@@ -32,13 +32,14 @@ describe("contracts made to be slow: mocks that remember", () => {
       "/strict/{id}": { parameters, get: { responses: { 200: { description: "OK", ...json({ $ref: "#/components/schemas/strict" }) } } } },
       "/few": { post: { requestBody: json({ type: "object" }), responses: { 201: { description: "Made", ...json({ $ref: "#/components/schemas/few" }) } } } },
       "/few/{id}": { parameters, get: { responses: { 200: { description: "OK", ...json({ $ref: "#/components/schemas/few" }) } } } },
+      ...Object.fromEntries(each(10_000, (i) => [`/same/{id}?${i}`, i === 0 ? one : { parameters, get: one.get }])),
       "/last/{id}": { parameters, get: { ...one.get, operationId: "last" } },
     };
     const graph = await openapiPack.assemble("mem:///a.json", new MemoryHost({ "mem:///a.json": JSON.stringify({ openapi: "3.1.0", info: { title: "A", version: "1" }, paths, components: { schemas: { wide, strict, few: { ...wide, properties: { ...wide.properties, id: { type: "string", pattern: "^\\d{2}$" } } } }, responses: { shared: { description: "OK", links: links((i) => i, 5000) } } } }) }));
     const kept = new Map<string, string>();
     let count = 0;
     const session: MockSession = { get: (k) => kept.get(k), set: (k, v) => (kept.set(k, v), true), delete: (k) => void kept.delete(k), next: () => count++ };
-    const mock = quick("made", () => openapiPack.mock!(graph, "3.1.0", { seed: 1, invalidStatus: 422, sessions: () => session }));
+    const mock = quick("made", () => openapiPack.mock!(graph, "3.1.0", { seed: 1, invalidStatus: 422, sessions: () => session }), 4000);
     const call = (method: string, path: string, body?: object) => {
       const found = mock.find(method, path);
       assert.ok(found !== undefined && "answer" in found, path);

@@ -98,7 +98,7 @@ export class Memory {
     const chosen = valuesOf(overlaid.draft);
     if (!("lost" in chosen)) [draft, values] = [overlaid.draft, chosen];
     // An example is the same each time, but the second order is another one. Unless the client chose the id itself
-    const isChosen = slots.some((s) => "path" in s && at(sent, s.path) !== undefined && at(sent, s.path) === at(draft.value, s.path));
+    const isChosen = slots.some((s) => "path" in s && this.sentAt(sent, s.path) !== undefined && this.sentAt(sent, s.path) === at(draft.value, s.path));
     if (!isFree(values) && !isChosen) {
       for (const next of this.others(draft, slots, answer.status, number, (n) => this.usual(request, like, { seed: seed(n), dynamic: true, code: answer.status }), (d) => {
         const v = valuesOf(d);
@@ -121,20 +121,27 @@ export class Memory {
     return isSaid ? this.located(answer, request, `${this.base(request)}${creation.address(values)}`) : answer;
   }
 
+  /** What was sent for a part of the answer, where one of the two can be wrapped. */
+  private sentAt(sent: unknown, path: readonly string[]): unknown {
+    return at(sent, path) ?? (isObj(sent) ? at(this.partsOf(sent)?.core, path.slice(-1)) : undefined);
+  }
+
   /** An answer with what was sent, also if the contract has an example: the generator takes over only what is small and has a name. */
   private overlaid(draft: Draft, slots: readonly Slot[], status: number, sent: unknown): { readonly draft: Draft; readonly lost: readonly string[] } {
     const { places, responses } = this.s;
     const schema = responses.schemaOf(status);
     const parts = isObj(sent) ? this.partsOf(sent) : undefined;
-    if (parts !== undefined && schema !== undefined && isObj(draft.value) && this.isSame(status)) {
+    if (parts !== undefined && schema !== undefined && isObj(draft.value) && this.isPart(schema)) {
+      const { names, open } = this.described(this.coresOf(schema));
+      const sentCore = open ? parts.core : Object.fromEntries(Object.entries(parts.core).filter(([name]) => names.has(name)));
       const said = this.partsOf(draft.value) ?? { core: {}, around: {} };
-      const value = this.wrapped({ ...said.around, ...parts.around }, { ...said.core, ...parts.core });
+      const value = this.wrapped({ ...said.around, ...parts.around }, { ...said.core, ...sentCore });
       const mended = mend(value, (v) => places.schemas.validate(schema, v, "output"), () => draft.value);
       const core = mended && this.core(mended.value);
-      if (mended !== undefined && isObj(core)) return { draft: { ...draft, value: mended.value }, lost: Object.keys(parts.core).filter((key) => Object.hasOwn(core, key) && !isWithin(parts.core[key], core[key])) };
+      if (mended !== undefined && isObj(core)) return { draft: { ...draft, value: mended.value }, lost: Object.keys(sentCore).filter((key) => Object.hasOwn(core, key) && !isWithin(sentCore[key], core[key])) };
     }
     const slot = slots.at(-1);
-    const id = slot !== undefined && "path" in slot ? at(sent, slot.path) : undefined;
+    const id = slot !== undefined && "path" in slot ? this.sentAt(sent, slot.path) : undefined;
     if (slot === undefined || !("path" in slot) || (typeof id !== "string" && typeof id !== "number")) return { draft, lost: [] };
     const other = { ...draft, value: withAt(draft.value, slot.path, id) };
     return { draft: this.validFor(status)(other) ? other : draft, lost: [] };
@@ -242,10 +249,10 @@ export class Memory {
     const { value, lost } = this.completed(where, values, isObj(said) && isObj(core) ? this.wrapped(said, this.placedAt(where, values, core, true)) : said);
     const shown = this.show(request, like, value, code);
     if (!isGood(shown)) return shown;
-    const id = isObj(core) ? idAmong(where, Object.keys(core)) : undefined;
     const now = this.core(value);
-    const isMoved = id !== undefined && isObj(core) && isObj(now) && now[id] !== core[id] && !lost.includes(id);
-    const answer = this.told(isMoved ? warned(shown, `The mock sets "${id}" to what the address says`, "body") : shown, lost, like?.value);
+    const id = isObj(core) ? idAmong(where, Object.keys(core)) : undefined;
+    const moved = isObj(core) && isObj(now) ? [...new Set([...(id === undefined ? [] : [id]), ...namesIn(where)])].filter((name) => Object.hasOwn(core, name) && now[name] !== core[name] && !lost.includes(name)) : [];
+    const answer = this.told(moved.length > 0 ? warned(shown, `The mock sets ${quoted(moved)} to what the address says`, "body") : shown, lost, like?.value);
     if (!session.set(key, JSON.stringify(value))) return full();
     return answer.status === 201 && headerOf(answer.headers, "location") !== undefined ? this.located(answer, request, request.path) : answer;
   }
@@ -262,13 +269,15 @@ export class Memory {
     // It stays at its address
     const id = idAmong(where, Object.keys(old));
     const changed = this.core(whole);
-    const isMoved = id !== undefined && isObj(changed) && changed[id] !== old[id];
-    const { value: next, lost } = this.completed(where, values, isMoved && isObj(whole) ? this.wrapped(whole, { ...changed, [id]: old[id] }) : whole);
+    const fixed = [...(id === undefined ? [] : [id]), ...namesIn(where).slice(0, -1).filter((name, i) => name !== id && Object.hasOwn(old, name) && String(old[name]) === values[i])];
+    const moved = isObj(changed) ? fixed.filter((name) => changed[name] !== old[name]) : [];
+    const { value: next, lost } = this.completed(where, values, moved.length > 0 && isObj(whole) && isObj(changed) ? this.wrapped(whole, { ...changed, ...Object.fromEntries(moved.map((name) => [name, old[name]])) }) : whole);
     const shown = this.show(request, like, next, responses.notNew());
     if (!isGood(shown)) return shown;
     const answer = this.told(shown, lost, like?.value);
     if (!session.set(key, JSON.stringify(next))) return full();
-    return isMoved && Object.hasOwn(sent.core, id) ? warned(answer, `The mock keeps "${id}" as it was, as the resource stays at its address`, "body") : answer;
+    const told = moved.filter((name) => Object.hasOwn(sent.core, name));
+    return told.length > 0 ? warned(answer, `The mock keeps ${quoted(told)} as before, as the resource stays at its address`, "body") : answer;
   }
 
   /** The resource itself, without what is around it. */
@@ -287,6 +296,18 @@ export class Memory {
     const { shown, wrapper } = this.s.role;
     if (shown === undefined) return [];
     return wrapper === undefined ? [shown] : (this.described([shown]).names.get(wrapper) ?? []);
+  }
+
+  /** Whether the schema of an answer has only properties of the resource. */
+  private isPart(schema: Place): boolean {
+    const [own, shown] = [this.described(this.coresOf(schema)).names, this.described(this.coreSchemas).names];
+    return own.size > 0 && [...own.keys()].every((name) => shown.has(name));
+  }
+
+  /** What an answer says about the resource itself, if it is wrapped as when it is shown. */
+  private coresOf(schema: Place): readonly Place[] {
+    const { wrapper } = this.s.role;
+    return wrapper === undefined ? [schema] : (this.described([schema]).names.get(wrapper) ?? []);
   }
 
   private described(schemas: readonly Place[]): { readonly names: ReadonlyMap<string, readonly Place[]>; readonly open: boolean } {
@@ -439,7 +460,10 @@ export class Memory {
   /** What was sent, where the resource has it, and with what the answer says. */
   private placed(answer: Obj, sent: Obj): unknown {
     const [said, given] = [answer, sent].map((value) => this.partsOf(value) ?? { core: {}, around: {} }) as [Parts, Parts];
-    return this.wrapped({ ...given.around, ...said.around }, { ...given.core, ...said.core });
+    // An example of the answer is about another one, but the new id is only there
+    const { creates } = this.s.role;
+    const id = creates === undefined ? undefined : idAmong(creates.at, Object.keys(said.core));
+    return this.wrapped({ ...said.around, ...given.around }, { ...said.core, ...given.core, ...(id === undefined ? {} : { [id]: said.core[id] }) });
   }
 
   /** What a body says of the resource, which can be wrapped there or not. A real service passes over names that it doesn't know. Undefined if it knows none. */
@@ -459,6 +483,7 @@ export class Memory {
   }
 }
 
+const quoted = (names: readonly string[]) => names.map((name) => JSON.stringify(name)).join(" and ");
 const nameAt = (path: readonly PointerSegment[]) => JSON.stringify(path.map(String));
 
 /** Whether something is still there: more can have been added to it. */

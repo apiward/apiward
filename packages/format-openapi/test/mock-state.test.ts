@@ -697,4 +697,33 @@ describe("mock with state: what is made", () => {
       assert.deepEqual([new Set(made.map((m) => m.json.id)).size, made.flatMap(told)], [150, []], JSON.stringify(id));
     }
   });
+
+  it("gets the 409 for an id that the client chose, whichever of the two is wrapped", async () => {
+    const wrapped = { type: "object", required: ["data"], properties: { data: ref("T") } };
+    const { call } = await mockOf({ "/t": { post: { ...post(ok(wrapped)), responses: { 201: ok(wrapped), 409: { description: "There" } } } }, "/t/{id}": item(wrapped) }, { schemas: { T } });
+    assert.deepEqual([1, 2].map(() => call("POST", "/t", { id: "a", product: "p" }).status), [201, 409]);
+  });
+
+  it("has what was sent, also if the answer is shorter and has an example", async () => {
+    const Long = { type: "object", properties: { ...T.properties, note: { type: "string" } } };
+    const { call } = await mockOf({ "/t": { post: post(ok(ref("T"), { example: { id: "ex", product: "chair" } })) }, "/t/{id}": item(ref("Long")) }, { schemas: { T: { ...T, additionalProperties: false }, Long } });
+    assert.deepEqual(call("POST", "/t", { product: "lamp", note: "n" }).json, { id: "ex", product: "lamp" });
+    assert.deepEqual(call("GET", "/t/ex").json, { id: "ex", product: "lamp", note: "n" });
+  });
+
+  it("belongs to what the address says, however often it is put", async () => {
+    const Order = { type: "object", properties: { id: { type: "string" }, shop: { type: "string" }, color: { type: "string" } } };
+    const { parameters: _, ...rest } = item(ref("Order"));
+    const { call } = await mockOf({ "/shops/{shop}/o/{id}": { parameters: [param("shop"), param("id")], ...rest } }, { schemas: { Order } });
+    for (let i = 0; i < 3; i++) {
+      const put = call("PUT", "/shops/s1/o/a", { id: "a", shop: "s2", color: "red" });
+      assert.deepEqual([put.json, told(put).length], [{ id: "a", shop: "s1", color: "red" }, 1]);
+    }
+  });
+
+  it("is shown in a type that the mock can write, if the client takes it", async () => {
+    const { call } = await mockOf({ "/t/{id}": { ...item(), get: { responses: { 200: { description: "OK", content: { "text/plain": { example: "other" }, "application/json": { schema: ref("T") } } } } } } }, { schemas: { T } });
+    call("PUT", "/t/a", { product: "lamp" });
+    assert.deepEqual(call("GET", "/t/a", undefined, { accept: "text/plain, application/json;q=0.9" }).json, { id: "a", product: "lamp" });
+  });
 });

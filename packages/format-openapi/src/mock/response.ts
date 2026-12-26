@@ -197,7 +197,9 @@ export class Responses {
     // Clients read how long to wait from either place
     const wait = (status === 429 || status === 503) && /^\d{1,9}$/.test(headers["retry-after"] ?? "") ? Number(headers["retry-after"]) : undefined;
     let failed: MockAnswer | undefined;
-    for (const m of accepted) {
+    // What is remembered can't be written in every type
+    const ordered = more.stored === undefined ? accepted : [...accepted.filter((m) => isWritable(m.type)), ...accepted.filter((m) => !isWritable(m.type))];
+    for (const m of ordered) {
       const body = this.body(m, status, wanted, more, wait);
       // What was asked for by name may be in another media type
       if ("text" in body) {
@@ -313,7 +315,7 @@ export class Responses {
   private body({ type, place }: Media, status: number, wanted: Wanted, { like, refusal, stored }: More, wait?: number): Body {
     const schema = step(place, "schema");
     if (stored !== undefined) {
-      if (!isJsonType(type) && !/(?:^|[/+-])yaml$/.test(mediaType(type) ?? "")) return { ...this.body({ type, place }, status, wanted, { ...(like !== undefined ? { like } : {}) }, wait), warning: `The mock can't write what it remembers as ${type}, so this answer is about something else` };
+      if (!isWritable(type)) return { ...this.body({ type, place }, status, wanted, { ...(like !== undefined ? { like } : {}) }, wait), warning: `The mock can't write what it remembers as ${type}, so this answer is about something else` };
       if (schema === undefined) return { text: json(stored.value) };
       const mended = this.shown(schema, stored.value, wanted, like);
       const { value, errors } = mended ?? this.generate(schema, { ...wanted, dynamic: true }, like);
@@ -382,6 +384,7 @@ export const about = (message: string, where = "response"): MockIssue => ({ rule
 
 /** Also for a type that can be any, which is sent as JSON. */
 export const isJsonType = (type: string): boolean => isJson(mediaType(concrete(type)) ?? "");
+const isWritable = (type: string) => isJsonType(type) || /(?:^|[/+-])yaml$/.test(mediaType(type) ?? "");
 const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
 
 /** Clients refuse headers that are too long. */
