@@ -65,9 +65,9 @@ describe("rule packs (extends: local paths and npm, apiward.lock)", () => {
     const rules = (severity: string) => `rules:\n  a/x: { given: "$.info", severity: ${severity}, message: x, then: { field: title, function: truthy } }\n`;
     const npm = "node_modules/nested";
     write(`${npm}/package.json`, '{ "name": "nested", "version": "1.0.0" }');
-    write(`${npm}/apiward-pack.yaml`, "name: nested\nversion: 1.0.0\nextends: [./a, ./style.yaml]\nrules:\n  nested/m: { module: ./own/m.js }\n");
+    write(`${npm}/apiward-pack.yaml`, "name: nested\nversion: 1.0.0\nextends: [./a, ./style.yaml]\nrules:\n  nested/m: { module: './own/m%201.js#v1' }\n");
     const module = (body: string) => `export default { id: "nested/m", why: "x", message: "x", given: { type: "Info" }, check: () => { ${body} } };\n`;
-    write(`${npm}/own/m.js`, module(""));
+    write(`${npm}/own/m 1.js`, module(""));
     write(`${npm}/a/apiward-pack.yaml`, "name: a\nversion: 1.0.0\nextends: [../b/apiward-pack.yaml]\n");
     write(`${npm}/b/apiward-pack.yaml`, `name: b\nversion: 1.0.0\n${rules("warn")}`);
     const style = (severity: string) => `rules:\n  title: { given: "$.info", severity: ${severity}, then: { field: title, function: truthy } }\n`;
@@ -77,7 +77,7 @@ describe("rule packs (extends: local paths and npm, apiward.lock)", () => {
     const check = () => run("check", "--config", "nested");
     assert.match(check().stderr, /wrote apiward\.lock/);
     assert.equal(check().status, 0);
-    for (const [file, was, now] of [["b/apiward-pack.yaml", rules("warn"), rules("off")], ["style.yaml", style("warn"), style("off")], ["own/m.js", module(""), module("return;")]] as const) {
+    for (const [file, was, now] of [["b/apiward-pack.yaml", rules("warn"), rules("off")], ["style.yaml", style("warn"), style("off")], ["own/m 1.js", module(""), module("return;")]] as const) {
       const text = file !== "b/apiward-pack.yaml" ? [was, now] : [was, now].map((r) => `name: b\nversion: 1.0.0\n${r}`);
       write(`${npm}/${file}`, text[1] as string);
       const r = check();
