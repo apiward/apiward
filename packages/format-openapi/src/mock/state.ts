@@ -62,7 +62,7 @@ export interface Role {
   readonly wrapper?: string;
 }
 
-const clean = (path: string) => path.split(/[?#]/, 1)[0] as string;
+export const clean = (path: string) => path.split(/[?#]/, 1)[0] as string;
 /** Some write "/orders/" and "/orders/{id}/". */
 const bare = (path: string) => (path.endsWith("/") ? path.slice(0, -1) : path);
 /** Two paths can have other names for the same places. */
