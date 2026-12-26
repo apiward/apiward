@@ -1,7 +1,7 @@
 /** Every reason for an answer that comes from the service, and not from an API that it mocks. A name never changes its meaning. */
 export const MOCK_CODES = {
   NOTHING_SENT: "The request has no body",
-  INVALID_NAME: "This can't be the name of a mock",
+  INVALID_NAME: "This can't be the name of a mock or a session",
   TOKEN_REQUIRED: "There is no token, or not the right one",
   LOCAL_ONLY: "Without a token, the service only answers to localhost",
   NOT_FOUND: "There is nothing at this path, or no mock with this name",
