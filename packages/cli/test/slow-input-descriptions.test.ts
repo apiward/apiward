@@ -219,6 +219,6 @@ describe("text made to be slow: descriptions and configs", () => {
     const { issues } = await check([{ id: "a", entry: "mem:///a.json" }], { host: new MemoryHost({ "mem:///a.json": text }), packs });
     assert.ok(cpuTime() - start < 5000, `${cpuTime() - start} ms`);
     const found = issues.filter((i) => i.ruleId === "oas3.1/schema-valid");
-    assert.deepEqual([found.length, found.every((i) => i.message.length < 1000), new Set(found.map((i) => i.fingerprint)).size], [5000, true, 5000]);
+    assert.deepEqual([found.length, found.every((i) => i.message.length < 3000), new Set(found.map((i) => i.fingerprint)).size], [5000, true, 5000]);
   });
 });

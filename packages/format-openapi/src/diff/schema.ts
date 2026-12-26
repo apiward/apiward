@@ -40,6 +40,8 @@ const SPARE_LAYERS = 2_000_000;
  * More for a large description: Microsoft Graph (26 MB) needs 300,000. */
 const MIN_STEPS = 400_000;
 const STEPS_PER_CHARACTER = 0.1;
+/** Names on the ways to all changes together, which need memory. */
+const MOST_NAMES = 10_000_000;
 /** A pair that was compared before. */
 const CHEAP_STEP = 0.02;
 /** The same, on the way through all parts of a schema to report their changes. */
@@ -795,6 +797,7 @@ export class SchemaDiffer {
   /** Nested shared components already reported, per direction, across all operations. */
   private readonly anchored = new PairGuard();
   private spareSteps = MIN_STEPS;
+  private spareNames = MOST_NAMES;
   /** Compared components with a `discriminator`: a value can be any schema that extends them with `allOf`. */
   private readonly parents: { readonly b: Located; readonly a: Located; readonly dir: Dir }[] = [];
   /** References that lead nowhere in either version, so that what is behind them wasn't compared. */
@@ -819,7 +822,8 @@ export class SchemaDiffer {
     this.walk(b0, a0, dir, true, (local, way, anchor) => {
       if (local.length === 0) return true;
       const prefix = namesOf(way);
-      this.step(prefix.length * local.length);
+      this.spareNames -= prefix.length * local.length;
+      if (this.spareNames < 0) throw new DiffProblem("too many schemas changed that are nested very deeply, so that there is no room for the ways to all of them");
       this.step(local.length * CHANGE_STEP);
       for (const c of local) {
         const path = prefix.length === 0 ? c.path : [...prefix, ...c.path];

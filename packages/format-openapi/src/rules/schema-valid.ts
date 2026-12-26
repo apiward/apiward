@@ -377,7 +377,8 @@ function describe(path: readonly PointerSegment[], message: string): string {
 }
 
 /** `paths["/orders"].get.parameters[0]`: easier to read than a JSON pointer. */
-const LONGEST_NAME = 200;
+/** Far longer than real ones: a message is part of the fingerprint, so baselines have it. */
+const LONGEST_NAME = 2000;
 
 export function readablePath(path: readonly PointerSegment[]): string {
   let out = "";
