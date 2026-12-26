@@ -1,9 +1,10 @@
 /** Answers one request with what its session remembers, and remembers what the request changes. */
-import type { Like, MockAnswer, MockRequest, MockSession, PointerSegment } from "@apiward/engine";
+import { fingerprint, type Like, type MockAnswer, type MockRequest, type MockSession, type PointerSegment } from "@apiward/engine";
 import { at, leaveOut, mend, mergePatch, nameIn, withAt } from "./json.ts";
 import { flag, isObj, text, type Obj, type Place, type Places } from "./place.ts";
 import { pairsOf } from "./read.ts";
-import { headerOf, mediaType, type RequestCheck } from "./request.ts";
+import { isKeyItself } from "../repeat-key.ts";
+import { headerOf, mediaType, WITH_SESSION, type RequestCheck } from "./request.ts";
 import { about, problem, type Responses } from "./response.ts";
 import { decoded } from "./route.ts";
 import { idAmong, keyOf, meansId, namesIn, parsed, slotsOf, valuesFor, type Creation, type Made, type Role, type Slot } from "./state.ts";
@@ -25,6 +26,12 @@ export interface Situation {
 interface Parts {
   readonly core: Obj;
   readonly around: Obj;
+}
+
+/** An answer that is given again. */
+interface Answered extends Pick<MockAnswer, "status" | "headers" | "body"> {
+  /** Of the request. */
+  readonly print: string;
 }
 
 /** An answer to a POST, before it is sent. */
@@ -53,11 +60,61 @@ export class Memory {
   }
 
   answer(request: MockRequest, sent: ReadonlyMap<string, string>, like: Like | undefined): MockAnswer {
-    const { role } = this.s;
+    const { role, method } = this.s;
     const path = this.valuesOf(sent);
-    if (role.creates !== undefined) return this.create(role.creates, request, path, like);
-    if (role.makesUnknown === true) return warned(this.usual(request, like), `Nothing in the answer of ${this.s.label} says where the new resource is, so the mock doesn't remember it. A link in the contract can say it`);
+    if (method === "POST") return this.once(request, () => this.made(request, path, like));
     return role.at === undefined ? this.usual(request, like) : this.use(role.at, request, path, like);
+  }
+
+  /** The first answer again, if the request has the same key as one before. Only for a key that the contract has. */
+  private once(request: MockRequest, make: () => MockAnswer): MockAnswer {
+    const { session, responses, places, label } = this.s;
+    const query = pairsOf(request.query);
+    const found = this.repeatKey(request, query);
+    if (found === undefined) return make();
+    const key = JSON.stringify([label, found.key]);
+    // What it asks of the mock itself can be different, such as no answer. Clients make up a new boundary for each form
+    const boundary = /^multipart\/.*?;\s*boundary="?([^";]+)/is.exec(request.headers["content-type"] ?? "")?.[1];
+    const print = fingerprint([request.path, JSON.stringify(query.filter(([name]) => !WITH_SESSION.includes(name))), boundary === undefined ? request.body : request.body.replaceAll(boundary, "")]);
+    const before = parsed(session.answered(key) ?? "") as Answered | undefined;
+    if (before !== undefined && before.print !== print) return responses.error(request, 422, "The key was used before", `another request had the same "${found.name}", and only the same request can have it again`);
+    // The contract can have changed since
+    const schema = before === undefined ? undefined : responses.schemaOf(before.status, before.headers["content-type"] ?? "");
+    const value = before === undefined ? undefined : parsed(before.body);
+    if (before !== undefined && (schema === undefined || value === undefined || places.schemas.validateExample(schema, value, "output").every((e) => e.unchecked === true))) {
+      return { status: before.status, headers: { ...before.headers, "idempotent-replayed": "true" }, body: before.body };
+    }
+    const answer = make();
+    if (isGood(answer)) session.remember(key, JSON.stringify({ print, status: answer.status, headers: answer.headers, body: answer.body } satisfies Answered));
+    return answer;
+  }
+
+  /** Such as `Idempotency-Key`, or `clientToken` in the body. */
+  private repeatKey(request: MockRequest, query: ReturnType<typeof pairsOf>): { readonly name: string; readonly key: string } | undefined {
+    const { check, places } = this.s;
+    const keys = check.parameters.filter((p) => isKeyItself(p.name));
+    const inQuery = new Map(keys.some((p) => p.in === "query") ? query : []);
+    for (const { in: where, name } of keys) {
+      const key = where === "header" ? headerOf(request.headers, name) : where === "query" ? inQuery.get(name) : undefined;
+      if (key !== undefined && key !== "") return { name, key };
+    }
+    const media = check.mediaFor(mediaType(request.headers["content-type"]));
+    const schema = media && places.at(media.place, "schema");
+    const names = [...keys.filter((p) => p.in === "formData").map((p) => p.name), ...(schema === undefined ? [] : [...this.described([schema]).names.keys()].filter(isKeyItself))];
+    // Large bodies are only read again if there can be a key
+    const sent = names.length === 0 ? undefined : check.bodyOf(request);
+    for (const name of names) {
+      const key = isObj(sent) && Object.hasOwn(sent, name) ? sent[name] : undefined;
+      if (typeof key === "string" && key !== "") return { name, key };
+    }
+    return undefined;
+  }
+
+  private made(request: MockRequest, path: ReadonlyMap<string, string>, like: Like | undefined): MockAnswer {
+    const { creates, makesUnknown } = this.s.role;
+    if (creates !== undefined) return this.create(creates, request, path, like);
+    if (makesUnknown !== true) return this.usual(request, like);
+    return warned(this.usual(request, like), `Nothing in the answer of ${this.s.label} says where the new resource is, so the mock doesn't remember it. A link in the contract can say it`);
   }
 
   /** The values of the path, as plain text. */

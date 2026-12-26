@@ -14,7 +14,11 @@ const LIMITS: SessionLimits = { sessions: 1000, resources: 10_000, each: 20_000_
 interface Session {
   readonly resources: Map<string, string>;
   readonly counts: Map<string, number>;
+  /** By the key of the request. The oldest ones make room for resources. */
+  readonly answers: Map<string, string>;
   size: number;
+  /** Of the answers alone. */
+  answersSize: number;
 }
 
 export class Sessions {
@@ -41,6 +45,8 @@ export class Sessions {
         for (const [key, json] of this.use(name)?.resources ?? []) if (key.startsWith(at(start))) out.push(json);
         return out;
       },
+      answered: (key) => this.use(name)?.answers.get(at(key)),
+      remember: (key, answer) => this.remember(name, at(key), answer),
       next: (key) => {
         const { counts } = this.use(name) ?? this.add(name);
         const count = counts.get(at(key)) ?? 0;
@@ -71,7 +77,7 @@ export class Sessions {
   }
 
   private add(name: string): Session {
-    const session: Session = { resources: new Map(), counts: new Map(), size: 0 };
+    const session: Session = { resources: new Map(), counts: new Map(), answers: new Map(), size: 0, answersSize: 0 };
     this.all.set(name, session);
     if (this.all.size > this.limits.sessions) this.forgetOldest();
     return session;
@@ -81,12 +87,42 @@ export class Sessions {
     const session = this.use(name) ?? this.add(name);
     const before = session.resources.get(key);
     const more = key.length + json.length - (before === undefined ? 0 : key.length + before.length);
-    if (session.size + more > this.limits.each || (before === undefined && session.resources.size >= this.limits.resources)) return false;
+    if (session.size - session.answersSize + more > this.limits.each || (before === undefined && session.resources.size >= this.limits.resources)) return false;
+    while (session.size + more > this.limits.each) this.forgetAnswer(session);
     session.resources.set(key, json);
+    this.grow(session, more);
+    return true;
+  }
+
+  private remember(name: string, key: string, answer: string): void {
+    const session = this.use(name) ?? this.add(name);
+    const more = key.length + answer.length;
+    this.forgetAnswer(session, key);
+    if (session.size - session.answersSize + more > this.limits.each) return;
+    while (session.answers.size >= this.limits.resources || session.size + more > this.limits.each) this.forgetAnswer(session);
+    session.answers.set(key, answer);
+    session.answersSize += more;
+    this.grow(session, more);
+  }
+
+  private grow(session: Session, more: number): void {
     session.size += more;
     this.size += more;
+    if (this.size <= this.limits.all) return;
+    // Resources of other tests are worth more than answers that may be asked for again
+    for (const s of this.all.values()) while (this.size > this.limits.all && s.answers.size > 0) this.forgetAnswer(s);
     while (this.size > this.limits.all && this.all.size > 1) this.forgetOldest();
-    return true;
+  }
+
+  /** The oldest, if none is named. */
+  private forgetAnswer(session: Session, key = session.answers.keys().next().value): void {
+    const answer = key === undefined ? undefined : session.answers.get(key);
+    if (key === undefined || answer === undefined) return;
+    const size = key.length + answer.length;
+    session.answers.delete(key);
+    session.answersSize -= size;
+    session.size -= size;
+    this.size -= size;
   }
 
   private remove(name: string, key: string): void {

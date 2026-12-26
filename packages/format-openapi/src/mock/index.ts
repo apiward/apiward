@@ -258,7 +258,8 @@ class Operation implements MockListing {
       like = schemas.together(() => this.likeOf(request, path));
     }
     // An invalid one was refused above, as a real service does before it does anything
-    const { role } = this;
+    // Any POST can have a key that makes it safe to repeat
+    const role = this.role ?? (this.method === "POST" ? {} : undefined);
     // Who asks for a certain answer gets it, and nothing is remembered
     const session = role === undefined || wanted.code !== undefined || wanted.example !== undefined ? undefined : this.options.sessions?.(wanted.session ?? DEFAULT_SESSION);
     const made: MockAnswer = schemas.together(() => (role === undefined || session === undefined ? responses.answer(request, wanted, like === undefined ? {} : { like }) : this.remembered({ places: this.places, check, responses, role, session, wanted: { ...wanted, seed: wanted.seed ?? this.options.seed }, method: this.method, path: this.path, label: this.label }, request, path, like)));

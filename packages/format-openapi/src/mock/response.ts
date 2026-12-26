@@ -106,8 +106,8 @@ export class Responses {
     return this.has(status) || this.all.has("4XX") || (this.all.has("default") && [...this.all.keys()].some((k) => /^[23]/.test(k)));
   }
 
-  /** The contract's own 404 or 409 about a resource, or a problem. */
-  error(request: MockRequest, status: 404 | 409, title: string, reason: string): MockAnswer {
+  /** The contract's own error about a resource or a key, or a problem. */
+  error(request: MockRequest, status: 404 | 409 | 422, title: string, reason: string): MockAnswer {
     const own = this.hasError(status) ? this.answer(request, { code: status, dynamic: false }, { anyType: true }) : undefined;
     if (own?.status !== status || own.reason !== undefined) return problem(status, title, reason);
     const { source: _, ...rest } = own;
@@ -119,10 +119,10 @@ export class Responses {
     return response && this.places.entries(response, "headers").find(([n]) => n.toLowerCase() === name)?.[1];
   }
 
-  /** The schema of the JSON in an answer. */
-  schemaOf(status: number): Place | undefined {
+  /** The schema of the JSON in an answer, or of the media type that was sent. */
+  schemaOf(status: number, sent?: string): Place | undefined {
     const chosen = this.choose(status);
-    const media = chosen && this.media(chosen.place).find((m) => isJsonType(m.type));
+    const media = chosen && this.media(chosen.place).find((m) => isJsonType(m.type) && (sent === undefined || concrete(m.type) === sent));
     return media && this.places.at(media.place, "schema");
   }
 

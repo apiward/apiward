@@ -38,7 +38,7 @@ describe("contracts made to be slow: mocks that remember", () => {
     const graph = await openapiPack.assemble("mem:///a.json", new MemoryHost({ "mem:///a.json": JSON.stringify({ openapi: "3.1.0", info: { title: "A", version: "1" }, paths, components: { schemas: { wide, strict, few: { ...wide, properties: { ...wide.properties, id: { type: "string", pattern: "^\\d{2}$" } } } }, responses: { shared: { description: "OK", links: links((i) => i, 5000) } } } }) }));
     const kept = new Map<string, string>();
     let count = 0;
-    const session: MockSession = { get: (k) => kept.get(k), set: (k, v) => (kept.set(k, v), true), delete: (k) => void kept.delete(k), list: (start) => [...kept].flatMap(([k, v]) => (k.startsWith(start) ? [v] : [])), next: () => count++ };
+    const session: MockSession = { get: (k) => kept.get(k), set: (k, v) => (kept.set(k, v), true), delete: (k) => void kept.delete(k), list: (start) => [...kept].flatMap(([k, v]) => (k.startsWith(start) ? [v] : [])), answered: () => undefined, remember: () => undefined, next: () => count++ };
     const mock = quick("made", () => openapiPack.mock!(graph, "3.1.0", { seed: 1, invalidStatus: 422, sessions: () => session }), 4000);
     const call = (method: string, path: string, body?: object) => {
       const found = mock.find(method, path);
@@ -69,11 +69,25 @@ describe("contracts made to be slow: mocks that remember", () => {
     };
     const graph = await openapiPack.assemble("mem:///a.json", new MemoryHost({ "mem:///a.json": JSON.stringify({ openapi: "3.1.0", info: { title: "A", version: "1" }, paths, components: { schemas: { wide } } }) }));
     const kept = each(10_000, (i) => JSON.stringify({ id: String(i), ...Object.fromEntries(each(20, (n) => [`p${n}`, i % 2 === 0 ? n : "wrong"])) }));
-    const session: MockSession = { get: () => undefined, set: () => true, delete: () => undefined, next: () => 0, list: () => kept };
+    const session: MockSession = { get: () => undefined, set: () => true, delete: () => undefined, next: () => 0, list: () => kept, answered: () => undefined, remember: () => undefined };
     const mock = quick("made", () => openapiPack.mock!(graph, "3.1.0", { seed: 1, invalidStatus: 422, sessions: () => session }), 4000);
     const found = mock.find("GET", "/a");
     assert.ok(found !== undefined && "answer" in found);
     const answer = quick("GET", () => found.answer({ path: "/a", query: "", headers: {}, body: "" }), 4000);
     assert.equal((JSON.parse(answer.body) as { items: unknown[] }).items.length, 1000);
+  });
+
+  it("many keys that make a request safe to repeat", async () => {
+    const names = each(5000, (i) => `${i}-idempotency-key`);
+    const post = { parameters: names.map((name) => ({ name, in: "query", schema: { type: "string" } })), requestBody: json({ type: "object", properties: Object.fromEntries(names.map((name) => [name, { type: "string" }])) }), responses: { 201: { description: "Made", ...json({ type: "object" }) } } };
+    const graph = await openapiPack.assemble("mem:///a.json", new MemoryHost({ "mem:///a.json": JSON.stringify({ openapi: "3.1.0", info: { title: "A", version: "1" }, paths: { "/a": { post } } }) }));
+    const session: MockSession = { get: () => undefined, set: () => true, delete: () => undefined, next: () => 0, list: () => [], answered: () => undefined, remember: () => undefined };
+    const mock = openapiPack.mock!(graph, "3.1.0", { seed: 1, invalidStatus: 422, sessions: () => session });
+    const found = mock.find("POST", "/a");
+    assert.ok(found !== undefined && "answer" in found);
+    const headers = { "content-type": `application/json; x=${"multipart/;boundary=".repeat(3000)}` };
+    assert.equal(quick("POST", () => found.answer({ path: "/a", query: "a&".repeat(8000), headers, body: "{}" })).status, 201);
+    const boundary = "a".repeat(8000);
+    quick("a form", () => found.answer({ path: "/a", query: "", headers: { "content-type": `multipart/${";".repeat(8000)}; boundary=${boundary}` }, body: "a".repeat(5_000_000) }));
   });
 });
