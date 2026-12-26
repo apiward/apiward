@@ -23,6 +23,8 @@ export const FLAGS = {
   spec: { type: "string", multiple: true },
   server: { type: "string" },
   proxy: { type: "string" },
+  header: { type: "string", multiple: true },
+  "allow-http": { type: "boolean" },
   operation: { type: "string", multiple: true },
   "write-baseline": { type: "boolean" },
   to: { type: "string" },
