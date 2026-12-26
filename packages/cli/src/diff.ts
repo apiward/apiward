@@ -36,6 +36,8 @@ const execFileAsync = promisify(execFile);
  */
 export class GitRevisionHost implements Host {
   readonly rev: string;
+  /** The commit that `rev` is. */
+  readonly commit: string;
   readonly repoRoot: string;
   private readonly files: GitFiles;
   constructor(rev: string, cwd: string) {
@@ -45,7 +47,7 @@ export class GitRevisionHost implements Host {
       const [top = "", prefix = ""] = execFileSync("git", ["rev-parse", "--show-toplevel", "--show-prefix"], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).split("\n");
       const here = `${cwd.split(sep).join("/")}/`;
       this.repoRoot = here.endsWith(`/${prefix}`) ? here.slice(0, here.length - prefix.length - 1).split("/").join(sep) || sep : top;
-      execFileSync("git", ["rev-parse", "--verify", "--quiet", `${rev}^{commit}`], { cwd, stdio: "ignore" });
+      this.commit = execFileSync("git", ["rev-parse", "--verify", "--quiet", `${rev}^{commit}`], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
     } catch {
       throw new Error(`"${rev}" is not a git revision here (is this a git repository, and has the ref been fetched?)`);
     }

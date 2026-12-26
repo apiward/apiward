@@ -131,6 +131,8 @@ flowchart LR
 
 The gateway's version of a description has other paths, servers and security on purpose. So it is checked with a rule set of its own, and `POST /v1/compare` says whether the backend does what it promises.
 
+If something else publishes the description later, let the pipeline write a manifest with `npx apiward attest`, and compare the files with it right before: [Prove what passed](attest.md).
+
 More: [Gateways](gateways.md), [the rules for Kong](kong.md)
 
 ## 8. Move to a newer OpenAPI version
