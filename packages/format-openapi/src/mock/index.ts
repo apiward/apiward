@@ -242,8 +242,8 @@ class Operation implements MockListing {
     // An invalid one was refused above, as a real service does before it does anything
     const { role } = this;
     // Who asks for a certain answer gets it, and nothing is remembered
-    const session = role === undefined || wanted.code !== undefined || wanted.example !== undefined || wanted.dynamic || wanted.seed !== undefined ? undefined : this.options.sessions?.(wanted.session ?? DEFAULT_SESSION);
-    const made: MockAnswer = schemas.together(() => (role === undefined || session === undefined ? responses.answer(request, wanted, like === undefined ? {} : { like }) : new Memory({ places: this.places, check, responses, role, session, seed: this.options.seed, method: this.method, label: this.label }).answer(request, path, like)));
+    const session = role === undefined || wanted.code !== undefined || wanted.example !== undefined ? undefined : this.options.sessions?.(wanted.session ?? DEFAULT_SESSION);
+    const made: MockAnswer = schemas.together(() => (role === undefined || session === undefined ? responses.answer(request, wanted, like === undefined ? {} : { like }) : new Memory({ places: this.places, check, responses, role, session, wanted: { ...wanted, seed: wanted.seed ?? this.options.seed }, method: this.method, label: this.label }).answer(request, path, like)));
     if (made.warnings !== undefined) warnings = [...warnings, ...made.warnings];
     const all = [...unchecked, ...(made.unchecked ?? [])];
     const answer = { ...made, ...(warnings.length > 0 ? { warnings } : {}), ...(all.length > 0 ? { unchecked: all } : {}) };

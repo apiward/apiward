@@ -115,10 +115,10 @@ When it starts, it says which operations make something. It finds them in the co
 If a value of a link isn't in the request or the answer, the resource isn't remembered, and the log says which value.
 
 - **What isn't there** gets the contract's own `404`, or a problem if it has none. That goes for every id that the session didn't make.
-- **`PUT`** replaces a resource. What it leaves out is gone, except what the client can't send (`readOnly`) and what the resource needs. **`PATCH`** changes what it has, and `null` removes something (JSON Merge Patch). JSON Patch isn't supported, and the log says so.
+- **`PUT`** replaces a resource. What it leaves out is gone, except what the client can't send (`readOnly`) and what the resource needs. **`PATCH`** changes what it has, and `null` removes something (JSON Merge Patch). JSON Patch isn't supported, and the log says so. If the contract wraps the resource, such as in `{ "data": { … } }`, the mock changes the part that the body is about.
 - **The same `POST` again** makes another resource with an id of its own, also if the contract has an example. If the client chose the id, it gets the contract's `409`, or the new resource replaces the old one.
 - **Lists** don't know what was made: `GET /orders` answers as without `--state`. Neither do other operations, such as `POST /orders/{orderId}/cancel`.
-- Requests with `Prefer: code=…`, `example=…`, `dynamic=…` or `seed=…` get what they ask for, and nothing is remembered.
+- Requests with `Prefer: code=…` or `example=…` get what they ask for, and nothing is remembered. `dynamic` and `seed` only choose how new data is made.
 
 ### Sessions
 
@@ -257,6 +257,7 @@ curl -T openapi.yaml -H "Authorization: Bearer $APIWARD_TOKEN" http://mocks.exam
 | `--max-body <MB>` | Default: 10, at most 500 |
 | `--drop <operation:count>` | Give [no answer](#test-retries) to the first valid requests for an operation. Can be repeated; not with `--uploads` |
 | `--config <file\|folder>` | Use this config instead of searching for `.apiward.yaml` |
+| `--state` | Remember what requests make, [for each session apart](#flows-a-mock-that-remembers). Default: off; not with `--uploads` |
 | `--docs` | Show the APIs [at `/docs`](#see-it-in-a-browser). Default: off |
 | `--uploads <folder>` | Take descriptions over HTTP, and keep them in this folder |
 | `--keep <days>` | With `--uploads`: default 30 |
@@ -267,7 +268,7 @@ Web pages from `localhost` can call the mock (CORS). Pages from elsewhere can't 
 ## What it doesn't do
 
 - GraphQL.
-- Remember anything: what you `POST` can't be read back.
+- Remember what you `POST`, unless you start it [with `--state`](#flows-a-mock-that-remembers).
 - Look into multipart forms and binary bodies, or XML that it receives.
 - Write XML from a schema. Give the response an example that is the XML text.
 - Make text for patterns with lookaheads, `\b`, `\p{…}` or back references. Give the schema an example.

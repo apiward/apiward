@@ -4,7 +4,7 @@ import { perSecond } from "../retry.ts";
 import { isJson } from "../rules/util.ts";
 import type { Family } from "../types.ts";
 import { isObj, pointerText, step, text, type Obj, type Place, type Places } from "./place.ts";
-import { leaveOut } from "./json.ts";
+import { mend } from "./json.ts";
 import { pairsOf, plain } from "./read.ts";
 import { covers, mediaType, PREFERENCES, strings, type Media } from "./request.ts";
 
@@ -122,20 +122,21 @@ export class Responses {
   /** The schema of the JSON in an answer. */
   schemaOf(status: number): Place | undefined {
     const chosen = this.choose(status);
-    const media = chosen && this.media(chosen.place).find((m) => isJson(mediaType(m.type) ?? ""));
-    return media && step(media.place, "schema");
+    const media = chosen && this.media(chosen.place).find((m) => isJsonType(m.type));
+    return media && this.places.at(media.place, "schema");
   }
 
-  /** What is remembered, as this schema has it: without properties that are hidden or not described, and with those that it needs. */
-  private shown(schema: Place, value: unknown, wanted: Wanted) {
-    const { schemas } = this.places;
-    const errors = schemas.validate(schema, value, "output");
-    if (errors.length === 0 || isUnchecked(errors)) return { value, errors, given: false };
+  /** What is remembered, as this schema has it: without what is hidden, and with what it needs. */
+  private shown(schema: Place, value: unknown, wanted: Wanted, like: Like | undefined) {
     // An example of the whole would be about another one
-    const made = this.generate(schema, { ...wanted, dynamic: true }, { value });
-    if (made.errors.length > 0 || !isObj(value) || !isObj(made.value)) return made;
-    const extra = Object.keys(made.value).filter((key) => !Object.hasOwn(value, key));
-    return { ...made, value: leaveOut(made.value, extra, (less) => schemas.validate(schema, less, "output").length === 0) };
+    const make = () => this.generate(schema, { ...wanted, dynamic: true }, { ...(like?.members !== undefined ? { members: like.members } : {}), value });
+    return mend(value, (v) => this.places.schemas.validate(schema, v, "output"), () => make().value) ?? make();
+  }
+
+  /** The status for a resource that was there before: 201 is only for new ones. */
+  notNew(): number | undefined {
+    const code = [...this.all.keys()].filter((k) => /^2\d\d$/.test(k) && k !== "201").sort()[0];
+    return code === undefined ? undefined : Number(code);
   }
 
   /** What can be asked for. */
@@ -311,11 +312,12 @@ export class Responses {
 
   private body({ type, place }: Media, status: number, wanted: Wanted, { like, refusal, stored }: More, wait?: number): Body {
     const schema = step(place, "schema");
-    if (stored !== undefined && isJson(mediaType(type) ?? "")) {
+    if (stored !== undefined && isJsonType(type)) {
       if (schema === undefined) return { text: json(stored.value) };
-      const { value, errors } = this.shown(schema, stored.value, wanted);
+      const { value, errors } = this.shown(schema, stored.value, wanted, like);
+      const unsure = errors.find((e) => e.unchecked === true);
       const wrong = errors.filter((e) => e.unchecked !== true);
-      return wrong.length > 0 ? { failed: this.mistake(`response ${status}`, undefined, wrong, { in: "response" }) } : { text: json(value), source: "generated" };
+      return wrong.length > 0 ? { failed: this.mistake(`response ${status}`, undefined, wrong, { in: "response" }) } : { text: json(value), source: "generated", ...(unsure !== undefined ? { unchecked: `The answer: ${unsure.message}` } : {}) };
     }
     const item = this.family === "3.2" ? step(place, "itemSchema") : undefined;
     const mine = this.family === "2.0" ? step(step(place, "examples") ?? place, type) : undefined;
@@ -372,6 +374,8 @@ export class Responses {
   }
 }
 
+/** Also for a type that can be any, which is sent as JSON. */
+export const isJsonType = (type: string): boolean => isJson(mediaType(concrete(type)) ?? "");
 const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
 
 /** Clients refuse headers that are too long. */

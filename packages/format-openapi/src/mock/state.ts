@@ -4,7 +4,8 @@
  */
 import type { MockAnswer, MockIssue, MockRequest } from "@apiward/engine";
 import { RUNTIME_EXPRESSION } from "../rules/links.ts";
-import { at as valueAt } from "./json.ts";
+import { at as valueAt, pathOf } from "./json.ts";
+import { isJsonType } from "./response.ts";
 import { isObj, step, text, type Obj, type Place, type Places } from "./place.ts";
 import { pairsOf, plain } from "./read.ts";
 import { headerOf } from "./request.ts";
@@ -35,13 +36,16 @@ export interface Role {
   readonly at?: string;
   /** A PUT that can make it, too. */
   readonly puts?: true;
-  /** The operation that shows the resource. */
+  /** The schema that the resource is shown with. */
   readonly shown?: Place;
 }
 
 const clean = (path: string) => path.split(/[?#]/, 1)[0] as string;
 export const namesIn = (path: string): string[] => [...path.matchAll(/\{([^{}]*)\}/g)].map((m) => m[1] as string);
 const isAt = (a: Place, b: Place | undefined) => b !== undefined && a.uri === b.uri && a.pointer.length === b.pointer.length && a.pointer.every((s, i) => String(s) === String(b.pointer[i]));
+
+/** Links and responses of all operations together. One of them can stand in many places. */
+const MOST_PARTS = 200_000;
 
 export function rolesOf(operations: readonly Stateful[], places: Places): Map<Stateful, Role> {
   const byPath = new Map<string, Map<string, Stateful>>();
@@ -59,17 +63,29 @@ export function rolesOf(operations: readonly Stateful[], places: Places): Map<St
     const above = /^(.*)\/\{[^{}/]*\}$/s.exec(path)?.[1];
     if (above !== undefined && !below.has(above) && byPath.get(path)?.has("GET") === true) below.set(above, path);
   }
-  const resultOf = (o: Stateful | undefined) => {
-    const good = o === undefined ? undefined : places.entries(o.place, "responses").find(([status]) => /^2/.test(status))?.[1];
-    const schema = good && (places.entries(good, "content")[0]?.[1] ?? good);
-    return schema && places.at(schema, "schema");
+  let parts = 0;
+  const known = new Map<Stateful, Place | undefined>();
+  const resultOf = (o: Stateful | undefined): Place | undefined => {
+    if (o === undefined || known.has(o) || parts > MOST_PARTS) return o && known.get(o);
+    const responses = places.entries(o.place, "responses");
+    parts += responses.length;
+    const good = responses.filter(([status]) => /^2/.test(status)).sort(([a], [b]) => (a < b ? -1 : 1))[0]?.[1];
+    // 2.0 has the schema in the response itself
+    const media = good && (places.entries(good, "content").find(([type]) => isJsonType(type))?.[1] ?? good);
+    const schema = media && places.at(media, "schema");
+    known.set(o, schema);
+    return schema;
   };
 
   const creationOf = (post: Stateful): Creation | undefined => {
     const from = clean(post.path);
-    const links = places.entries(post.place, "responses").filter(([status]) => /^2/.test(status)).flatMap(([, response]) => places.entries(response, "links"));
+    if (parts > MOST_PARTS) return undefined;
+    const responses = places.entries(post.place, "responses");
+    const links = responses.filter(([status]) => /^2/.test(status)).flatMap(([, response]) => places.entries(response, "links"));
+    parts += responses.length + links.length;
     const own = resultOf(post);
     let other: Creation | undefined;
+    let first: Creation | undefined;
     for (const [name, link] of links) {
       const [id, ref] = [text(link, "operationId"), text(link, "operationRef")];
       const place = ref === undefined ? undefined : places.resolve(link.uri, ref);
@@ -82,13 +98,18 @@ export function rolesOf(operations: readonly Stateful[], places: Places): Map<St
       const values = new Map<string, unknown>();
       for (const [key, value] of Object.entries((step(link, "parameters")?.value ?? {}) as Obj)) values.set(key.startsWith("path.") ? key.slice(5) : key, value);
       const creation = { at, link: { name, values }, isBelow: below.get(from) === at };
-      if (creation.isBelow) return creation;
+      if (creation.isBelow) {
+        // One with `parentId` leads to another resource at the same path
+        if (isOwn(creation, names.at(-1) as string)) return creation;
+        first ??= creation;
+        continue;
+      }
       // Another link of an order can lead to its customer, whom the POST doesn't make
       const theirs = resultOf(byPath.get(at)?.get("GET"));
       if (own !== undefined && isAt(own, theirs)) other ??= creation;
     }
     const at = below.get(from);
-    return other ?? (at === undefined ? undefined : { at, isBelow: true });
+    return first ?? other ?? (at === undefined ? undefined : { at, isBelow: true });
   };
 
   const roles = new Map<Stateful, Role>();
@@ -102,7 +123,8 @@ export function rolesOf(operations: readonly Stateful[], places: Places): Map<St
   }
   function shownAt(path: string): Pick<Role, "shown"> {
     const get = byPath.get(path)?.get("GET");
-    return get === undefined ? {} : { shown: get.place };
+    const schema = resultOf(get);
+    return schema === undefined ? {} : { shown: schema };
   }
   for (const [path, methods] of byPath) {
     const put = methods.get("PUT");
@@ -110,7 +132,7 @@ export function rolesOf(operations: readonly Stateful[], places: Places): Map<St
     // "/settings" is always there, but "/mocks/{name}" is only there once someone has put it
     const puts = put !== undefined && methods.has("GET") && path.endsWith("}") && (documented || !made.has(path));
     if (!made.has(path) && !puts) continue;
-    for (const [method, o] of methods) if (["GET", "PUT", "PATCH", "DELETE"].includes(method)) roles.set(o, { at: path, ...shownAt(path), ...(method === "PUT" && puts ? { puts } : {}) });
+    for (const [method, o] of methods) if (["GET", "HEAD", "PUT", "PATCH", "DELETE"].includes(method)) roles.set(o, { at: path, ...shownAt(path), ...(method === "PUT" && puts ? { puts } : {}) });
   }
   return roles;
 }
@@ -122,7 +144,7 @@ export interface Made {
   readonly request: MockRequest;
   readonly method: string;
   readonly path: ReadonlyMap<string, string>;
-  readonly answer: MockAnswer;
+  readonly answer: Pick<MockAnswer, "status" | "headers">;
   /** Its body as JSON. */
   readonly value: unknown;
   /** The body of the request. */
@@ -132,20 +154,27 @@ export interface Made {
 
 /** Of a text with expressions in it, and pointers into one answer. */
 const LONGEST_TEXT = 2000;
-const MOST_POINTERS = 20;
+const MOST_SLOTS = 20;
 
-/** The pointers into the answer that tell where the resource is. */
-export function pointersOf(creation: Creation, value: unknown): string[] {
-  if (creation.link !== undefined) return [...creation.link.values.values()].flatMap((v) => (typeof v === "string" ? [...v.slice(0, LONGEST_TEXT).matchAll(/\$response\.body#(\/[^{}]*)/g)].map((m) => m[1] as string) : [])).slice(0, MOST_POINTERS);
-  const name = nameOf(creation, value);
-  return name === undefined ? [] : [`/${name.replaceAll("~", "~0").replaceAll("/", "~1")}`];
+/** A part of the answer that tells where the resource is. */
+export type Slot = { readonly path: readonly string[] } | { readonly header: string };
+
+export function slotsOf(creation: Creation, value: unknown): Slot[] {
+  if (creation.link !== undefined) return [...creation.link.values.values()].flatMap(slotsIn).slice(0, MOST_SLOTS);
+  const name = idIn(creation.at, value);
+  return name === undefined ? [] : [{ path: [name] }];
 }
 
-/** `orderId` can be `order_id` in the answer, or only `id`. */
-function nameOf({ at }: Creation, value: unknown): string | undefined {
+const slotsIn = (written: unknown): Slot[] =>
+  typeof written !== "string" ? [] : [...written.slice(0, LONGEST_TEXT).matchAll(/\$response\.(?:body#(\/[^{}]*)|header\.([^{}]*))/g)].map(([, pointer, header]) => (pointer !== undefined ? { path: pathOf(pointer) } : { header: (header as string).toLowerCase() }));
+
+const plainly = (s: string) => s.replace(/[_\-.]/g, "").toLowerCase();
+const isOwn = ({ link }: Creation, name: string) => slotsIn(link?.values.get(name)).some((s) => "path" in s && ["id", plainly(name)].includes(plainly(s.path.at(-1) ?? "")));
+
+/** The property with the last name of a path. `orderId` can be `order_id`, or only `id`. */
+export function idIn(path: string, value: unknown): string | undefined {
   if (!isObj(value)) return undefined;
-  const plainly = (s: string) => s.replace(/[_\-.]/g, "").toLowerCase();
-  const wanted = plainly(namesIn(at).at(-1) ?? "");
+  const wanted = plainly(namesIn(path).at(-1) ?? "");
   const names = Object.keys(value);
   return names.find((n) => plainly(n) === wanted) ?? names.find((n) => plainly(n) === "id");
 }
@@ -156,12 +185,17 @@ export function valuesFor(creation: Creation, made: Made): readonly string[] | {
   const names = namesIn(creation.at);
   for (const [i, name] of names.entries()) {
     const written = creation.link?.values.get(name);
-    const found = written !== undefined ? evaluate(written, made) : i === names.length - 1 && creation.link === undefined ? textOf(valueAt(made.value, pointersOf(creation, made.value)[0])) : made.path.get(name) === undefined ? undefined : decoded(made.path.get(name) as string);
+    const found = written !== undefined ? evaluate(written, made) : i === names.length - 1 && creation.link === undefined ? textOf(ownOf(creation.at, made.value)) : made.path.get(name) === undefined ? undefined : decoded(made.path.get(name) as string);
     if (found === undefined || found === "") return { lost: name };
     out.push(found);
   }
   return out;
 }
+
+const ownOf = (path: string, value: unknown) => {
+  const name = idIn(path, value);
+  return name === undefined ? undefined : valueAt(value, [name]);
+};
 
 const textOf = (value: unknown) => (typeof value === "string" ? value : typeof value === "number" || typeof value === "boolean" ? String(value) : undefined);
 
@@ -189,7 +223,7 @@ function expression(e: string, { request, method, path, answer, value, sent, que
   if (source.startsWith("header.")) return headerOf(from === "request" ? request.headers : answer.headers, name);
   if (source.startsWith("body")) {
     const body = from === "response" ? value : sent;
-    return textOf(source === "body" ? body : valueAt(body, source.slice(source.indexOf("#") + 1)));
+    return textOf(source === "body" ? body : valueAt(body, pathOf(source.slice(source.indexOf("#") + 1))));
   }
   if (from !== "request") return undefined;
   if (source.startsWith("path.")) return path.has(name) ? decoded(path.get(name) as string) : undefined;
