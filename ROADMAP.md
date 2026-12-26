@@ -105,4 +105,4 @@ Prove the architecture end to end on real data before building the remaining par
 - [ ] Health score trends and compliance reports
 - [ ] Cross-format consistency rules (D8)
 - [ ] Arazzo pack; protobuf pack
-- [ ] Mocking extras: latency/failure injection, mocks in the browser that other pages can call, GraphQL/AsyncAPI mocks, stateful mocks (FR-MOCK-11–14)
+- [ ] Mocking extras: latency/failure injection, mocks in the browser that other pages can call, GraphQL/AsyncAPI mocks (FR-MOCK-11–13)

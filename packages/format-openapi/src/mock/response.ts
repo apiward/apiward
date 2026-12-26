@@ -4,8 +4,9 @@ import { perSecond } from "../retry.ts";
 import { isJson } from "../rules/util.ts";
 import type { Family } from "../types.ts";
 import { isObj, pointerText, step, text, type Obj, type Place, type Places } from "./place.ts";
+import { mend } from "./json.ts";
 import { pairsOf, plain } from "./read.ts";
-import { covers, mediaType, PREFERENCES, strings, type Media } from "./request.ts";
+import { covers, mediaType, strings, type Media } from "./request.ts";
 
 export interface Wanted {
   readonly code?: number;
@@ -14,6 +15,8 @@ export interface Wanted {
   /** For other generated data than usual. */
   readonly seed?: number;
   readonly noAnswer?: boolean;
+  /** Whose resources the request is about. */
+  readonly session?: string;
 }
 
 /** An answer that explains what is wrong. */
@@ -29,20 +32,22 @@ export function problem(status: number, title: string, detail: string, more: { r
 }
 
 /** `Prefer: code=404, example=missing, dynamic=true` (RFC 7240), or `?__code=404` for clients that can't set headers. */
-export function wantedBy(request: MockRequest): Wanted | MockAnswer {
+export function wantedBy(request: MockRequest, reserved: readonly string[]): Wanted | MockAnswer {
   const given = new Map<string, string>();
   for (const part of (request.headers["prefer"] ?? "").split(/[,;]/)) {
     const at = part.indexOf("=");
     if (at === -1) given.set(part.trim().toLowerCase(), "true");
     else given.set(part.slice(0, at).trim().toLowerCase(), part.slice(at + 1).trim().replace(/^"|"$/g, ""));
   }
-  for (const [name, value] of pairsOf(request.query)) if (PREFERENCES.includes(name)) given.set(name.slice(2), plain(value));
+  for (const [name, value] of pairsOf(request.query)) if (reserved.includes(name)) given.set(name.slice(2), plain(value));
   const code = given.get("code");
   if (code !== undefined && !/^[2-5]\d\d$/.test(code)) return problem(400, "The mock can't do that", "the code to answer with must be a status from 200 to 599, such as code=404");
   const example = given.get("example");
   const seed = given.get("seed");
   if (seed !== undefined && !(/^\d{1,10}$/.test(seed) && Number(seed) <= 4294967295)) return problem(400, "The mock can't do that", "the seed must be a whole number up to 4294967295, such as seed=2");
-  return { ...(seed !== undefined ? { seed: Number(seed) } : {}), ...(code !== undefined ? { code: Number(code) } : {}), ...(example !== undefined ? { example } : {}), dynamic: given.get("dynamic") === "true", ...(given.get("no-answer") === "true" ? { noAnswer: true } : {}) };
+  const session = reserved.includes("__session") ? given.get("session") : undefined;
+  if (session !== undefined && !/^[\w.-]{1,64}$/.test(session)) return problem(400, "The mock can't do that", "the name of a session can have 1 to 64 letters, digits, dots, dashes and underscores, such as session=test-1");
+  return { ...(session !== undefined ? { session } : {}), ...(seed !== undefined ? { seed: Number(seed) } : {}), ...(code !== undefined ? { code: Number(code) } : {}), ...(example !== undefined ? { example } : {}), dynamic: given.get("dynamic") === "true", ...(given.get("no-answer") === "true" ? { noAnswer: true } : {}) };
 }
 
 /** Why a request is refused. */
@@ -56,6 +61,8 @@ interface More {
   /** For generated data. */
   readonly like?: Like;
   readonly refusal?: Refusal;
+  /** What a session remembers, to show instead of an example or other data. */
+  readonly stored?: { readonly value: unknown };
   /** Also a media type that the client didn't ask for, if there is no other. */
   readonly anyType?: boolean;
 }
@@ -72,7 +79,7 @@ interface Example {
 }
 
 /** `unwritable`: another media type may work. */
-type Body = { readonly text: string; readonly source?: MockAnswer["source"]; readonly unchecked?: string; readonly told?: boolean } | { readonly failed: MockAnswer; readonly unwritable?: boolean };
+type Body = { readonly text: string; readonly source?: MockAnswer["source"]; readonly unchecked?: string; readonly told?: boolean; readonly warning?: string } | { readonly failed: MockAnswer; readonly unwritable?: boolean };
 
 export class Responses {
   private readonly places: Places;
@@ -92,6 +99,44 @@ export class Responses {
 
   has(status: number): boolean {
     return this.all.has(String(status));
+  }
+
+  /** Whether the contract says what an error from 400 to 499 looks like. Next to a good answer, `default` is for errors. */
+  hasError(status: number): boolean {
+    return this.has(status) || this.all.has("4XX") || (this.all.has("default") && [...this.all.keys()].some((k) => /^[23]/.test(k)));
+  }
+
+  /** The contract's own 404 or 409 about a resource, or a problem. */
+  error(request: MockRequest, status: 404 | 409, title: string, reason: string): MockAnswer {
+    const own = this.hasError(status) ? this.answer(request, { code: status, dynamic: false }, { anyType: true }) : undefined;
+    if (own?.status !== status || own.reason !== undefined) return problem(status, title, reason);
+    const { source: _, ...rest } = own;
+    return { ...rest, reason };
+  }
+
+  headerOf(status: number, name: string): Place | undefined {
+    const response = this.choose(status)?.place;
+    return response && this.places.entries(response, "headers").find(([n]) => n.toLowerCase() === name)?.[1];
+  }
+
+  /** The schema of the JSON in an answer. */
+  schemaOf(status: number): Place | undefined {
+    const chosen = this.choose(status);
+    const media = chosen && this.media(chosen.place).find((m) => isJsonType(m.type));
+    return media && this.places.at(media.place, "schema");
+  }
+
+  /** What is remembered, as this schema has it: without what is hidden, and with what it needs. Undefined if that can't be. */
+  private shown(schema: Place, value: unknown, wanted: Wanted, like: Like | undefined) {
+    // An example of the whole would be about another one
+    const make = () => this.generate(schema, { ...wanted, dynamic: true }, { ...(like?.members !== undefined ? { members: like.members } : {}), value });
+    return mend(value, (v) => this.places.schemas.validate(schema, v, "output"), () => make().value);
+  }
+
+  /** The status for a resource that was there before: 201 is only for new ones. */
+  notNew(): number | undefined {
+    const code = [...this.all.keys()].filter((k) => /^2\d\d$/.test(k) && k !== "201").sort()[0];
+    return code !== undefined ? Number(code) : this.all.has("2XX") ? 200 : undefined;
   }
 
   /** What can be asked for. */
@@ -119,10 +164,8 @@ export class Responses {
    * in `X-Mock-Issues`. Undefined if it has none, or none can be made.
    */
   refuse(request: MockRequest, wanted: Wanted, status: number, refusal: Refusal): MockAnswer | undefined {
-    const others = [...this.all.keys()];
     const code = this.has(status) ? status : this.has(400) ? 400 : this.has(422) ? 422 : status;
-    // Next to a good answer, `default` is for errors
-    if (!this.has(code) && !this.all.has("4XX") && !(this.all.has("default") && others.some((k) => /^[23]/.test(k)))) return undefined;
+    if (!this.hasError(code)) return undefined;
     const answer = this.answer(request, { code, dynamic: wanted.dynamic, ...(wanted.seed !== undefined ? { seed: wanted.seed } : {}) }, { refusal, anyType: true });
     if (answer.status !== code || answer.reason !== undefined) return undefined;
     const { source: _, ...rest } = answer; // it isn't data to look at
@@ -154,12 +197,14 @@ export class Responses {
     // Clients read how long to wait from either place
     const wait = (status === 429 || status === 503) && /^\d{1,9}$/.test(headers["retry-after"] ?? "") ? Number(headers["retry-after"]) : undefined;
     let failed: MockAnswer | undefined;
-    for (const m of accepted) {
+    // What is remembered can't be written in every type
+    const ordered = more.stored === undefined ? accepted : [...accepted.filter((m) => isWritable(m.type)), ...accepted.filter((m) => !isWritable(m.type))];
+    for (const m of ordered) {
       const body = this.body(m, status, wanted, more, wait);
       // What was asked for by name may be in another media type
       if ("text" in body) {
         if (body.unchecked !== undefined) unchecked.push(body.unchecked);
-        return { status, headers: { ...headers, ...(refusal !== undefined && body.told !== true ? issuesHeader(refusal.issues) : {}), "content-type": concrete(m.type) }, body: body.text, ...(body.source !== undefined ? { source: body.source } : {}), ...(unchecked.length > 0 ? { unchecked } : {}) };
+        return { status, headers: { ...headers, ...(refusal !== undefined && body.told !== true ? issuesHeader(refusal.issues) : {}), "content-type": concrete(m.type) }, body: body.text, ...(body.source !== undefined ? { source: body.source } : {}), ...(unchecked.length > 0 ? { unchecked } : {}), ...(body.warning !== undefined ? { warnings: [about(body.warning)] } : {}) };
       }
       failed ??= body.failed;
       if (wanted.example === undefined && body.unwritable !== true) break;
@@ -267,8 +312,18 @@ export class Responses {
     ];
   }
 
-  private body({ type, place }: Media, status: number, wanted: Wanted, { like, refusal }: More, wait?: number): Body {
+  private body({ type, place }: Media, status: number, wanted: Wanted, { like, refusal, stored }: More, wait?: number): Body {
     const schema = step(place, "schema");
+    if (stored !== undefined) {
+      if (!isWritable(type)) return { ...this.body({ type, place }, status, wanted, { ...(like !== undefined ? { like } : {}) }, wait), warning: `The mock can't write what it remembers as ${type}, so this answer is about something else` };
+      if (schema === undefined) return { text: json(stored.value) };
+      const mended = this.shown(schema, stored.value, wanted, like);
+      const { value, errors } = mended ?? this.generate(schema, { ...wanted, dynamic: true }, like);
+      const warning = mended === undefined ? { warning: "What the mock remembers doesn't fit the schema of this answer, so the answer is made up" } : {};
+      const unsure = errors.find((e) => e.unchecked === true);
+      const wrong = errors.filter((e) => e.unchecked !== true);
+      return wrong.length > 0 ? { failed: this.mistake(`response ${status}`, undefined, wrong, { in: "response" }) } : { text: json(value), source: "generated", ...warning, ...(unsure !== undefined ? { unchecked: `The answer: ${unsure.message}` } : {}) };
+    }
     const item = this.family === "3.2" ? step(place, "itemSchema") : undefined;
     const mine = this.family === "2.0" ? step(step(place, "examples") ?? place, type) : undefined;
     const examples: Example[] = this.family === "2.0" ? (mine !== undefined && mine.pointer.at(-2) === "examples" ? [{ value: mine.value, place: mine }] : []) : this.examples(place);
@@ -324,6 +379,12 @@ export class Responses {
   }
 }
 
+/** For the log. */
+export const about = (message: string, where = "response"): MockIssue => ({ ruleId: "mock/state", severity: "warn", in: where, message });
+
+/** Also for a type that can be any, which is sent as JSON. */
+export const isJsonType = (type: string): boolean => isJson(mediaType(concrete(type)) ?? "");
+const isWritable = (type: string) => isJsonType(type) || /(?:^|[/+-])yaml$/.test(mediaType(type) ?? "");
 const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
 
 /** Clients refuse headers that are too long. */

@@ -2,6 +2,7 @@
 import { type MockCode } from "./codes.ts";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 export { MOCK_CODES, type MockCode } from "./codes.ts";
+export { Sessions, type SessionLimits } from "./sessions.ts";
 export { createProxy, withoutSlash, type ProxyOptions } from "./proxy.ts";
 import { visible, type ApiMock, type MockAnswer, type MockIssue, type MockRequest } from "@apiward/engine";
 

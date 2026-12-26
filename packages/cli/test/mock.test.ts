@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
+import { describeSessions } from "../src/mock/sessions.ts";
 
 const MAIN = fileURLToPath(new URL("../src/main.ts", import.meta.url));
 const temp = realpathSync(mkdtempSync(join(tmpdir(), "apiward-mock-test-")));
@@ -177,5 +178,75 @@ paths:
     const m = await start({ "api.yaml": lost(1), "api.yml": spec(2) }, ["api.yaml", "api.yml"]);
     assert.deepEqual([await (await m.get("/api/v1/n")).json(), await (await m.get("/api-2/v1/n")).json()], [1, 2]);
     assert.match(m.output(), /api\.yaml: "\$ref": "nope\.yaml" leads nowhere/);
+  });
+});
+
+describe("apiward mock --state", () => {
+  const flow = (title = "Orders") => `openapi: 3.1.0
+info: { title: ${title}, version: 1.0.0 }
+servers: [{ url: "https://api.example.com/v1" }]
+paths:
+  /orders:
+    post:
+      requestBody: { content: { application/json: { schema: { type: object, properties: { product: { type: string } } } } } }
+      responses: { "201": { description: Made, headers: { Location: { schema: { type: string, format: uri-reference } } }, content: { application/json: { schema: { $ref: "#/components/schemas/Order" } } } } }
+  /orders/{id}:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+    get: { responses: { "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Order" } } } } } }
+    delete: { responses: { "204": { description: Gone } } }
+components: { schemas: { Order: { type: object, required: [id, product], properties: { id: { type: string, format: uuid }, product: { type: string } } } } }
+`;
+  const post = (session: string, product = "lamp"): RequestInit => ({ method: "POST", body: JSON.stringify({ product }), headers: { "content-type": "application/json", prefer: `session=${session}` } });
+
+  it("writes no control characters of a description to the terminal", async () => {
+    const link = `        links: { "\\e[2J\\nfake": { operationId: getOrder, parameters: { id: "$response.body#/id" } } }`;
+    const m = await start({ "api.yaml": flow().replace(/responses: \{ "201": \{ description: Made,/, (x) => `${x}${link.trim()},`).replace("get: { responses", "get: { operationId: getOrder, responses") }, ["api.yaml", "--state"]);
+    await m.until(/makes \/orders\/\{id\} \(link "\\u001b\[2J\\u000afake"\)/);
+  });
+
+  it("remembers for each session, also with requests at the same time and when the file changes", async () => {
+    const m = await start({ "api.yaml": flow() }, ["api.yaml", "--state"]);
+    await m.until(/Remembers, for each session apart:\n    POST \/orders makes \/orders\/\{id\}/);
+    const made = await Promise.all(Array.from({ length: 60 }, async (_, i) => {
+      const r = await m.get("/v1/orders", post(`s${i % 2}`, `p${i}`));
+      return { session: `s${i % 2}`, location: r.headers.get("location") as string, order: (await r.json()) as { id: string; product: string } };
+    }));
+    assert.equal(new Set(made.map((x) => `${x.session} ${x.order.id}`)).size, 60);
+    m.write("api.yaml", flow("Other"));
+    await m.until(/Loaded again: api\.yaml changed/);
+    await Promise.all(made.map(async ({ session, location, order }, i) => {
+      assert.equal(location, `/v1/orders/${order.id}`);
+      assert.equal(order.product, `p${i}`);
+      assert.deepEqual(await (await m.get(`${location}?__session=${session}`)).json(), order);
+    }));
+
+    const seen = async (method: string, path: string) => {
+      const r = await m.get(path, { method });
+      const text = await r.text();
+      const at = path === "/__sessions" ? "/__sessions" : "/__sessions/{name}";
+      const described = (describeSessions("x") as any).paths[at][method.toLowerCase()];
+      if (described === undefined) assert.equal(r.status, 405);
+      else assert.ok(described.responses[r.status], `${method} ${path} ${r.status}`);
+      return text === "" ? r.status : (JSON.parse(text) as unknown);
+    };
+    const [s0, s1] = ["s0", "s1"].map((name) => ({ name, resources: 30 }));
+    assert.deepEqual(await seen("GET", "/__sessions"), { sessions: [s0, s1] });
+    assert.equal(await seen("DELETE", "/__sessions/s0"), 204);
+    assert.deepEqual(await seen("GET", "/__sessions"), { sessions: [s1] });
+    // It starts from the beginning
+    assert.equal(((await (await m.get("/v1/orders", post("s0"))).json()) as { id: string }).id, ((await (await m.get("/v1/orders", post("new"))).json()) as { id: string }).id);
+    await seen("GET", "/__sessions/s1");
+    await seen("PUT", "/__sessions");
+    assert.equal(await seen("DELETE", "/__sessions"), 204);
+    assert.deepEqual(await seen("GET", "/__sessions"), { sessions: [] });
+  });
+
+  it("says when there is nothing to remember, and has no paths of its own without --state", async () => {
+    const m = await start({ "api.yaml": spec(1) }, ["api.yaml", "--state"]);
+    await m.until(/--state: nothing to remember/);
+    const off = await start({ "api.yaml": flow() }, ["api.yaml"]);
+    assert.equal((await off.get("/__sessions")).status, 404);
+    assert.equal((await off.get("/v1/orders/x")).status, 200);
+    assert.match(refused({}, ["--uploads", "x", "--state"]), /mock takes --state only without --uploads/);
   });
 });

@@ -35,6 +35,7 @@ export const FLAGS = {
   seed: { type: "string" },
   "invalid-status": { type: "string" },
   strict: { type: "boolean" },
+  state: { type: "boolean" },
   drop: { type: "string", multiple: true },
   uploads: { type: "string" },
   docs: { type: "boolean" },

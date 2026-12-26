@@ -153,7 +153,7 @@ More: [Spectral rulesets](from-spectral.md)
 
 ## 10. Mock an API
 
-1. `npx apiward mock openapi.yaml` answers as the description says, with its examples or made-up data. When you save the file, the answers change.
+1. `npx apiward mock openapi.yaml` answers as the description says, with its examples or made-up data. When you save the file, the answers change. With `--state`, it also [remembers](mock.md#flows-a-mock-that-remembers) what a client made, to test whole flows.
 2. Clients send their requests to it. One that breaks the contract gets the API's own error with the reasons, or `422` if the description has none for it.
 3. For a whole team, one server can take descriptions over HTTP: `APIWARD_TOKEN=<secret> npx apiward mock --uploads ./mocks --host 0.0.0.0`.
 

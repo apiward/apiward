@@ -8,6 +8,19 @@ export interface MockOptions {
   readonly strict?: boolean;
   /** Asked for each valid request: whether it gets no answer. */
   readonly drops?: (operation: Pick<MockListing, "id" | "method" | "path">) => boolean;
+  /** Without it, the mock remembers nothing (ADR 0011). */
+  readonly sessions?: (name: string) => MockSession;
+}
+
+/** The resources that one session has made. */
+export interface MockSession {
+  /** As JSON. */
+  get(key: string): string | undefined;
+  /** False if there is no room. */
+  set(key: string, json: string): boolean;
+  delete(key: string): void;
+  /** How often it was asked with this key before. */
+  next(key: string): number;
 }
 
 export interface MockRequest {
@@ -111,6 +124,8 @@ export interface ApiMock {
   readonly bases: readonly string[];
   /** What doesn't work, such as a reference that leads nowhere. */
   readonly problems: readonly { readonly uri: string; readonly message: string }[];
+  /** With `sessions`: which operation makes the resources that others then find, such as "POST /orders" and "/orders/{id}". */
+  readonly remembers?: readonly { readonly by: string; readonly at: string; readonly link?: string }[];
   /** The operation for a request, or the methods that this path has. Undefined when the path isn't in the API. */
   find(method: string, path: string, meant?: MockListing): MockOperation | { readonly allow: readonly string[] } | undefined;
 }
