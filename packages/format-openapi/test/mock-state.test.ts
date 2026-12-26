@@ -883,4 +883,31 @@ describe("mock with state: lists", () => {
     call("POST", "/t");
     assert.equal(call("GET", "/t").status, 200);
   });
+
+  it("end in headers and in text, or the log says that they may not", async () => {
+    const page = object({ items: array, total: { type: "string", format: "int64" }, pages: { type: "string" }, next_page: { type: "integer" } }, ["items", "next_page"]);
+    const headers = { "X-Has-More": { schema: { type: "boolean" }, example: true }, "X-Last-Page": { schema: { type: "integer" }, example: 6 } };
+    const { call } = await mockOf(pathsOf(ok(page, { example: { items: [], total: "57", pages: "6", next_page: 2 } }, headers)), { schemas: { T } });
+    const list = call("GET", "/t");
+    assert.deepEqual(list.json, { items: [], total: "0", pages: "1", next_page: 2 });
+    assert.deepEqual([list.headers["x-has-more"], list.headers["x-last-page"]], ["false", "1"]);
+    assert.deepEqual(told(list), ['The contract doesn\'t let the mock say that this is the last page: "next_page" may lead to another one']);
+  });
+
+  it("are the ones most like the resource, at any depth", async () => {
+    const errors = { type: "array", items: object({ id: { type: "string" }, message: { type: "string" } }) };
+    const { call } = await mockOf(pathsOf(ok(object({ errors, data: object({ items: array }) }), { example: { errors: [], data: { items: [] } } })), { schemas: { T } });
+    const made = call("POST", "/t", { product: "a" }).json;
+    assert.deepEqual(call("GET", "/t").json, { errors: [], data: { items: [made] } });
+  });
+
+  it("hide what a GET of the resource hides, also deeper", async () => {
+    const customer = (more: object = {}) => ({ customer: object({ name: { type: "string" }, ...more }) });
+    const Full = { ...T, properties: { ...T.properties, ...customer({ taxId: { type: "string", writeOnly: true } }) } };
+    const { call } = await mockOf(pathsOf(ok({ type: "array", items: object({ ...T.properties, ...customer() }) })), { schemas: { T: Full } });
+    const { id } = call("POST", "/t", {}).json;
+    call("PUT", `/t/${id}`, { customer: { name: "n", taxId: "secret" } });
+    assert.deepEqual(call("GET", "/t").json, [{ id, customer: { name: "n" } }]);
+    assert.deepEqual(told(call("GET", "/t")), []);
+  });
 });

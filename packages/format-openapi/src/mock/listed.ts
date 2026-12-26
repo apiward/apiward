@@ -24,7 +24,7 @@ export function listed(s: Situation, listing: Listing, path: ReadonlyMap<string,
   const put = (list: readonly unknown[]) => where.reduceRight<unknown>((value, name) => ({ [name]: value }), list);
   const errorsOf = (value: unknown) => (schema === undefined ? [] : places.schemas.validate(schema, value, "output").filter((e) => e.unchecked !== true));
   // Without the items, as this is asked for each property around them
-  const empty = where.length === 0 ? undefined : ended(mergePatch(around, put([])), all.length, (value) => errorsOf(value).length);
+  const { value: empty, left } = where.length === 0 ? { value: undefined, left: [] } : ended(mergePatch(around, put([])), all.length, (value) => errorsOf(value).length);
   const whole = (list: readonly unknown[]) => (where.length === 0 ? list : mergePatch(empty, put(list)));
   const isTooLong = (list: readonly unknown[]) => errorsOf(whole(list)).some((e) => e.keyword === "maxItems" && e.instancePointer.length === where.length && e.instancePointer.every((key, i) => key === where[i]));
   let list: readonly unknown[] = fitting;
@@ -48,6 +48,7 @@ export function listed(s: Situation, listing: Listing, path: ReadonlyMap<string,
     ...(list.length < fitting.length ? [`The contract allows ${list.length} items in this list, so the mock leaves out ${fitting.length - list.length}`] : []),
     ...(lost > 0 ? [`${lost} of the resources don't fit the schema of the list, so they aren't in it`] : []),
     ...(changed > 0 ? [`${changed} of the resources have values that don't fit the schema of the list, so they are different there`] : []),
+    ...(left.length > 0 ? [`The contract doesn't let the mock say that this is the last page: ${left.slice(0, 5).map((name) => JSON.stringify(name)).join(", ")} may lead to another one`] : []),
     ...(isMadeUp ? ["What the session made doesn't fit the schema of this list, so the list is made up"] : []),
     ...(request.query !== "" && s.check.queryOf(request.query).size > 0 ? ["The mock lists all that the session made: it doesn't filter, sort or page"] : []),
   ].reduce((a, message) => warned(a, message), { ...answer, headers: endedHeaders(answer.headers, all.length) });
@@ -86,7 +87,8 @@ class Items {
   /** Undefined if it can't be in the list. */
   of(whole: unknown): Item | undefined {
     const { wrapper } = this.s.role;
-    const value = wrapper === undefined || this.listing.isWrapped ? whole : at(whole, [wrapper]);
+    const shown = this.visible(whole);
+    const value = wrapper === undefined || this.listing.isWrapped ? shown : at(shown, [wrapper]);
     if (value === undefined) return undefined;
     const fitting = this.variants.find((v) => v.fits(value));
     if (fitting !== undefined) return { value: fitting.known(value), isChanged: false };
@@ -96,6 +98,14 @@ class Items {
       if (mended !== undefined && this.idOf(own) === this.idOf(mended.value)) return { value: mended.value, isChanged: isChanged(own, mended.value) };
     }
     return undefined;
+  }
+
+  /** Without what a GET of the resource hides too. The list may not say that it is hidden. */
+  private visible(whole: unknown): unknown {
+    const { places, role } = this.s;
+    const { shown } = role;
+    if (shown === undefined || whole === undefined) return whole;
+    return mend(whole, (v) => places.schemas.validate(shown, v, "output").filter((e) => e.keyword === "writeOnly"), () => undefined)?.value;
   }
 
   private idOf(item: unknown): unknown {
@@ -164,8 +174,12 @@ const NEXT = /^(?:next(?:page|records?|results?|continuation)?(?:url|uri|link|hr
 /** What says that this is the last page, the best first. Undefined leaves it out. */
 function lastOf(name: string, old: unknown, count: number): readonly unknown[] {
   const plain = plainly(name);
-  if (typeof old === "number" && COUNT.test(plain)) return [count];
-  if (typeof old === "number" && PAGES.test(plain)) return [1];
+  // 64-bit numbers are often written as text
+  const isText = typeof old === "string" && /^\d{1,20}$/.test(old);
+  if ((typeof old === "number" || isText) && (COUNT.test(plain) || PAGES.test(plain))) {
+    const number = COUNT.test(plain) ? count : 1;
+    return [isText ? String(number) : number];
+  }
   if (typeof old === "boolean" && MORE.test(plain)) return [false];
   if (typeof old === "boolean" && LAST.test(plain)) return [true];
   if (Array.isArray(old) && old.some(isNext)) return [old.filter((link) => !isNext(link))];
@@ -180,28 +194,32 @@ const DEEPEST = 3;
 const MOST_EDITS = 50;
 
 /** With the number of resources, and without a next page, or a client that follows them would never come to an end. */
-function ended(value: unknown, count: number, errorsOf: (value: unknown) => number): unknown {
+function ended(value: unknown, count: number, errorsOf: (value: unknown) => number): { readonly value: unknown; readonly left: readonly string[] } {
   let out = value;
   let errors: number | undefined;
-  let left = MOST_EDITS;
+  let edits = MOST_EDITS;
+  const left: string[] = [];
   const visit = (here: unknown, path: readonly string[]): void => {
     if (!isObj(here) || path.length > DEEPEST) return;
     for (const [name, old] of Object.entries(here)) {
       const others = lastOf(name, old, count);
       if (others.length === 0) visit(old, [...path, name]);
+      let isEnded = others.length === 0;
       for (const other of others) {
-        if (left-- <= 0) return;
+        if (edits-- <= 0) break;
         errors ??= errorsOf(out);
         const next = edited(out, [...path, name], other);
         const wrong = errorsOf(next);
         if (wrong > errors) continue;
         [out, errors] = [next, wrong];
+        isEnded = true;
         break;
       }
+      if (!isEnded && !COUNT.test(plainly(name))) left.push(name);
     }
   };
   visit(value, []);
-  return out;
+  return { value: out, left };
 }
 
 /** The same with another value there, or without it. */
@@ -214,6 +232,7 @@ const endedHeaders = (headers: MockAnswer["headers"], count: number) =>
     const plain = plainly(name);
     if (COUNT.test(plain)) return [[name, String(count)]];
     if (PAGES.test(plain)) return [[name, "1"]];
+    if (/^(?:true|false)$/i.test(value) && (MORE.test(plain) || LAST.test(plain))) return [[name, String(LAST.test(plain))]];
     const kept = name === "link" ? value.split(/,\s*(?=<)/).filter((link) => !/rel="?next/i.test(link)).join(", ") : value;
     return NEXT.test(plain) || kept === "" ? [] : [[name, kept]];
   }));

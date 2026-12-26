@@ -195,7 +195,7 @@ export function rolesOf(operations: readonly Stateful[], places: Places): Map<St
       return lists.slice(0, MOST_LISTS).flatMap(({ name, found }) => likeIt([...above, name], found) ?? []);
     };
     // `{ "items": […] }`, or `{ "data": { "items": […] } }`
-    return best(inside(top, [])) ?? best([...top].filter(([name]) => WRAPPER.test(name) || name === "_embedded").flatMap(([name, own]) => own.flatMap((s) => inside(described.of(s).names, [name]))));
+    return best([...inside(top, []), ...[...top].filter(([name]) => WRAPPER.test(name) || name === "_embedded").flatMap(([name, own]) => own.flatMap((s) => inside(described.of(s).names, [name])))]);
   };
 
   const roles = new Map<Stateful, Role>();
