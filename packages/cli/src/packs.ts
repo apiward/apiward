@@ -28,8 +28,10 @@ export interface ResolvedPack {
   readonly source: "local" | "npm";
   /** sha256 over the pack's files: what apiward.lock pins (D5). */
   readonly integrity: string;
-  /** The files that `integrity` is of: the manifest and the rule files it names. */
+  /** The files that `integrity` is of: the manifest and the rule files it names. For a pack from npm, also those of the folders and rulesets that it extends. */
   readonly hashed: readonly string[];
+  /** Set if it has such folders: without them, as Apiward before 0.57 wrote it into the lock file. */
+  readonly before057?: string;
 }
 
 export interface PackSet {
@@ -88,6 +90,8 @@ export async function resolvePacks(config: ProjectConfig, engineVersion: string,
   /** Manifests from npm, and of the folders that those extend. */
   const foreign = new Set<string>();
   const configDir = fileURLToPath(config.root);
+  /** What a pack or ruleset has, and the ones that it extends, by folder or file. None for those from npm, which have a checksum of their own. */
+  const parts = new Map<string, { readonly files: readonly string[]; readonly extends: readonly string[] }>();
 
   const visit = async (ref: string, fromDir: string, citedBy: { uri: string; pointer: string }): Promise<void> => {
     const fail = (message: string) => set.errors.push({ uri: citedBy.uri, pointer: citedBy.pointer, message });
@@ -171,7 +175,27 @@ export async function resolvePacks(config: ProjectConfig, engineVersion: string,
       }
     }
     done.add(dir);
-    set.packs.push({ ref, manifest, dir, source, integrity: integrity(dir, hashed, files), hashed });
+    const inner = manifest.extends.flatMap((e) => (/^\.{1,2}[\\/]/.test(e) ? [placeOf(resolve(dir, e))] : []));
+    const alone = integrity(dir, hashed, files);
+    if (source === "local") parts.set(dir, { files: hashed, extends: inner });
+    const more = source === "npm" ? filesOf(inner).filter((f) => !hashed.includes(f)) : [];
+    if (more.length === 0) set.packs.push({ ref, manifest, dir, source, integrity: alone, hashed });
+    else set.packs.push({ ref, manifest, dir, source, integrity: integrity(dir, [...hashed, ...more], files), hashed: [...hashed, ...more], before057: alone });
+  };
+
+  /** A manifest stands for its folder. */
+  const placeOf = (path: string) => (basename(path) === PACK_FILE ? dirname(path) : path);
+
+  /** The files of these, and of all that they extend. */
+  const filesOf = (places: readonly string[]): string[] => {
+    const seen = new Set(places);
+    const found = new Set<string>();
+    for (const place of seen) {
+      const part = parts.get(place);
+      for (const f of part?.files ?? []) found.add(f);
+      for (const p of part?.extends ?? []) seen.add(p);
+    }
+    return [...found];
   };
 
   /** A Spectral ruleset, used as it is. */
@@ -196,6 +220,7 @@ export async function resolvePacks(config: ProjectConfig, engineVersion: string,
       return fail(err.message);
     }
     set.layers.push({ defs: found.defs, doc: found.doc, uri, pointer: ["rules"], baseUri: uri });
+    parts.set(file, { files: [file, ...found.files.flatMap((f) => (f.startsWith("file:") ? [fileURLToPath(f)] : []))], extends: [] });
     if (found.recommended) set.recommended = true;
     set.files.push(...found.files.filter((f) => f !== uri));
     set.notes.push(...found.notes);
@@ -267,6 +292,9 @@ export async function checkLock(config: ProjectConfig, set: Pick<PackSet, "packs
   for (const p of npmPacks) {
     const pinned = lock.packs?.[p.ref];
     if (pinned === undefined) errors.push({ uri, pointer: "", message: `${p.ref} is not in ${LOCK_FILE}; run "apiward lock" to add it` });
+    else if (pinned.version === p.manifest.version && pinned.integrity === p.before057) {
+      errors.push({ uri, pointer: "", message: `${p.manifest.name} extends rules in other folders, and ${LOCK_FILE} doesn't cover those yet: it was written by Apiward before 0.57; run "apiward lock"` });
+    }
     else if (pinned.version !== p.manifest.version || pinned.integrity !== p.integrity) {
       errors.push({
         uri,

@@ -37,24 +37,19 @@ the fix probably goes.
 - **Impact:** low. Nothing is missed without a word, and real descriptions don't have such chains.
 - **Fix:** `hasChanges` in `packages/format-openapi/src/diff/schema.ts` compares what is inside a condition with a call for each level.
 
-### `diff` compares only the first `multipleOf` of several in an `allOf`
-
-- **Found by:** the review of #216.
-- **Repro:** `{ type: integer, allOf: [{ multipleOf: 2 }, { multipleOf: 3 }] }` that becomes `{ type: integer, multipleOf: 4 }` is a `constraint-tightened` "from 2 to 4". The old schema took multiples of 6, so 4 is new and 6 is gone.
-- **Impact:** low. The change is reported, but its kind and message can be wrong, and a change of the second `multipleOf` alone is missed. We know of no real description with two.
-- **Fix:** compare with the smallest number that is a multiple of all of them, in `packages/format-openapi/src/diff/schema.ts` (`scalar`).
-
 ### A valid OpenAPI 3.1 schema with 200 levels has an error
 
-- **Found by:** the review of #253.
-- **Repro:** a schema with 200 nested `type: object` and `properties`, in an OpenAPI 3.1 file. `apiward check` reports `oas3.1/schema-valid` far inside, because "schema references are nested too deeply". With 100 levels, and in OpenAPI 3.0, it passes.
+- **Found by:** the review of #253. [#257](https://github.com/rahuljhs/apiward/issues/257)
+- **Repro:** a schema with 200 nested `type: object` and `properties`, in an OpenAPI 3.1 file. `apiward check` reports `oas3.1/schema-valid`: "can't be checked completely, because it is nested too deeply". With 160 levels, and in OpenAPI 3.0, it passes.
 - **Impact:** low. We know of no real description that is nested so deeply.
-- **Fix:** `MAX_DEPTH` in `packages/engine/src/schema/compile.ts` counts references, and the official schema for 3.1 needs several for each level. Being over it should be `unchecked`, as when the stack overflows, and not an error.
+- **Fix:** the official schema for 3.1 takes several calls for each level, until the stack is full. The validator in `packages/engine/src/schema/compile.ts` would have to go on from where it stopped.
 
 ## Fixed
 
 | Fixed in | Issue | Found by |
 |---|---|---|
+| 0.57.0 | `apiward.lock` didn't notice changes in folders and rulesets that a pack from npm extends, so a changed package could turn rules off | [#264](https://github.com/rahuljhs/apiward/issues/264) |
+| 0.57.0 | `apiward diff` compared only the first `multipleOf` of several in an `allOf` | [#259](https://github.com/rahuljhs/apiward/issues/259) |
 | 0.53.0 | A GraphQL description with 200,000 empty lines took 14 seconds to read | The review of #212 |
 | 0.53.0 | A GraphQL schema with thousands of nested lists, in a type or a default value, crashed Apiward instead of being reported | Hostile input tests for #212 |
 | 0.53.0 | `apiward/likely-typo` took 20 seconds for a schema that requires 5,000 names and has 5,000 other properties | A hostile input test for #187 |
