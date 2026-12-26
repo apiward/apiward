@@ -161,7 +161,7 @@ interface State {
   /** The `allOf` that is being looked at, and those around it. */
   whole?: Whole | undefined;
   /** What is checked once the stack has room again. Only where everything has to be right, and not in `not`, `if` or one of several. */
-  readonly later?: Waiting;
+  readonly later?: Waiting | undefined;
 }
 
 type Later = Pick<State, "at" | "refs" | "whole"> & { readonly inst: Node; readonly target: Validator; readonly path: Step<PointerSegment> | undefined; readonly dyn: Step<Resource> | undefined };
@@ -1220,11 +1220,13 @@ class Compiler {
         if (inst.kind !== "object") return true;
         let ok = true;
         st.effort.spend(inst.entries.length);
+        // Not later, as its errors get the name here
+        const now: State = { ...st, later: undefined };
         for (const e of inst.entries) {
           const keyNode: Node = { kind: "scalar", value: e.key, range: e.keyRange };
           st.path.push(e.key);
           const before = st.errs?.length ?? 0;
-          const good = names(keyNode, st, null);
+          const good = names(keyNode, now, null);
           if (!good && st.errs !== null) {
             for (let i = before; i < st.errs.length; i++) {
               const err = st.errs[i] as SchemaError;

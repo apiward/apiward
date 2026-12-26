@@ -121,6 +121,16 @@ describe("a value that a schema meets again and again", () => {
     assert.match(all({ $ref: "#/$defs/T" }, value, { T, U, V: { properties: { ...V.properties, n: { $ref: "#/$defs/X" } } }, W: { $ref: "#/$defs/T" }, X: { $ref: "#/$defs/X" } }).join("\n"), /infinite loop/);
   });
 
+  it("says that a name is wrong, and not its value, at any depth", () => {
+    const $defs = { T: { allOf: [{ $ref: "#/$defs/U" }] }, U: { propertyNames: { $ref: "#/$defs/N" }, properties: { a: { $ref: "#/$defs/T" } } }, N: { pattern: "^[a-z]+$" } };
+    let value: object = { B1: 1 };
+    for (let i = 0; i < 260; i++) {
+      const errors = all({ $ref: "#/$defs/T" }, value, $defs);
+      assert.deepEqual([errors.length, /property name "B1" must match pattern/.test(errors[0] ?? "")], [1, true], `${i} levels: ${errors.join()}`);
+      value = { a: value };
+    }
+  });
+
   it("keeps little of what is wide and nested deeply", () => {
     const T = { allOf: [{ $ref: "#/$defs/U" }] };
     const U = { additionalProperties: { $ref: "#/$defs/V" } };
