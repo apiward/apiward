@@ -746,7 +746,7 @@ interface PairResult {
   readonly b: Located;
   readonly a: Located;
   /** Read by `localOf`, which knows whether something changed in the conditions. */
-  readonly local: LocalChange[];
+  local: LocalChange[];
   readonly children: Edge[];
   /** Pairs that only count together, such as those in `not`: what can't be followed there has to be said too. */
   readonly inside: Edge[];
@@ -914,8 +914,7 @@ export class SchemaDiffer {
   /** The changes of a pair itself. */
   private localOf(r: PairResult, dir: Dir): readonly SchemaChange[] {
     if (r.local.some((c) => c.when !== undefined)) {
-      const found = r.local.flatMap(({ when, ...c }) => (when === undefined || when.some((e) => this.hasChanges(e.b, e.a, dir)) ? [c] : []));
-      r.local.splice(0, r.local.length, ...found);
+      r.local = r.local.flatMap(({ when, ...c }) => (when === undefined || when.some((e) => this.hasChanges(e.b, e.a, dir)) ? [c] : []));
     }
     return r.local;
   }

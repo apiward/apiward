@@ -88,6 +88,13 @@ describe("text made to be slow: changes", () => {
     }
   });
 
+  it("a condition next to very many changes", async () => {
+    const load = (x: string, maxLength: number) => openapiPack.assemble("mem:///a.json", new MemoryHost({ "mem:///a.json": JSON.stringify({ openapi: "3.1.0", info: { title: "A", version: "1" }, paths: { "/a": { get: { responses: { 200: { description: "", content: { "application/json": { schema: { enum: Array.from({ length: 130_000 }, (_, i) => `${x}${i}`), not: { maxLength } } } } } } } } } }) }));
+    const [b, a] = [await load("a", 1), await load("b", 2)];
+    const { changes, toolErrors } = quick("many", () => diffApis(b, a, openapiPack), 5000);
+    assert.deepEqual([toolErrors, changes.length], [[], 260_001]);
+  });
+
   it("variants with long chains, in another order and with other names", async () => {
     const load = (of: (i: number) => string, order: number[]) => {
       const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
