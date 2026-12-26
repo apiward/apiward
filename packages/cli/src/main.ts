@@ -14,7 +14,6 @@ import {
   createBaseline,
   diffExitCode,
   fixAll,
-  parseWaivers,
   resolveUri,
   viewsOf,
   visible,
@@ -28,26 +27,26 @@ import {
   type ApiSpec,
   type CheckOptions,
   type ApiUsage,
-  type ChangeWaiver,
   type CheckResult,
   type Host,
   type ProjectConfig,
 } from "@apiward/engine";
 import { openapiPack, planUpgrade } from "@apiward/format-openapi";
-import { allowBreaking, comparesMandatory, failedRules, gatedExitCode, gateFor, trafficRulesIn, verifyGates } from "./gate.ts";
+import { failedRules, gatedExitCode, gateFor, trafficRulesIn, verifyGates } from "./gate.ts";
 import { builtInRules, checkViews, findUnused, host, notesOf, packs, packsOf, prepare, resolveViews, today, unusableWaivers, VERSION } from "./runner.ts";
 import { isNamespace, renderPack, RulesetError } from "@apiward/format-openapi";
 import { convertFile, displaySource, findRuleset } from "./spectral.ts";
 import { affectedApis } from "./affected.ts";
 import { compareReports, comparisonText, parseReport, type EarlierReport } from "./compare.ts";
 import { checkLock, LOCK_FILE } from "./packs.ts";
-import { diffFiles, diffProject, formatDiffJunit, formatDiffMarkdown, formatDiffText, GitRevisionHost, type ApiDiff, type BaseApi } from "./diff.ts";
+import { diffWithBase } from "./diff-base.ts";
+import { diffFiles, formatDiffJunit, formatDiffMarkdown, formatDiffText, GitRevisionHost, type ApiDiff, type BaseApi } from "./diff.ts";
 import { explainRule } from "./explain.ts";
 import { commandIn, COMMANDS, helpFor, helpForAll } from "./help.ts";
 import { writeFixed } from "./fix.ts";
 import { canMove, formatUpgrade } from "./upgrade.ts";
 import { Inputs, nextChange } from "./watch.ts";
-import { ConfigProblem, discover, displayPath, expandGlobs, findConfig, readConfig, readOptional, starterConfig, startOf } from "./project.ts";
+import { ConfigProblem, discover, displayPath, expandGlobs, findConfig, readConfig, starterConfig, startOf } from "./project.ts";
 
 class UsageError extends Error {}
 
@@ -95,6 +94,7 @@ async function main(argv: string[]): Promise<number> {
         uploads: { type: "string" },
         docs: { type: "boolean" },
         metrics: { type: "boolean" },
+        policy: { type: "boolean" },
         keep: { type: "string" },
         successor: { type: "boolean" },
         "show-safe": { type: "boolean" },
@@ -143,6 +143,10 @@ async function main(argv: string[]): Promise<number> {
       return runVerify(rest, values);
     case "retirement":
       return runRetirement(rest, values);
+    case "attest":
+      if (rest[0] === "verify") return runAttestVerify(rest.slice(1), values);
+      if (rest.length > 0) throw new UsageError('attest takes no files: it is for the APIs in .apiward.yaml; did you mean "apiward attest verify <manifest>"?');
+      return runAttest(values);
     case "upgrade":
       return runUpgrade(rest, values);
     case "import":
@@ -220,6 +224,7 @@ interface CheckFlags {
   uploads?: string;
   docs?: boolean;
   metrics?: boolean;
+  policy?: boolean;
   keep?: string;
   successor?: boolean;
   "show-safe"?: boolean;
@@ -789,6 +794,56 @@ async function runRetirement(files: string[], opts: CheckFlags): Promise<number>
   return report.apis.some((a) => a.failed !== undefined || a.replacements.some((r) => r.failed !== undefined)) ? 3 : 0;
 }
 
+/** Check and compare as a release needs it, and write down exactly what passed. */
+async function runAttest(opts: CheckFlags): Promise<number> {
+  if (opts.format !== undefined && !["text", "json"].includes(opts.format)) throw new UsageError("a manifest is always JSON");
+  const path = configPath(opts);
+  if (path === undefined) throw new UsageError('no .apiward.yaml found here or in a parent folder; run "apiward init" first');
+  const { attest, AttestProblem } = await import("./attest/index.ts");
+  const { ManifestProblem } = await import("./attest/manifest.ts");
+  const base = opts.base === undefined ? undefined : revision(opts.base);
+  const { manifest, failures, notes, exitCode } = await attest(() => readConfig(path), { only: opts.api ?? [], context: opts.context, base })
+    .catch((err: unknown) => {
+      throw err instanceof AttestProblem || err instanceof ManifestProblem ? new UsageError(err.message) : err;
+    })
+    .finally(() => base?.close());
+  for (const n of notes) process.stderr.write(`apiward: ${n}\n`);
+  if (manifest === undefined) {
+    process.stderr.write(`${failures.map((f) => `✖ ${f}\n`).join("")}Nothing was attested, and no manifest was written\n`);
+    return exitCode;
+  }
+  const out = `${JSON.stringify(manifest, null, 2)}\n`;
+  if (opts.output === undefined) process.stdout.write(out);
+  else {
+    await writeFile(resolve(process.cwd(), opts.output), out);
+    process.stdout.write(`✔ ${opts.output}: ${manifest.apis.map((a) => (a.version === undefined ? a.id : `${a.id} ${a.version}`)).join(", ")}\n`);
+  }
+  return 0;
+}
+
+/** Whether the files of a release are those of a manifest. */
+async function runAttestVerify(args: readonly string[], opts: CheckFlags): Promise<number> {
+  const format = opts.format ?? "text";
+  if (!["text", "json"].includes(format)) throw new UsageError(`unknown format for attest verify: ${format}`);
+  const [name, folder = ".", ...more] = args;
+  if (name === undefined || more.length > 0) throw new UsageError("attest verify needs the manifest, and the folder with the files if it isn't the current one");
+  if (!existsSync(folder) || !statSync(folder).isDirectory()) throw new UsageError(`there is no folder ${folder}`);
+  const [{ ManifestProblem, parseManifest }, { verifiedText, verifyManifest }] = await Promise.all([import("./attest/manifest.ts"), import("./attest/verify.ts")]);
+  const text = await readFile(name, "utf8").catch((err: NodeJS.ErrnoException) => {
+    throw new UsageError(`${name} can't be read (${err.code})`);
+  });
+  try {
+    const manifest = parseManifest(text, name);
+    const result = await verifyManifest(manifest, folder, { only: opts.api ?? [], policy: opts.policy === true });
+    const out = format === "json" ? `${JSON.stringify({ version: 1, ...result }, null, 2)}\n` : verifiedText(result, manifest, name);
+    if (opts.output === undefined) process.stdout.write(out);
+    else await writeFile(resolve(process.cwd(), opts.output), out);
+    return result.ok ? 0 : 1;
+  } catch (err) {
+    throw err instanceof ManifestProblem ? new UsageError(err.message) : err;
+  }
+}
+
 /** Write APIs in a later version of OpenAPI. */
 async function runUpgrade(files: string[], opts: CheckFlags): Promise<number> {
   const cwd = process.cwd();
@@ -875,22 +930,6 @@ async function runLock(opts: CheckFlags): Promise<number> {
   return 0;
 }
 
-/** The APIs whose rules include `apiward:agents`. A rule pack that can't be read doesn't stop the comparison. */
-async function apisForAgents(config: ProjectConfig): Promise<string[]> {
-  const found: string[] = [];
-  let problem: string | undefined;
-  try {
-    for (const v of await resolveViews(config)) {
-      if (v.packSet.optional.includes("agents")) found.push(...v.config.apis.map((a) => a.id));
-      else problem ??= v.packSet.errors[0]?.message;
-    }
-  } catch (err) {
-    problem = err instanceof Error ? err.message : String(err);
-  }
-  if (problem !== undefined) process.stderr.write(`apiward: a rule pack can't be read, so changed descriptions may only be listed with --descriptions: ${problem}\n`);
-  return found;
-}
-
 /** Loaded only here: other commands start faster without it. */
 async function observeTraffic(files: readonly string[], apis: readonly BaseApi[], server: string | undefined, config: ProjectConfig | undefined): Promise<ReadonlyMap<BaseApi, ApiUsage>> {
   const [{ observeRecordings }, { VerifyProblem }] = await Promise.all([import("./verify/observe.ts"), import("./verify/index.ts")]);
@@ -924,20 +963,9 @@ async function runDiff(files: string[], opts: CheckFlags): Promise<number> {
     gates = config;
     if (config === undefined) throw new UsageError('diff --base needs a project: run "apiward init" first, or pass two files');
     const base = revision(opts.base);
-    let acknowledgements: ChangeWaiver[] = [];
-    const file = await readOptional(host, config.waivers, config.root);
-    if (file.error !== undefined) process.stderr.write(`apiward: waivers ignored: ${file.error}\n`);
-    if (file.text !== undefined) {
-      const parsed = parseWaivers(file.text, config.waivers);
-      acknowledgements = parsed.changes;
-      for (const p of parsed.problems) process.stderr.write(`apiward: ignored waiver: ${p.message} (${displayPath(p.source.replace(/ \[\d+\]$/, ""), cwd)})\n`);
-    }
-    // An API for agents, by its own rule set
-    const forAgents = new Set(opts.descriptions === true ? [] : await apisForAgents(config));
-    diffs = await diffProject(config, packs, host, base, opts.api ?? [], acknowledgements, (id) => opts.descriptions === true || forAgents.has(id), choices);
+    diffs = await diffWithBase(config, base, { only: opts.api ?? [], descriptions: opts.descriptions === true, choices });
   }
 
-  diffs = diffs.map((d) => (d.result !== undefined && !comparesMandatory(gateFor(gates, d.api)) ? { ...d, result: allowBreaking(d.result) } : d));
   const out =
     format === "json"
       ? JSON.stringify({ version: 1, apis: diffs }, null, 2) + "\n"

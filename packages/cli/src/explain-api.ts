@@ -335,7 +335,7 @@ function gateText(api: ShownApi): string[] {
   const what = (m: ShownGate["mandatory"][number]): string => {
     if (m.applies === false && m.checkedBy === "verify") return `apiward verify can't check it for ${nameOf(api)}, so it fails there`;
     if (m.applies === false) return m.checkedBy === "check" ? "none of these rules runs for this API" : `apiward ${m.checkedBy} can't look at ${nameOf(api)}`;
-    if (m.checkedBy === "diff") return `not known here: needs an earlier version (apiward diff --base <git-ref>)${gate.requireBase ? "; without one, a precheck of the service fails" : ""}`;
+    if (m.checkedBy === "diff") return `not known here: needs an earlier version (apiward diff --base <git-ref>)${gate.requireBase ? "; without one, a precheck of the service and apiward attest fail" : ""}`;
     if (m.checkedBy === "verify") return "not known here: needs recorded traffic (apiward verify)";
     return m.rules === null || (m.rules.length === 1 && m.rules[0] === m.entry) ? "" : `${count(m.rules.length, "rule")}${m.entry === "specification" ? " with the severity error" : ""}`;
   };
