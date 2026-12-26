@@ -754,6 +754,17 @@ interface PairResult {
   done: boolean;
 }
 
+/** How many pairs can be compared inside each other, so that the stack has room for them. */
+const MAX_ACTIVE = 100;
+
+/** Not an `Error`, as nobody gets to see it. */
+class TooDeep {
+  readonly at: { readonly result: PairResult; readonly dir: Dir };
+  constructor(at: TooDeep["at"]) {
+    this.at = at;
+  }
+}
+
 /**
  * Compares two schemas structurally, following references on both sides.
  *
@@ -986,17 +997,49 @@ export class SchemaDiffer {
     return undefined;
   }
 
+  /** The pairs that are being compared, each for the one before it: what is in a condition or a variant is compared at once. */
+  private readonly active: { readonly result: PairResult; readonly dir: Dir }[] = [];
+
   private pair(b0: Located, a0: Located, dir: Dir): PairResult {
     const b = derefPure(this.before, b0);
     const a = derefPure(this.after, a0);
     const hit = this.memo.get(b.node, a.node, dir);
     if (hit !== undefined) return hit;
+    if (this.active.length >= MAX_ACTIVE) throw new TooDeep(this.active[MAX_ACTIVE / 2] as { result: PairResult; dir: Dir });
+    if (this.active.length > 0) return this.filled(b, a, dir);
+    // One that is too deep is compared on its own, and then the one that needed it from its start
+    const left = [{ b, a, dir }];
+    for (;;) {
+      const next = left.at(-1) as (typeof left)[number];
+      try {
+        const result = this.filled(next.b, next.a, next.dir);
+        left.pop();
+        if (left.length === 0) return result;
+      } catch (err) {
+        if (!(err instanceof TooDeep)) throw err;
+        left.push({ b: err.at.result.b, a: err.at.result.a, dir: err.at.dir });
+      } finally {
+        this.active.length = 0;
+      }
+    }
+  }
+
+  private filled(b: Located, a: Located, dir: Dir): PairResult {
     this.step(1);
     const result: PairResult = { b, a, local: [], children: [], inside: [], done: false };
     this.memo.set(b.node, a.node, dir, result);
-    this.fill(result, dir);
-    result.done = true;
-    return result;
+    this.active.push({ result, dir });
+    try {
+      this.fill(result, dir);
+      result.done = true;
+      return result;
+    } catch (err) {
+      // One that waits for a part of it stays known as begun: the part can lead back to it
+      if (this.active[0]?.result !== result) this.memo.delete(b.node, a.node, dir);
+      throw err;
+    } finally {
+      this.active.pop();
+    }
   }
 
   private fill(result: PairResult, dir: Dir): void {

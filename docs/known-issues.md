@@ -30,24 +30,12 @@ the fix probably goes.
 - **Impact:** a file that is made for this keeps `check` busy, and `serve` until its time limit. Real descriptions don't have such names.
 - **Fix:** each finding has the whole pointer, which is written and read again for its fingerprint (`Reporter` in `packages/engine/src/engine.ts`). A limit on the length of all pointers together would stop it, or a fingerprint that goes on from the one of the parent.
 
-### A chain of 1,000 schemas under `not` stops `diff`
-
-- **Found by:** writing the hostile input test for #214.
-- **Repro:** `S0: { not: { $ref: "#/components/schemas/S1" } }` and so on up to `S999`, with another `maxLength` in the last one. `apiward diff` ends with "Maximum call stack size exceeded" and exit code 3. The same chain under `items` works. `if` and other conditions go the same way in the code, but weren't tried.
-- **Impact:** low. Nothing is missed without a word, and real descriptions don't have such chains.
-- **Fix:** `hasChanges` in `packages/format-openapi/src/diff/schema.ts` compares what is inside a condition with a call for each level.
-
-### A valid OpenAPI 3.1 schema with 200 levels has an error
-
-- **Found by:** the review of #253. [#257](https://github.com/rahuljhs/apiward/issues/257)
-- **Repro:** a schema with 200 nested `type: object` and `properties`, in an OpenAPI 3.1 file. `apiward check` reports `oas3.1/schema-valid`: "can't be checked completely, because it is nested too deeply". With 100 levels, and in OpenAPI 3.0, it passes. The rest of the file is still checked.
-- **Impact:** low. We know of no real description that is nested so deeply.
-- **Fix:** the official schema for 3.1 takes several references for each level. `MAX_DEPTH` in `packages/engine/src/schema/compile.ts` limits those, as the stack has no room for many more. The validator would have to go on from where it stopped.
-
 ## Fixed
 
 | Fixed in | Issue | Found by |
 |---|---|---|
+| 0.58.0 | `apiward diff` stopped with "Maximum call stack size exceeded" for a chain of 1,000 schemas under `not` or another condition | [#258](https://github.com/rahuljhs/apiward/issues/258) |
+| 0.58.0 | A valid OpenAPI 3.1 schema with 200 levels got a `schema-valid` error, because it wasn't checked to its end | [#257](https://github.com/rahuljhs/apiward/issues/257) |
 | 0.57.0 | `apiward.lock` didn't notice changes in modules, folders and rulesets that a pack from npm refers to, so a changed package could turn rules off | [#264](https://github.com/rahuljhs/apiward/issues/264) |
 | 0.57.0 | `apiward diff` compared only the first `multipleOf` of several in an `allOf` | [#259](https://github.com/rahuljhs/apiward/issues/259) |
 | 0.53.0 | A GraphQL description with 200,000 empty lines took 14 seconds to read | The review of #212 |

@@ -65,4 +65,26 @@ describe("text made to be slow: changes", () => {
     assert.equal(all.length, 6000);
     assert.ok(all.every((x) => x.message.length < 200));
   });
+
+  it("conditions and variants inside each other, thousands of times", async () => {
+    const each = <T>(n: number, make: (i: number) => T) => Array.from({ length: n }, (_, i) => make(i));
+    const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
+    const load = (schemas: object) => openapiPack.assemble("mem:///a.json", new MemoryHost({ "mem:///a.json": JSON.stringify({ openapi: "3.1.0", info: { title: "A", version: "1" }, paths: { "/a": { get: { responses: { 200: { description: "", content: { "application/json": { schema: ref("S0") } } } } } } }, components: { schemas } }) }));
+    const chain = (n: number, link: (next: object, i: number) => object, last: object) => Object.fromEntries(each(n, (i) => [`S${i}`, i === n - 1 ? last : link(ref(`S${i + 1}`), i)]));
+    const shapes: Record<string, (max: number) => object> = {
+      not: (maxLength) => chain(5000, (next) => ({ not: next }), { maxLength }),
+      if: (maxLength) => chain(3000, (next) => ({ if: next, then: next }), { maxLength }),
+      dependentSchemas: (maxLength) => chain(3000, (next) => ({ dependentSchemas: { a: next } }), { maxLength }),
+      "properties between them": (maxLength) => chain(3000, (next) => ({ not: { properties: { a: next } } }), { maxLength }),
+      oneOf: (maxLength) => chain(2000, (next) => ({ oneOf: [next, { type: "integer" }] }), { type: "string", maxLength }),
+      "a circle": (maxLength) => chain(3000, (next) => ({ not: next }), { not: ref("S0"), maxLength }),
+      "many at the end of a long one": (maxLength) => ({ ...chain(400, (next) => ({ not: next }), { dependentSchemas: Object.fromEntries(each(5000, (i) => [`d${i}`, ref(`D${i}`)])) }), ...Object.fromEntries(each(5000, (i) => [`D${i}`, { maxLength: i === 4999 ? maxLength : i }])) }),
+    };
+    for (const [what, make] of Object.entries(shapes)) {
+      const [b, same, a] = [await load(make(5)), await load(make(5)), await load(make(6))];
+      const { changes, toolErrors } = quick(what, () => diffApis(b, a, openapiPack));
+      assert.deepEqual([toolErrors, changes.length], [[], what === "if" ? 2 : 1], what);
+      assert.deepEqual(quick(`${what}, unchanged`, () => diffApis(b, same, openapiPack)).changes, [], what);
+    }
+  });
 });
