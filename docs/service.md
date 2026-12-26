@@ -15,6 +15,41 @@ docker run -p 8080:8080 -v ./api-rules:/rules:ro ghcr.io/rahuljhs/apiward
 
 [Checking APIs before they reach a gateway](gateways.md) shows a whole pipeline.
 
+## All servers at the same time
+
+Apiward has three servers. Each is a process of its own with a port of its own, so all of them can run on one computer, and one can stop without the others:
+
+| | Port | |
+|---|---|---|
+| `apiward serve` | `8080` | This service |
+| `apiward mock` | `4010` | [Mocks](mock.md) |
+| `apiward verify --proxy` | `4020` | [Checks requests](verify.md) on their way to an API |
+
+`--port` changes the port, and so does the variable `APIWARD_PORT`, which counts if there is no `--port`. With `0`, the server takes one that is free and prints it. Two servers of the same kind need different ports. `--host 0.0.0.0` makes a server answer to other computers too.
+
+With Docker Compose:
+
+```yaml
+services:
+  checks:
+    image: ghcr.io/rahuljhs/apiward
+    environment: { APIWARD_TOKEN: "${APIWARD_TOKEN}" }
+    volumes: ["./api-rules:/rules:ro"]
+    ports: ["8080:8080"]
+  mock:
+    image: ghcr.io/rahuljhs/apiward
+    command: mock openapi.yaml --host 0.0.0.0
+    volumes: ["./specs:/rules:ro"]
+    ports: ["4010:4010"]
+  proxy:
+    image: ghcr.io/rahuljhs/apiward
+    command: verify --proxy http://orders:3000 --spec openapi.yaml --host 0.0.0.0
+    volumes: ["./specs:/rules:ro"]
+    ports: ["4020:4020"]
+```
+
+The image has a health check for each of them. It asks the server that runs in the container, at the port that it has: `/health` for this service and for mocks with `--uploads`. The paths of the other mocks and of the proxy belong to your API, so there it is enough that they take connections.
+
 ## Check before a deployment
 
 `POST /v1/precheck` runs the rules and looks for breaking changes. Send the new version as `spec` and, to look for breaking changes, the previous version of the same file as `base`:

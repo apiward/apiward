@@ -43,6 +43,7 @@ import { diffWithBase } from "./diff-base.ts";
 import { diffFiles, formatDiffJunit, formatDiffMarkdown, formatDiffText, GitRevisionHost, type ApiDiff, type BaseApi } from "./diff.ts";
 import { explainRule } from "./explain.ts";
 import { commandIn, COMMANDS, helpFor, helpForAll } from "./help.ts";
+import { PORTS } from "./ports.ts";
 import { writeFixed } from "./fix.ts";
 import { canMove, formatUpgrade } from "./upgrade.ts";
 import { Inputs, nextChange } from "./watch.ts";
@@ -255,11 +256,19 @@ const numbers = (opts: CheckFlags) => (name: "port" | "timeout" | "max-body" | "
   return value;
 };
 
+/** `--port`, or the variable, which is how containers and hosting platforms say it. */
+function portOf(opts: CheckFlags, fallback: number): number {
+  const given = process.env["APIWARD_PORT"];
+  if (opts.port !== undefined || given === undefined || given === "") return numbers(opts)("port", fallback, 0, 65535);
+  if (!/^\d{1,5}$/.test(given) || Number(given) > 65535) throw new UsageError("APIWARD_PORT must be a whole number from 0 to 65535");
+  return Number(given);
+}
+
 async function runMock(names: string[], opts: CheckFlags): Promise<number> {
   if (opts.api !== undefined) throw new UsageError("mock takes the APIs without --api: apiward mock orders");
   const number = numbers(opts);
   const common = {
-    port: number("port", 4010, 0, 65535),
+    port: portOf(opts, PORTS.mock),
     host: opts.host ?? "127.0.0.1",
     seed: number("seed", 1, 0, 4294967295),
     invalidStatus: number("invalid-status", 422, 400, 499),
@@ -314,7 +323,7 @@ async function runServe(opts: CheckFlags): Promise<number> {
   const { serve, ServeProblem } = await import("./serve/index.ts");
   const { MOST_ITEMS } = await import("./serve/description.ts");
   return serve({
-    port: number("port", 8080, 0, 65535),
+    port: portOf(opts, PORTS.serve),
     host: opts.host ?? "127.0.0.1",
     timeoutMs: number("timeout", 30, 1, 3600) * 1000,
     maxBody: number("max-body", 32, 1, 1024) * 1024 * 1024,
@@ -745,7 +754,7 @@ async function runVerify(files: string[], opts: CheckFlags): Promise<number> {
   if (opts.proxy === undefined ? files.length === 0 : files.length > 0) throw new UsageError("verify needs either recorded traffic (apiward verify traffic.har) or --proxy with the address of the API");
   if (opts.proxy === undefined) for (const name of ["port", "host", "max-body"] as const) if (opts[name] !== undefined) throw new UsageError(`verify takes --${name} only with --proxy`);
   const number = numbers(opts);
-  const proxy = opts.proxy === undefined ? undefined : { upstream: opts.proxy, host: opts.host ?? "127.0.0.1", port: number("port", 4020, 0, 65535), maxBody: number("max-body", 10, 1, 500) * 1024 * 1024 };
+  const proxy = opts.proxy === undefined ? undefined : { upstream: opts.proxy, host: opts.host ?? "127.0.0.1", port: portOf(opts, PORTS.verify), maxBody: number("max-body", 10, 1, 500) * 1024 * 1024 };
   const specs = opts.spec ?? [];
   if (specs.length > 0 && (opts.api !== undefined || opts.config !== undefined)) throw new UsageError("--spec compares with a file alone; don't combine it with --api or --config");
   if (specs.length > 0 && opts["write-baseline"]) throw new UsageError('--write-baseline needs a project: run "apiward init" first, and leave out --spec');

@@ -14,7 +14,7 @@ export async function listen(server: Server, { host, port }: { readonly host: st
   });
   await new Promise<void>((done, reject) => {
     server.once("error", (err: NodeJS.ErrnoException) =>
-      reject(new MockProblem(err.code === "EADDRINUSE" ? `port ${port} is in use; choose another one with --port` : `can't listen on ${host}:${port} (${err.code ?? err.message})`)),
+      reject(new MockProblem(err.code === "EADDRINUSE" ? `port ${port} is in use; choose another one with --port or APIWARD_PORT` : `can't listen on ${host}:${port} (${err.code ?? err.message})`)),
     );
     server.listen(port, host, done);
   });
