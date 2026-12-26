@@ -93,12 +93,25 @@ describe("a value that a schema meets again and again", () => {
     for (let i = 0; i < 990; i++) value = { a: value };
     for (const schema of shapes) {
       const compiled = compileSchema(schema, { dialect: "2020-12", baseUri: "mem:///a.json" });
-      // Not all of it can be checked, and it says so
-      assert.ok(compiled.validate(fromValue(value)).length > 0, JSON.stringify(schema));
+      // If not all of it can be checked, it says so, and finds nothing wrong
+      assert.ok(compiled.validate(fromValue(value)).every((e) => e.unchecked), JSON.stringify(schema));
       compiled.isValid(fromValue(value));
       // It still works for others
       assert.deepEqual(compiled.validate(fromValue({ a: {} })), []);
     }
+  });
+
+  it("has an error for references that go in circles at one value, and not for many that lead further inside", () => {
+    const [error, ...others] = all({ $ref: "#/$defs/A" }, 1, { A: { $ref: "#/$defs/B" }, B: { $ref: "#/$defs/A" } });
+    assert.match(error ?? "", /infinite loop/);
+    assert.deepEqual(others, []);
+    // Four references for each level
+    const T = { allOf: [{ $ref: "#/$defs/U" }] };
+    const U = { $ref: "#/$defs/V" };
+    const V = { properties: { a: { $ref: "#/$defs/W" } } };
+    let value: object = {};
+    for (let i = 0; i < 200; i++) value = { a: value };
+    assert.deepEqual(all({ $ref: "#/$defs/T" }, value, { T, U, V, W: { $ref: "#/$defs/T" } }), []);
   });
 
   it("is still checked where it is nested deeply", () => {

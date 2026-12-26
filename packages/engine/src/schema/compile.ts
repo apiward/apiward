@@ -144,7 +144,9 @@ interface State {
   readonly path: PointerSegment[];
   readonly dyn: Resource[];
   readonly direction: "input" | "output" | undefined;
-  depth: number;
+  /** The value that the last references were followed for, and how many there were. */
+  at: Node | undefined;
+  refs: number;
   /**
    * How many times a pattern that can't be read, or what there were no steps left for, was taken as met. If this grows, "valid" means "can't tell"; what is
    * invalid is so without them. What turns valid into invalid, such as `not`, has to look at it.
@@ -202,7 +204,8 @@ const MAP: Readonly<Record<Dialect, readonly string[]>> = {
   "oas3.0": ["properties"],
 };
 
-const MAX_DEPTH = 512;
+/** How many references can follow each other at one value. More than that go in circles. */
+const MAX_REFS = 512;
 
 function isObj(v: unknown): v is Obj {
   return v !== null && typeof v === "object" && !Array.isArray(v);
@@ -448,7 +451,7 @@ class Compiler {
   }
 
   state(errs: SchemaError[] | null, opts: ValidateOptions | undefined): State {
-    return { errs, path: [], dyn: [], direction: opts?.direction, depth: 0, guesses: new Guesses(), effort: opts?.effort ?? new Effort(Infinity) };
+    return { errs, path: [], dyn: [], direction: opts?.direction, at: undefined, refs: 0, guesses: new Guesses(), effort: opts?.effort ?? new Effort(Infinity) };
   }
 
   addRoot(schema: unknown): Validator {
@@ -720,14 +723,15 @@ class Compiler {
         resolved = true; // not before: if it can't be compiled, the reference is fine
       }
       if (target === undefined) return fail(st, inst, loc, "$ref", `cannot resolve reference ${quote(ref)}`);
-      if (++st.depth > MAX_DEPTH) {
-        st.depth--;
-        return fail(st, inst, loc, "$ref", "schema references are nested too deeply (possible infinite loop)");
-      }
+      const { at, refs } = st;
+      if (at === inst && refs >= MAX_REFS) return fail(st, inst, loc, "$ref", "schema references are nested too deeply (possible infinite loop)");
+      st.refs = at === inst ? refs + 1 : 1;
+      st.at = inst;
       try {
         return target(inst, st, ann);
       } finally {
-        st.depth--;
+        st.at = at;
+        st.refs = refs;
       }
     };
   }
@@ -758,14 +762,15 @@ class Compiler {
           }
         }
       }
-      if (++st.depth > MAX_DEPTH) {
-        st.depth--;
-        return fail(st, inst, loc, "$dynamicRef", "schema references are nested too deeply (possible infinite loop)");
-      }
+      const { at, refs } = st;
+      if (at === inst && refs >= MAX_REFS) return fail(st, inst, loc, "$dynamicRef", "schema references are nested too deeply (possible infinite loop)");
+      st.refs = at === inst ? refs + 1 : 1;
+      st.at = inst;
       try {
         return this.compile(schema, info)(inst, st, ann);
       } finally {
-        st.depth--;
+        st.at = at;
+        st.refs = refs;
       }
     };
   }
@@ -1409,7 +1414,7 @@ function fail(st: State, inst: Node, loc: string, keyword: string, message: stri
 }
 
 function quietState(st: State): State {
-  return st.errs === null ? st : { errs: null, path: st.path, dyn: st.dyn, direction: st.direction, depth: st.depth, guesses: st.guesses, effort: st.effort, whole: st.whole };
+  return st.errs === null ? st : { errs: null, path: st.path, dyn: st.dyn, direction: st.direction, at: st.at, refs: st.refs, guesses: st.guesses, effort: st.effort, whole: st.whole };
 }
 
 /**
@@ -1422,7 +1427,7 @@ function reportBest(st: State, inst: Node, subs: readonly Validator[], loc: stri
   const depth = st.path.length;
   const branches = subs.map((v) => {
     const errs: SchemaError[] = [];
-    v(inst, { errs, path: st.path, dyn: st.dyn, direction: st.direction, depth: st.depth, guesses: st.guesses, effort: st.effort, whole: st.whole }, null);
+    v(inst, { errs, path: st.path, dyn: st.dyn, direction: st.direction, at: st.at, refs: st.refs, guesses: st.guesses, effort: st.effort, whole: st.whole }, null);
     st.effort.spend(errs.length);
     const shallow = errs.length > 0 && errs.every((e) => e.instancePointer.length === depth);
     const shallowType = shallow && errs.every((e) => e.keyword === "type" || e.keyword === "false");
