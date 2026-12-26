@@ -3,8 +3,8 @@ import { statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { diffExitCode, get, getString, HostError, isString, resolveUri, severityFor, visible, type ApiGraph, type ApiSpec, type CheckResult, type DiffResult, type Host, type Node, type ProjectConfig, type Rule, type SeveritySetting } from "@apiward/engine";
-import { remoteRefUnchecked } from "@apiward/format-openapi";
+import { diffExitCode, get, getString, HostError, isString, severityFor, visible, type ApiGraph, type ApiSpec, type CheckResult, type DiffResult, type Host, type Node, type ProjectConfig, type Rule, type SeveritySetting } from "@apiward/engine";
+import { remoteRefUnchecked, refDocumentUri } from "@apiward/format-openapi";
 import { diffWithBase } from "../diff-base.ts";
 import type { ApiDiff, GitRevisionHost } from "../diff.ts";
 import { BREAKING_CHANGES, comparesMandatory, gatedExitCode, gateFor, trafficRulesIn, verifyGates } from "../gate.ts";
@@ -221,20 +221,24 @@ async function readOthers(graph: ApiGraph, host: Host, files: ReadonlyMap<string
       if (n.kind === "array") for (const item of n.items) left.push(item);
       if (n.kind !== "object") continue;
       for (const { key, value } of n.entries) {
-        if ((key === "externalValue" || key === "$ref") && isString(value)) others.add(resolveUri(doc.uri, value.value).replace(/[?#].*$/s, ""));
+        if ((key === "externalValue" || key === "$ref") && isString(value)) {
+          const uri = refDocumentUri(doc.uri, value.value.replace(/[?#].*$/s, ""));
+          if (uri !== undefined) others.add(uri);
+        }
         else left.push(value);
       }
     }
   }
   for (const uri of others) {
-    if (files.has(uri) || !uri.startsWith("file:") || !isFile(uri)) continue;
-    await host.readText(uri).catch(() => {}); // An image isn't text, and has a hash all the same
+    if (files.has(uri) || !uri.startsWith("file:") || !canBeFile(uri)) continue;
+    await host.readText(uri).catch(() => {}); // An image isn't text, and has a hash all the same. One that isn't there is noted as absent
   }
 }
 
-function isFile(uri: string): boolean {
+/** Also one that isn't there. */
+function canBeFile(uri: string): boolean {
   try {
-    return statSync(fileURLToPath(uri), { throwIfNoEntry: false })?.isFile() === true;
+    return statSync(fileURLToPath(uri), { throwIfNoEntry: false })?.isFile() !== false;
   } catch {
     return false; // Not an address of a file here
   }

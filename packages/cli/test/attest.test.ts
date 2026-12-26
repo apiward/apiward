@@ -223,6 +223,22 @@ describe("apiward attest", () => {
     q.commit();
     q.put("sub/order.yaml", changed);
     assert.equal(q.run(["attest", "--base", "HEAD"]).status, 2, "a submodule");
+
+    // As after a shallow fetch: the earlier commit isn't there
+    const gone = "1234567".padEnd(40, "0");
+    q.git("update-index", "--cacheinfo", `160000,${gone},sub`);
+    q.git("commit", "-qm", "gone");
+    const r = q.run(["attest", "--base", "HEAD"]);
+    assert.equal(r.status, 3);
+    assert.match(r.err, /sub\/order\.yaml is in the submodule sub, whose commit 1234567 isn't fetched here/);
+  });
+
+  it("stops if the earlier version refers to a file outside of the repository", () => {
+    const p = new Project({ "api/.apiward.yaml": FILES[".apiward.yaml"], "api/openapi.yaml": SPEC().replace("schemas/order.yaml", "../order.yaml"), "order.yaml": FILES["schemas/order.yaml"] });
+    for (const args of [["init", "-q"], ["add", "-A"], ["commit", "-qm", "first"]]) p.git("-C", "api", ...args);
+    const r = p.run(["diff", "--base", "HEAD"], join(p.dir, "api"));
+    assert.equal(r.status, 3, r.out + r.err);
+    assert.match(r.out + r.err, /order\.yaml is outside of the git repository/);
   });
 
   it("stops if git ignores a file that the earlier version refers to", () => {
@@ -230,7 +246,7 @@ describe("apiward attest", () => {
     p.commit();
     const r = p.run(["attest", "--base", "HEAD"]);
     assert.equal(r.status, 3);
-    assert.match(r.err, /orders can't be compared: git ignores schemas\/order\.yaml/);
+    assert.match(r.err, /orders can't be compared: schemas\/order\.yaml is ignored by git/);
   });
 
   it("says modified for a file that was deleted and not committed", () => {
@@ -244,6 +260,18 @@ describe("apiward attest", () => {
     }
   });
 
+  it("says modified for a file that was deleted in a submodule", () => {
+    const other = new Project({ "schema/a.graphql": "type Query { a: Int }\n", "schema/b.graphql": "type B { b: Int }\n" });
+    other.commit();
+    const p = new Project({ ".apiward.yaml": "extends: []\napis:\n  shop: { files: ['sub/schema/*.graphql'] }\n" });
+    p.git("init", "-q");
+    p.git("-c", "protocol.file.allow=always", "submodule", "add", "-q", other.dir, "sub");
+    p.commit();
+    assert.equal(p.attest().source?.modified, undefined);
+    rmSync(join(p.dir, "sub/schema/b.graphql"));
+    assert.equal(p.attest().source?.modified, true);
+  });
+
   it("takes line ends as they were committed, whatever git would store now", () => {
     const p = new Project({ "openapi.yaml": SPEC().replaceAll("\n", "\r\n") });
     p.commit();
@@ -255,6 +283,14 @@ describe("apiward attest", () => {
     const p = new Project({ "openapi.yaml": SPEC("components: { examples: { big: { externalValue: examples/order.bin } } }\nx-codeSamples: [{ lang: js, source: { $ref: samples/create.js } }]\n"), "samples/create.js": "x()", "examples/order.bin": "" });
     writeFileSync(join(p.dir, "examples/order.bin"), Uint8Array.of(0xff, 0xfe, 0));
     assert.deepEqual(p.attest().apis[0]?.files.map((f) => f.path), ["examples/order.bin", "openapi.yaml", "samples/create.js", "schemas/order.yaml"]);
+  });
+
+  it("says that such a file isn't there, and takes an address that is none for data", () => {
+    const p = new Project({ "openapi.yaml": SPEC("components: { examples: { big: { externalValue: examples/order.json } } }\nx-sample: { $ref: 'http://[host]/x' }\n") });
+    const m = p.attest();
+    assert.deepEqual(m.apis[0]?.absent, ["examples/order.json"]);
+    p.put("examples/order.json", "{}");
+    assert.deepEqual(p.verify(m).result.apis[0]?.added, ["examples/order.json"]);
   });
 
   it("doesn't go to the folder of files that are only guessed", () => {

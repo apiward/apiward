@@ -22,7 +22,7 @@ export function sourceOf(root: string, paths: readonly string[], isWanted: (path
 }
 
 /** Whether HEAD has these files as they are here, also behind links and in submodules. */
-function asCommitted(top: string, paths: readonly string[], isWanted: (path: string) => boolean = () => false): boolean {
+function asCommitted(top: string, paths: readonly string[], isWanted: (path: string) => boolean): boolean {
   const tracked = new Map<string, { readonly mode: string; readonly hash: string }>();
   for (const line of (git(["ls-tree", "-r", "-z", "HEAD"], top) ?? "").split("\0")) {
     const [mode = "", , hash = ""] = line.split(/[ \t]/, 3);
@@ -67,7 +67,7 @@ function asCommitted(top: string, paths: readonly string[], isWanted: (path: str
   if (names.some((_, i) => stored[i] !== true && exact[i] !== true)) return false;
   return [...inside].every(([place, below]) => {
     const module = join(top, place);
-    return git(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"], module)?.trim() === tracked.get(place)?.hash && asCommitted(module, below);
+    return git(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"], module)?.trim() === tracked.get(place)?.hash && asCommitted(module, below, (path) => isWanted(`${place}/${path}`));
   });
 }
 

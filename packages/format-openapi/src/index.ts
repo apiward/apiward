@@ -1,6 +1,7 @@
 export { openapiPack } from "./pack.ts";
 export { isOpenApiGraph, type OpenApiGraph } from "./assemble.ts";
 export { complianceRules } from "./rules/index.ts";
+export { refDocumentUri } from "./assemble.ts";
 export { remoteRefUnchecked } from "./rules/ref-resolvable.ts";
 export { familyOf, HTTP_METHODS, type Family } from "./types.ts";
 

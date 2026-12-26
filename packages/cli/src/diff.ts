@@ -30,6 +30,8 @@ import { ConfigProblem, expandGlobs, skipsFor } from "./project.ts";
 
 const execFileAsync = promisify(execFile);
 
+const OUTSIDE = "is outside of the git repository";
+
 /**
  * Reads files as they were at a git revision (`git show <rev>:<path>`), so
  * `--base origin/main` needs no checkout. URIs are the working-tree URIs.
@@ -40,6 +42,8 @@ export class GitRevisionHost implements Host {
   readonly commit: string;
   readonly repoRoot: string;
   private readonly files: GitFiles;
+  /** By path. */
+  private readonly unknown = new Map<string, string>();
   /** Links and submodules, by path. Most descriptions never need them. */
   private special: ReadonlyMap<string, { readonly isLink: boolean; readonly hash: string }> | undefined;
   constructor(rev: string, cwd: string) {
@@ -97,12 +101,15 @@ export class GitRevisionHost implements Host {
       const found = this.special.get(place);
       if (found === undefined) [here, left] = [place, rest];
       else if (!found.isLink) {
-        // Only if it has been fetched here
-        const { stdout } = await execFileAsync("git", ["show", `${found.hash}:${rest.join("/")}`], { cwd: join(this.repoRoot, place), encoding: "utf8", maxBuffer: 512 * 1024 * 1024 }).catch(() => ({ stdout: undefined }));
+        const cwd = join(this.repoRoot, place);
+        const { stdout } = await execFileAsync("git", ["show", `${found.hash}:${rest.join("/")}`], { cwd, encoding: "utf8", maxBuffer: 512 * 1024 * 1024 }).catch(() => ({ stdout: undefined }));
+        // The commit of a submodule isn't always fetched
+        if (stdout === undefined && !(await execFileAsync("git", ["cat-file", "-e", `${found.hash}^{commit}`], { cwd }).then(() => true, () => false))) this.unknown.set(path, `is in the submodule ${place}, whose commit ${found.hash.slice(0, 7)} isn't fetched here`);
         return stdout;
       } else {
         const to = posix.join(here, (await this.files.read(found.hash)) ?? "");
-        if (++links > 40 || to === ".." || to.startsWith("../") || to.startsWith("/")) return undefined;
+        if (to === ".." || to.startsWith("../") || to.startsWith("/")) this.unknown.set(path, OUTSIDE);
+        if (++links > 40 || this.unknown.has(path)) return undefined;
         [here, left] = ["", [...to.split("/"), ...rest]];
       }
     }
@@ -125,6 +132,12 @@ export class GitRevisionHost implements Host {
       if (wanted.some(({ pattern, skips }) => matchesGlob(rel, pattern) && !skips(abs))) out.push(pathToFileURL(abs).href);
     }
     return out.sort();
+  }
+
+  /** Why nobody can say what a file had at the revision, although it can have been there. Undefined for one that wasn't. After `readText`. */
+  unknownAt(uri: string): string | undefined {
+    const path = this.relPath(uri);
+    return path === undefined ? OUTSIDE : (this.unknown.get(path) ?? (this.ignoresAny([uri]) ? "is ignored by git" : undefined));
   }
 
   /** Whether git ignores one of these files, so that no revision has it. */
@@ -232,8 +245,8 @@ export async function diffProject(
 
   // Which request is for which API can only be told with all of them, also those that aren't compared. Without a recording, one after the other is loaded and forgotten
   const observed = new Map<string, BaseApi>();
-  /** Files that the old version refers to, and that git ignores: they were there, but nobody can say what they had. */
-  const ignored = new Map<ApiGraph, readonly string[]>();
+  /** Why an old version can't be compared: it refers to a file of which nobody can say what it had. */
+  const incomplete = new Map<ApiGraph, string>();
   const loadBefore = async (pack: FormatPack, entry: string | undefined, files: readonly string[] | undefined): Promise<ApiGraph> => {
     const missing = new Set<string>();
     const noting: Host = {
@@ -244,9 +257,12 @@ export async function diffProject(
         }),
     };
     const graph = await loadGraph(pack, noting, entry, files);
-    const here: string[] = [];
-    for (const uri of missing) if (await exists(head, uri)) here.push(uri);
-    ignored.set(graph, here.filter((uri) => base.ignoresAny([uri])));
+    for (const uri of missing) {
+      const why = base.unknownAt(uri);
+      if (why === undefined || !(await exists(head, uri))) continue;
+      incomplete.set(graph, `${uri.startsWith(config.root) ? uri.slice(config.root.length) : fileURLToPath(uri)} ${why}`);
+      break;
+    }
     return graph;
   };
   if (observe !== undefined) {
@@ -270,9 +286,9 @@ export async function diffProject(
     const { now: api, pack, headFiles, previous: { source, files, lineage } } = w;
     const known = observed.get(sourceKey(source));
     const before = known?.graph ?? (await loadBefore(pack, source.entry, files));
-    const [lost] = ignored.get(before) ?? [];
+    const lost = incomplete.get(before);
     if (lost !== undefined) {
-      out.push({ api: api.id, note: `git ignores ${lost.startsWith(config.root) ? lost.slice(config.root.length) : lost}, so ${base.rev} has no version to compare with; commit it, or compare two files with apiward diff <old> <new>`, failed: true });
+      out.push({ api: api.id, note: `${lost}, so nobody can say what it had at ${base.rev}; make git have it, or compare two files with apiward diff <old> <new>`, failed: true });
       continue;
     }
     const after = await loadGraph(pack, head, api.entry, headFiles);
