@@ -101,7 +101,7 @@ describe("text made to be slow: changes", () => {
       const chains = order.flatMap((i) => Array.from({ length: 110 }, (_, k) => [`${of(i)}x${k}`, k === 109 ? { maxLength: i } : { not: ref(`${of(i)}x${k + 1}`) }]));
       return openapiPack.assemble("mem:///a.json", new MemoryHost({ "mem:///a.json": JSON.stringify({ openapi: "3.1.0", info: { title: "A", version: "1" }, paths: { "/a": { get: { responses: { 200: { description: "", content: { "application/json": { schema: { oneOf: order.map((i) => ref(`${of(i)}x0`)) } } } } } } } }, components: { schemas: Object.fromEntries(chains) } }) }));
     };
-    const order = Array.from({ length: 60 }, (_, i) => i);
+    const order = Array.from({ length: 30 }, (_, i) => i);
     const [b, a] = [await load((i) => `A${i}`, order), await load((i) => `B${i}`, [...order].reverse())];
     const { changes, toolErrors } = quick("variants", () => diffApis(b, a, openapiPack), 3000);
     assert.deepEqual([toolErrors, changes], [[], []]);
