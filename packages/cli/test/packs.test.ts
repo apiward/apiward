@@ -65,7 +65,9 @@ describe("rule packs (extends: local paths and npm, apiward.lock)", () => {
     const rules = (severity: string) => `rules:\n  a/x: { given: "$.info", severity: ${severity}, message: x, then: { field: title, function: truthy } }\n`;
     const npm = "node_modules/nested";
     write(`${npm}/package.json`, '{ "name": "nested", "version": "1.0.0" }');
-    write(`${npm}/apiward-pack.yaml`, "name: nested\nversion: 1.0.0\nextends: [./a, ./style.yaml]\n");
+    write(`${npm}/apiward-pack.yaml`, "name: nested\nversion: 1.0.0\nextends: [./a, ./style.yaml]\nrules:\n  nested/m: { module: ./own/m.js }\n");
+    const module = (body: string) => `export default { id: "nested/m", why: "x", message: "x", given: { type: "Info" }, check: () => { ${body} } };\n`;
+    write(`${npm}/own/m.js`, module(""));
     write(`${npm}/a/apiward-pack.yaml`, "name: a\nversion: 1.0.0\nextends: [../b/apiward-pack.yaml]\n");
     write(`${npm}/b/apiward-pack.yaml`, `name: b\nversion: 1.0.0\n${rules("warn")}`);
     const style = (severity: string) => `rules:\n  title: { given: "$.info", severity: ${severity}, then: { field: title, function: truthy } }\n`;
@@ -75,8 +77,8 @@ describe("rule packs (extends: local paths and npm, apiward.lock)", () => {
     const check = () => run("check", "--config", "nested");
     assert.match(check().stderr, /wrote apiward\.lock/);
     assert.equal(check().status, 0);
-    for (const [file, was, now] of [["b/apiward-pack.yaml", rules("warn"), rules("off")], ["style.yaml", style("warn"), style("off")]] as const) {
-      const text = file === "style.yaml" ? [was, now] : [was, now].map((r) => `name: b\nversion: 1.0.0\n${r}`);
+    for (const [file, was, now] of [["b/apiward-pack.yaml", rules("warn"), rules("off")], ["style.yaml", style("warn"), style("off")], ["own/m.js", module(""), module("return;")]] as const) {
+      const text = file !== "b/apiward-pack.yaml" ? [was, now] : [was, now].map((r) => `name: b\nversion: 1.0.0\n${r}`);
       write(`${npm}/${file}`, text[1] as string);
       const r = check();
       assert.equal(r.status, 3, file);
@@ -84,12 +86,14 @@ describe("rule packs (extends: local paths and npm, apiward.lock)", () => {
       write(`${npm}/${file}`, text[0] as string);
       assert.equal(check().status, 0, file);
     }
-    // As an older Apiward wrote it: only of the pack's own files
+    // As an older Apiward wrote it: only of the pack's own files. It can still read a new one, which has the same there
+    const before = JSON.parse(readFileSync(join(dir, "nested/apiward.lock"), "utf8")) as { packs: Record<string, { integrity: string }> };
     const own = createHash("sha256").update("apiward-pack.yaml\0").update(readFileSync(join(dir, npm, "apiward-pack.yaml"))).update("\0").digest("base64");
     write("nested/apiward.lock", JSON.stringify({ lockfileVersion: 1, packs: { "npm:nested@^1": { name: "nested", version: "1.0.0", integrity: `sha256-${own}` } } }));
+    assert.equal(before.packs["npm:nested@^1"]?.integrity, `sha256-${own}`);
     const old = check();
     assert.equal(old.status, 3);
-    assert.match(old.stderr, /doesn't cover those yet: it was written by Apiward before 0\.57; run "apiward lock"/);
+    assert.match(old.stderr, /doesn't cover those yet, because Apiward before 0\.57 wrote it; run "apiward lock"/);
     assert.equal(run("lock", "--config", "nested").status, 0);
     assert.equal(check().status, 0);
   });

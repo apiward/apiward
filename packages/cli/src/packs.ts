@@ -28,10 +28,10 @@ export interface ResolvedPack {
   readonly source: "local" | "npm";
   /** sha256 over the pack's files: what apiward.lock pins (D5). */
   readonly integrity: string;
-  /** The files that `integrity` is of: the manifest and the rule files it names. For a pack from npm, also those of the folders and rulesets that it extends. */
+  /** The files that `integrity` is of: the manifest and the rule files it names. */
   readonly hashed: readonly string[];
-  /** Set if it has such folders: without them, as Apiward before 0.57 wrote it into the lock file. */
-  readonly before057?: string;
+  /** For a pack from npm: the other files that decide about its rules, which are modules in its rule maps, and what the folders and rulesets have that it extends. A field of its own in the lock file, which Apiward before 0.57 leaves alone. */
+  readonly referenced?: { readonly integrity: string; readonly files: readonly string[] };
 }
 
 export interface PackSet {
@@ -69,6 +69,9 @@ const DISK: PackFiles = {
 
 /** The built-in packs besides apiward:recommended. */
 export const OPTIONAL_PACKS: readonly string[] = Object.keys(openapiPack.optional ?? {});
+
+/** A reference to a folder or file, and not to an npm or built-in pack. */
+const LOCAL = /^(?:\.{1,2}[\\/]|\/)/;
 
 export const LOCK_FILE = "apiward.lock";
 
@@ -110,7 +113,7 @@ export async function resolvePacks(config: ProjectConfig, engineVersion: string,
     }
     if (/^(github:|gitlab:|git\+|https?:)/.test(ref)) return void fail(`"${ref}": git and URL packs come after v1.0 (D5); use npm:<package>@<range> or a local path`);
 
-    const file = /^(\.{1,2}[\\/]|\/)/.test(ref) && /\.(?:ya?ml|json)$/i.test(ref) ? resolve(fromDir, ref) : undefined;
+    const file = LOCAL.test(ref) && /\.(?:ya?ml|json)$/i.test(ref) ? resolve(fromDir, ref) : undefined;
     if (file !== undefined && basename(file) !== PACK_FILE) return spectral(file, fail);
 
     let dir: string;
@@ -124,7 +127,7 @@ export async function resolvePacks(config: ProjectConfig, engineVersion: string,
       if (!satisfies(installed, npm.range)) return void fail(`${npm.name}@${installed} is installed, but the config asks for ${npm.range}`);
       dir = found;
       source = "npm";
-    } else if (/^(\.{1,2}[\\/]|\/)/.test(ref)) {
+    } else if (LOCAL.test(ref)) {
       dir = file === undefined ? resolve(fromDir, ref) : dirname(file);
       source = "local";
     } else {
@@ -154,6 +157,7 @@ export async function resolvePacks(config: ProjectConfig, engineVersion: string,
     visiting.pop();
 
     const hashed: string[] = [manifestPath];
+    const layersBefore = set.layers.length;
     if (Object.keys(manifest.rules).length > 0) {
       set.layers.push({ defs: manifest.rules, doc: manifest.doc, uri, pointer: ["rules"], baseUri: uri });
     }
@@ -175,12 +179,11 @@ export async function resolvePacks(config: ProjectConfig, engineVersion: string,
       }
     }
     done.add(dir);
-    const inner = manifest.extends.flatMap((e) => (/^\.{1,2}[\\/]/.test(e) ? [placeOf(resolve(dir, e))] : []));
-    const alone = integrity(dir, hashed, files);
-    if (source === "local") parts.set(dir, { files: hashed, extends: inner });
-    const more = source === "npm" ? filesOf(inner).filter((f) => !hashed.includes(f)) : [];
-    if (more.length === 0) set.packs.push({ ref, manifest, dir, source, integrity: alone, hashed });
-    else set.packs.push({ ref, manifest, dir, source, integrity: integrity(dir, [...hashed, ...more], files), hashed: [...hashed, ...more], before057: alone });
+    const inner = manifest.extends.flatMap((e) => (LOCAL.test(e) ? [placeOf(resolve(dir, e))] : []));
+    const modules = set.layers.slice(layersBefore).flatMap((l) => Object.values(l.defs).flatMap((d) => (isRecord(d) && typeof d["module"] === "string" ? [resolve(dirname(fileURLToPath(l.uri)), d["module"])] : [])));
+    if (source === "local") parts.set(dir, { files: [...hashed, ...modules], extends: inner });
+    const more = source === "npm" ? [...new Set([...modules, ...filesOf(inner)])].filter((f) => !hashed.includes(f)) : [];
+    set.packs.push({ ref, manifest, dir, source, integrity: integrity(dir, hashed, files), hashed, ...(more.length > 0 ? { referenced: { integrity: integrity(dir, more, files), files: more } } : {}) });
   };
 
   /** A manifest stands for its folder. */
@@ -246,8 +249,10 @@ function findNodeModule(name: string, dir: string): string | undefined {
 
 function integrity(dir: string, files: readonly string[], from: PackFiles): string {
   const h = createHash("sha256");
-  for (const f of [...files].sort()) {
-    h.update(relative(dir, f).split(sep).join("/"));
+  // In the order of these names, which is the same on every system
+  const named = files.map((f) => [relative(dir, f).split(sep).join("/"), f] as const).sort(([a], [b]) => (a < b ? -1 : 1));
+  for (const [name, f] of named) {
+    h.update(name);
     h.update("\0");
     h.update(from.read(f) ?? "");
     h.update("\0");
@@ -260,7 +265,7 @@ function integrity(dir: string, files: readonly string[], from: PackFiles): stri
 
 interface LockFile {
   readonly lockfileVersion: 1;
-  readonly packs: Record<string, { readonly name: string; readonly version: string; readonly integrity: string }>;
+  readonly packs: Record<string, { readonly name: string; readonly version: string; readonly integrity: string; readonly referenced?: string }>;
 }
 
 /**
@@ -273,7 +278,7 @@ export async function checkLock(config: ProjectConfig, set: Pick<PackSet, "packs
   const uri = pathToFileURL(path).href;
   const fresh: LockFile = {
     lockfileVersion: 1,
-    packs: Object.fromEntries(npmPacks.map((p) => [p.ref, { name: p.manifest.name, version: p.manifest.version, integrity: p.integrity }])),
+    packs: Object.fromEntries(npmPacks.map((p) => [p.ref, { name: p.manifest.name, version: p.manifest.version, integrity: p.integrity, ...(p.referenced !== undefined ? { referenced: p.referenced.integrity } : {}) }])),
   };
   const write = async () => writeFile(path, `${JSON.stringify(fresh, null, 2)}\n`);
   if (npmPacks.length === 0 && !existsSync(path)) return { errors: [], wrote: false };
@@ -292,10 +297,9 @@ export async function checkLock(config: ProjectConfig, set: Pick<PackSet, "packs
   for (const p of npmPacks) {
     const pinned = lock.packs?.[p.ref];
     if (pinned === undefined) errors.push({ uri, pointer: "", message: `${p.ref} is not in ${LOCK_FILE}; run "apiward lock" to add it` });
-    else if (pinned.version === p.manifest.version && pinned.integrity === p.before057) {
-      errors.push({ uri, pointer: "", message: `${p.manifest.name} extends rules in other folders, and ${LOCK_FILE} doesn't cover those yet: it was written by Apiward before 0.57; run "apiward lock"` });
-    }
-    else if (pinned.version !== p.manifest.version || pinned.integrity !== p.integrity) {
+    else if (pinned.version === p.manifest.version && pinned.integrity === p.integrity && pinned.referenced === undefined && p.referenced !== undefined) {
+      errors.push({ uri, pointer: "", message: `${p.manifest.name} has rules in other files too, and ${LOCK_FILE} doesn't cover those yet, because Apiward before 0.57 wrote it; run "apiward lock" to add them` });
+    } else if (pinned.version !== p.manifest.version || pinned.integrity !== p.integrity || pinned.referenced !== p.referenced?.integrity) {
       errors.push({
         uri,
         pointer: "",
