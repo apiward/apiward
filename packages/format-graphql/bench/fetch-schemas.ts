@@ -1,6 +1,7 @@
 // Downloads the pinned schemas in schemas.json into bench/schemas/ and checks their sha256.
 import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { download } from "../../../scripts/download.ts";
 
 const dir = new URL("./schemas/", import.meta.url);
 const manifest = JSON.parse(await readFile(new URL("./schemas.json", import.meta.url), "utf8")) as {
@@ -16,9 +17,9 @@ for (const s of manifest.schemas) {
       continue;
     }
   } catch {}
-  const res = await fetch(s.url);
-  if (!res.ok) throw new Error(`${s.id}: HTTP ${res.status}`);
-  const bytes = Buffer.from(await res.arrayBuffer());
+  const got = await download(s.url);
+  if ("error" in got) throw new Error(`${s.id}: ${got.error}`);
+  const bytes = got.data;
   const hash = createHash("sha256").update(bytes).digest("hex");
   if (hash !== s.sha256) throw new Error(`${s.id}: sha256 mismatch (got ${hash})`);
   await writeFile(file, bytes);
