@@ -77,7 +77,7 @@ describe("text made to be slow: changes", () => {
       dependentSchemas: (maxLength) => chain(3000, (next) => ({ dependentSchemas: { a: next } }), { maxLength }),
       "properties between them": (maxLength) => chain(3000, (next) => ({ not: { properties: { a: next } } }), { maxLength }),
       oneOf: (maxLength) => chain(2000, (next) => ({ oneOf: [next, { type: "integer" }] }), { type: "string", maxLength }),
-      "a circle": (maxLength) => chain(3000, (next) => ({ not: next }), { not: ref("S0"), maxLength }),
+      ...Object.fromEntries([0, 1, 30, 2998].map((to) => [`a circle to S${to}`, (maxLength: number) => chain(3000, (next) => ({ not: next }), { not: ref(`S${to}`), maxLength })])),
       "many at the end of a long one": (maxLength) => ({ ...chain(400, (next) => ({ not: next }), { dependentSchemas: Object.fromEntries(each(5000, (i) => [`d${i}`, ref(`D${i}`)])) }), ...Object.fromEntries(each(5000, (i) => [`D${i}`, { maxLength: i === 4999 ? maxLength : i }])) }),
     };
     for (const [what, make] of Object.entries(shapes)) {
@@ -86,5 +86,17 @@ describe("text made to be slow: changes", () => {
       assert.deepEqual([toolErrors, changes.length], [[], what === "if" ? 2 : 1], what);
       assert.deepEqual(quick(`${what}, unchanged`, () => diffApis(b, same, openapiPack)).changes, [], what);
     }
+  });
+
+  it("variants with long chains, in another order and with other names", async () => {
+    const load = (of: (i: number) => string, order: number[]) => {
+      const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
+      const chains = order.flatMap((i) => Array.from({ length: 110 }, (_, k) => [`${of(i)}x${k}`, k === 109 ? { maxLength: i } : { not: ref(`${of(i)}x${k + 1}`) }]));
+      return openapiPack.assemble("mem:///a.json", new MemoryHost({ "mem:///a.json": JSON.stringify({ openapi: "3.1.0", info: { title: "A", version: "1" }, paths: { "/a": { get: { responses: { 200: { description: "", content: { "application/json": { schema: { oneOf: order.map((i) => ref(`${of(i)}x0`)) } } } } } } } }, components: { schemas: Object.fromEntries(chains) } }) }));
+    };
+    const order = Array.from({ length: 60 }, (_, i) => i);
+    const [b, a] = [await load((i) => `A${i}`, order), await load((i) => `B${i}`, [...order].reverse())];
+    const { changes, toolErrors } = quick("variants", () => diffApis(b, a, openapiPack), 3000);
+    assert.deepEqual([toolErrors, changes], [[], []]);
   });
 });

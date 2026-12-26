@@ -106,8 +106,4 @@ export class PairMemo<V> {
     if (byTag === undefined) inner.set(after, (byTag = new Map()));
     byTag.set(tag, value);
   }
-
-  delete(before: Node, after: Node, tag = ""): void {
-    this.table.get(before)?.get(after)?.delete(tag);
-  }
 }
