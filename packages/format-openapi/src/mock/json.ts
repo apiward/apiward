@@ -34,4 +34,20 @@ export function mergePatch(value: unknown, patch: unknown): unknown {
   return Object.fromEntries(out);
 }
 
-export const without = (value: Obj, key: string): Obj => Object.fromEntries(Object.entries(value).filter(([k]) => k !== key));
+/** Each is a question to a schema. */
+const MOST_QUESTIONS = 30;
+
+/** Without these properties, as far as `isFine` with that. Asks about many at once, as mostly all of them can go. */
+export function leaveOut(value: Obj, keys: readonly string[], isFine: (value: Obj) => boolean): Obj {
+  let out = value;
+  let asked = 0;
+  const left = [keys];
+  for (let some = left.pop(); some !== undefined; some = left.pop()) {
+    if (some.length === 0 || asked++ >= MOST_QUESTIONS) continue;
+    const names = new Set(some);
+    const less = Object.fromEntries(Object.entries(out).filter(([key]) => !names.has(key)));
+    if (isFine(less)) out = less;
+    else if (some.length > 1) left.push(some.slice(some.length / 2), some.slice(0, some.length / 2));
+  }
+  return out;
+}

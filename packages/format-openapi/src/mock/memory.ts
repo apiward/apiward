@@ -1,10 +1,10 @@
 /** Answers one request with what its session remembers, and remembers what the request changes. */
 import type { Like, MockAnswer, MockIssue, MockRequest, MockSession } from "@apiward/engine";
-import { at, mergePatch, withAt, without } from "./json.ts";
+import { at, leaveOut, mergePatch, withAt } from "./json.ts";
 import { flag, isObj, type Place, type Places } from "./place.ts";
 import { headerOf, mediaType, type RequestCheck } from "./request.ts";
 import { pairsOf } from "./read.ts";
-import { MOST_LEFT_OUT, problem, type Responses } from "./response.ts";
+import { problem, type Responses } from "./response.ts";
 import { decoded } from "./route.ts";
 import { about, keyOf, namesIn, parsed, pointersOf, valuesFor, type Creation, type Made, type Role } from "./state.ts";
 import { descriptionsOf } from "./unknown.ts";
@@ -133,14 +133,8 @@ export class Memory {
     const names = schema && descriptionsOf(places).of(schema).names;
     const shown = this.shownSchema(role.shown);
     const canSend = (key: string) => names?.has(key) === true && !(names.get(key) ?? []).some((p) => flag(places.at(p), "readOnly"));
-    let next: Readonly<Record<string, unknown>> = { ...before, ...sent };
     const left = Object.keys(before).filter((key) => !Object.hasOwn(sent, key) && canSend(key) && !values.includes(String(before[key])));
-    for (const key of left.slice(0, MOST_LEFT_OUT)) {
-      const less = without(next, key);
-      const isNeeded = shown !== undefined && places.schemas.validate(shown, less, "output").some((e) => e.keyword === "required");
-      if (!isNeeded) next = less;
-    }
-    return next;
+    return leaveOut({ ...before, ...sent }, left, (less) => shown === undefined || !places.schemas.validate(shown, less, "output").some((e) => e.keyword === "required"));
   }
 
   /** The resource, if that is what the operation answers with. Others say something about it, such as `{ "deleted": true }`. */

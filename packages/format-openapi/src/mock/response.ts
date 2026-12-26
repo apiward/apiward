@@ -4,7 +4,7 @@ import { perSecond } from "../retry.ts";
 import { isJson } from "../rules/util.ts";
 import type { Family } from "../types.ts";
 import { isObj, pointerText, step, text, type Obj, type Place, type Places } from "./place.ts";
-import { without } from "./json.ts";
+import { leaveOut } from "./json.ts";
 import { pairsOf, plain } from "./read.ts";
 import { covers, mediaType, PREFERENCES, strings, type Media } from "./request.ts";
 
@@ -66,9 +66,6 @@ interface More {
   /** Also a media type that the client didn't ask for, if there is no other. */
   readonly anyType?: boolean;
 }
-
-/** Each is a question to the schema. */
-export const MOST_LEFT_OUT = 200;
 
 /** Node writes these itself, or they are about the connection. */
 const OWN_HEADERS = /^(?:content-type|content-length|content-encoding|transfer-encoding|connection|keep-alive|upgrade|trailer|te|date|proxy-.*)$/i;
@@ -136,18 +133,9 @@ export class Responses {
     if (errors.length === 0 || isUnchecked(errors)) return { value, errors, given: false };
     // An example of the whole would be about another one
     const made = this.generate(schema, { ...wanted, dynamic: true }, { value });
-    return made.errors.length > 0 || !isObj(value) ? made : { ...made, value: this.leftOut(schema, made.value, (key) => !Object.hasOwn(value, key)) };
-  }
-
-  /** Without the properties that `isExtra` names, if the schema allows it. */
-  leftOut(schema: Place, value: unknown, isExtra: (key: string) => boolean): unknown {
-    if (!isObj(value)) return value;
-    let out = value;
-    for (const key of Object.keys(value).filter(isExtra).slice(0, MOST_LEFT_OUT)) {
-      const less = without(out, key);
-      if (this.places.schemas.validate(schema, less, "output").length === 0) out = less;
-    }
-    return out;
+    if (made.errors.length > 0 || !isObj(value) || !isObj(made.value)) return made;
+    const extra = Object.keys(made.value).filter((key) => !Object.hasOwn(value, key));
+    return { ...made, value: leaveOut(made.value, extra, (less) => schemas.validate(schema, less, "output").length === 0) };
   }
 
   /** What can be asked for. */

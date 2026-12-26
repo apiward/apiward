@@ -64,6 +64,7 @@ npx apiward init                          # find the specs in this repo, write .
 npx apiward check                         # check every API: compliance + your rules
 npx apiward serve                         # the checks over HTTP, for other systems
 npx apiward mock openapi.yaml             # a server that answers as the description says
+npx apiward mock openapi.yaml --state     # and that finds, changes and deletes what a client made
 npx apiward verify traffic.har --spec openapi.yaml   # does the real API do what the description says?
 npx apiward retirement traffic.har        # who still calls the APIs that you deprecated?
 npx apiward attest --base v1.4.0 --output apiward-manifest.json  # write down exactly what passed, for a release

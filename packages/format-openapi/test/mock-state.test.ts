@@ -168,6 +168,15 @@ describe("mock with state: other requests", () => {
     assert.equal(call("GET", "/settings").status, 200);
   });
 
+  it("a PUT keeps what the resource needs", async () => {
+    const names = Array.from({ length: 12 }, (_, i) => `p${i}`);
+    const properties = Object.fromEntries(["id", ...names].map((n) => [n, { type: "string" }]));
+    const { call } = await mockOf({ "/t": { post: { requestBody: json(ref("In")), responses: { 201: { description: "Made", ...json(ref("T")) } } } }, "/t/{id}": { parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }], get: { responses: { 200: { description: "OK", ...json(ref("T")) } } }, put: { requestBody: json(ref("In")), responses: { 204: { description: "OK" } } } } }, { schemas: { In: { type: "object", properties }, T: { type: "object", required: ["id", "p3", "p10"], properties } } });
+    const made = call("POST", "/t", Object.fromEntries(["id", ...names].map((n) => [n, n]))).json;
+    assert.equal(call("PUT", `/t/${made.id}`, { p1: "new" }).status, 204);
+    assert.deepEqual(call("GET", `/t/${made.id}`).json, { id: "id", p1: "new", p3: "p3", p10: "p10" });
+  });
+
   it("leaves a resource as it was if it can't use the change, and says when there is no room", async () => {
     const { call } = await mockOf();
     const { json: made } = call("POST", "/orders", { product: "lamp" });
