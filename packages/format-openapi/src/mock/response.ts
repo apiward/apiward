@@ -79,7 +79,7 @@ interface Example {
 }
 
 /** `unwritable`: another media type may work. */
-type Body = { readonly text: string; readonly source?: MockAnswer["source"]; readonly unchecked?: string; readonly told?: boolean } | { readonly failed: MockAnswer; readonly unwritable?: boolean };
+type Body = { readonly text: string; readonly source?: MockAnswer["source"]; readonly unchecked?: string; readonly told?: boolean; readonly warning?: string } | { readonly failed: MockAnswer; readonly unwritable?: boolean };
 
 export class Responses {
   private readonly places: Places;
@@ -126,11 +126,11 @@ export class Responses {
     return media && this.places.at(media.place, "schema");
   }
 
-  /** What is remembered, as this schema has it: without what is hidden, and with what it needs. */
+  /** What is remembered, as this schema has it: without what is hidden, and with what it needs. Undefined if that can't be. */
   private shown(schema: Place, value: unknown, wanted: Wanted, like: Like | undefined) {
     // An example of the whole would be about another one
     const make = () => this.generate(schema, { ...wanted, dynamic: true }, { ...(like?.members !== undefined ? { members: like.members } : {}), value });
-    return mend(value, (v) => this.places.schemas.validate(schema, v, "output"), () => make().value) ?? make();
+    return mend(value, (v) => this.places.schemas.validate(schema, v, "output"), () => make().value);
   }
 
   /** The status for a resource that was there before: 201 is only for new ones. */
@@ -202,7 +202,7 @@ export class Responses {
       // What was asked for by name may be in another media type
       if ("text" in body) {
         if (body.unchecked !== undefined) unchecked.push(body.unchecked);
-        return { status, headers: { ...headers, ...(refusal !== undefined && body.told !== true ? issuesHeader(refusal.issues) : {}), "content-type": concrete(m.type) }, body: body.text, ...(body.source !== undefined ? { source: body.source } : {}), ...(unchecked.length > 0 ? { unchecked } : {}) };
+        return { status, headers: { ...headers, ...(refusal !== undefined && body.told !== true ? issuesHeader(refusal.issues) : {}), "content-type": concrete(m.type) }, body: body.text, ...(body.source !== undefined ? { source: body.source } : {}), ...(unchecked.length > 0 ? { unchecked } : {}), ...(body.warning !== undefined ? { warnings: [about(body.warning)] } : {}) };
       }
       failed ??= body.failed;
       if (wanted.example === undefined && body.unwritable !== true) break;
@@ -312,12 +312,15 @@ export class Responses {
 
   private body({ type, place }: Media, status: number, wanted: Wanted, { like, refusal, stored }: More, wait?: number): Body {
     const schema = step(place, "schema");
-    if (stored !== undefined && isJsonType(type)) {
+    if (stored !== undefined) {
+      if (!isJsonType(type) && !/(?:^|[/+-])yaml$/.test(mediaType(type) ?? "")) return { ...this.body({ type, place }, status, wanted, { ...(like !== undefined ? { like } : {}) }, wait), warning: `The mock can't write what it remembers as ${type}, so this answer is about something else` };
       if (schema === undefined) return { text: json(stored.value) };
-      const { value, errors } = this.shown(schema, stored.value, wanted, like);
+      const mended = this.shown(schema, stored.value, wanted, like);
+      const { value, errors } = mended ?? this.generate(schema, { ...wanted, dynamic: true }, like);
+      const warning = mended === undefined ? { warning: "What the mock remembers doesn't fit the schema of this answer, so the answer is made up" } : {};
       const unsure = errors.find((e) => e.unchecked === true);
       const wrong = errors.filter((e) => e.unchecked !== true);
-      return wrong.length > 0 ? { failed: this.mistake(`response ${status}`, undefined, wrong, { in: "response" }) } : { text: json(value), source: "generated", ...(unsure !== undefined ? { unchecked: `The answer: ${unsure.message}` } : {}) };
+      return wrong.length > 0 ? { failed: this.mistake(`response ${status}`, undefined, wrong, { in: "response" }) } : { text: json(value), source: "generated", ...warning, ...(unsure !== undefined ? { unchecked: `The answer: ${unsure.message}` } : {}) };
     }
     const item = this.family === "3.2" ? step(place, "itemSchema") : undefined;
     const mine = this.family === "2.0" ? step(step(place, "examples") ?? place, type) : undefined;
@@ -373,6 +376,9 @@ export class Responses {
     return { ...problem(500, "The mock can't answer", given ? `the example for ${what} doesn't match its schema; correct one of them, or ask for generated data with "Prefer: dynamic=true"` : `Apiward can't make data that matches the schema of ${what}; add an example`, { issues }), source, ...place };
   }
 }
+
+/** For the log. */
+export const about = (message: string, where = "response"): MockIssue => ({ ruleId: "mock/state", severity: "warn", in: where, message });
 
 /** Also for a type that can be any, which is sent as JSON. */
 export const isJsonType = (type: string): boolean => isJson(mediaType(concrete(type)) ?? "");

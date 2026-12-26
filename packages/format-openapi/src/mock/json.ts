@@ -67,11 +67,13 @@ export function mend(value: unknown, check: (value: unknown) => readonly SchemaE
   if (errors.every((e) => e.unchecked === true)) return { value, errors };
   const out: unknown = JSON.parse(JSON.stringify(value));
   const whole = other();
+  // Lists can be longer than the generator makes them, and all items have the same schema
+  const from = (path: readonly PointerSegment[]) => at(whole, path) ?? at(whole, path.map((key) => (typeof key === "number" ? 0 : key)));
   for (let round = 0; round < MOST_ROUNDS; round++) {
     for (const { keyword, message, instancePointer: path, unchecked } of errors) {
       if (unchecked === true) continue;
       if (keyword === "required") {
-        const [here, there] = [at(out, path), at(whole, path)];
+        const [here, there] = [at(out, path), from(path)];
         if (!isObj(here) || !isObj(there)) continue;
         for (const key of Object.keys(there)) if (!Object.hasOwn(here, key) && message.endsWith(JSON.stringify(key))) put(here, key, there[key]);
         continue;
@@ -79,7 +81,7 @@ export function mend(value: unknown, check: (value: unknown) => readonly SchemaE
       const above = at(out, path.slice(0, -1));
       const key = path.at(-1);
       if (key === undefined || !has(above, key)) continue;
-      const better = HIDDEN.has(keyword) ? undefined : at(whole, path);
+      const better = HIDDEN.has(keyword) ? undefined : from(path);
       if (better !== undefined) put(above, key, better);
       else if (!Array.isArray(above)) delete (above as Record<string, unknown>)[key];
     }

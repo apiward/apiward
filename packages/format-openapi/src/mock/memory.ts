@@ -1,12 +1,12 @@
 /** Answers one request with what its session remembers, and remembers what the request changes. */
 import type { Like, MockAnswer, MockRequest, MockSession, PointerSegment } from "@apiward/engine";
-import { at, leaveOut, mergePatch, withAt } from "./json.ts";
-import { flag, isObj, type Obj, type Place, type Places } from "./place.ts";
+import { at, leaveOut, mend, mergePatch, withAt } from "./json.ts";
+import { flag, isObj, text, type Obj, type Place, type Places } from "./place.ts";
 import { pairsOf } from "./read.ts";
 import { headerOf, mediaType, type RequestCheck } from "./request.ts";
-import { problem, type Responses } from "./response.ts";
+import { about, problem, type Responses } from "./response.ts";
 import { decoded } from "./route.ts";
-import { about, idIn, keyOf, namesIn, parsed, slotsOf, valuesFor, type Creation, type Made, type Role, type Slot } from "./state.ts";
+import { idAmong, idIn, keyOf, namesIn, parsed, slotsOf, valuesFor, type Creation, type Made, type Role, type Slot } from "./state.ts";
 import { descriptionsOf } from "./unknown.ts";
 
 export interface Situation {
@@ -33,8 +33,10 @@ const MOST_COUNTED = 20_000;
 /** Places where `null` was sent, each a question to the schema. */
 const MOST_NULLS = 30;
 
+const WRAPPER = /^(?:data|result|item|payload)$/i;
 const isGood = (a: MockAnswer) => a.status >= 200 && a.status < 300 && a.reason === undefined;
 const warned = (a: MockAnswer, message: string, where?: string): MockAnswer => ({ ...a, warnings: [...(a.warnings ?? []), about(message, where)] });
+const UNREAD = "The mock doesn't read this body, as it is too large or of another type, so it doesn't remember what was sent";
 const full = () => problem(507, "The mock can't remember more", "the session has as many resources as the mock remembers; DELETE /__sessions/<name> makes it forget them");
 
 export class Memory {
@@ -44,10 +46,18 @@ export class Memory {
     this.s = situation;
   }
 
-  answer(request: MockRequest, path: ReadonlyMap<string, string>, like: Like | undefined): MockAnswer {
+  answer(request: MockRequest, sent: ReadonlyMap<string, string>, like: Like | undefined): MockAnswer {
     const { role } = this.s;
+    const path = new Map([...sent].map(([name, text]) => [name, this.plain(name, text)]));
     if (role.creates !== undefined) return this.create(role.creates, request, path, like);
     return role.at === undefined ? this.usual(request, like) : this.use(role.at, request, path, like);
+  }
+
+  /** A value of the path: "5" for ";id=5", if that is how the contract writes it. */
+  private plain(name: string, sent: string): string {
+    const parameter = this.s.check.parameters.find((p) => p.in === "path" && p.name === name);
+    const value = parameter !== undefined && /^(?:matrix|label)$/.test(text(parameter.place, "style") ?? "") ? this.s.check.valueOf(parameter, sent) : undefined;
+    return typeof value === "string" || typeof value === "number" ? String(value) : decoded(sent);
   }
 
   /** As without a session. */
@@ -92,10 +102,11 @@ export class Memory {
       if (responses.has(409)) return responses.error(request, 409, "There is one already", "the session has this resource already");
       answer = warned(answer, "The session had this resource already, and now has the new one");
     }
-    if (!session.set(keyOf(creation.at, values), JSON.stringify(this.resourceOf(answer.status, sent, draft.value)))) return full();
+    if (request.body !== "" && sent === undefined) answer = warned(answer, UNREAD, "body");
+    if (!session.set(keyOf(creation.at, values), JSON.stringify(this.completed(creation.at, values, this.resourceOf(answer.status, sent, draft.value))))) return full();
     answer = { ...answer, headers: draft.headers, ...(draft.value !== undefined ? { body: `${JSON.stringify(draft.value, null, 2)}\n` } : {}) };
     const isSaid = headerOf(answer.headers, "location") !== undefined && !slots.some((s) => "header" in s && s.header === "location");
-    return creation.isBelow && isSaid ? this.located(answer, `${request.path.replace(/\/$/, "")}/${encodeURIComponent(values.at(-1) as string)}`) : answer;
+    return creation.isBelow && isSaid ? this.located(answer, request, `${request.path.replace(/\/$/, "")}${creation.address((values.at(-1) as string).toWellFormed())}`) : answer;
   }
 
   /** The same with other ids that are right for the contract and still free: first those of other data, and then counted ones. */
@@ -128,7 +139,7 @@ export class Memory {
     const { places, responses, check } = this.s;
     const schema = responses.schemaOf(status);
     return ({ value, headers }) =>
-      (schema === undefined || value === undefined || places.schemas.validateExample(schema, value, "output").length === 0) &&
+      (schema === undefined || value === undefined || places.schemas.validateExample(schema, value, "output").every((e) => e.unchecked === true)) &&
       Object.entries(headers).every(([name, text]) => {
         const place = responses.headerOf(status, name);
         return place === undefined || check.wrongHeader(name, place, text).wrong.length === 0;
@@ -136,38 +147,40 @@ export class Memory {
   }
 
   /** Where the new one is, if the contract allows such an address. */
-  private located(answer: MockAnswer, address: string): MockAnswer {
+  private located(answer: MockAnswer, request: MockRequest, address: string): MockAnswer {
     const place = this.s.responses.headerOf(answer.status, "location");
-    return place !== undefined && this.s.check.wrongHeader("location", place, address).wrong.length > 0 ? answer : { ...answer, headers: { ...answer.headers, location: address } };
+    const host = request.headers["host"] ?? "";
+    // `format: uri` needs a whole one
+    const allowed = [address, ...(/^[\w.:[\]-]+$/.test(host) ? [`http://${host}${address}`] : [])].find((a) => place === undefined || this.s.check.wrongHeader("location", place, a).wrong.length === 0);
+    return allowed === undefined ? warned(answer, "The contract doesn't allow the address of the new resource as Location, so that header is about something else") : { ...answer, headers: { ...answer.headers, location: allowed } };
   }
 
   private use(where: string, request: MockRequest, path: ReadonlyMap<string, string>, like: Like | undefined): MockAnswer {
     const { session, responses, method, role } = this.s;
-    const key = keyOf(where, namesIn(where).map((name) => decoded(path.get(name) ?? "")));
+    const values = namesIn(where).map((name) => path.get(name) ?? "");
+    const key = keyOf(where, values);
     const json = session.get(key);
-    if (json === undefined) return method === "PUT" && role.puts === true ? this.put(key, request, like) : responses.error(request, 404, "Not found", "the session has no such resource");
+    if (json === undefined) return method === "PUT" && role.puts === true ? this.put(key, where, values, request, like) : responses.error(request, 404, "Not found", "the session has no such resource");
     const before = parsed(json);
-    if (method === "PUT" || method === "PATCH") return this.change(key, where, before, request, like);
+    if (method === "PUT" || method === "PATCH") return this.change(key, where, values, before, request, like);
     const answer = this.show(request, like, before);
     if (method === "DELETE" && isGood(answer)) session.delete(key);
     return answer;
   }
 
   /** A PUT where nothing was: what the client sent is the resource, and not an example. */
-  private put(key: string, request: MockRequest, like: Like | undefined): MockAnswer {
+  private put(key: string, where: string, values: readonly string[], request: MockRequest, like: Like | undefined): MockAnswer {
     const { session, responses } = this.s;
     const code = responses.has(201) ? 201 : undefined;
     const usual = this.usual(request, like, code === undefined ? {} : { code });
     if (!isGood(usual)) return usual;
-    const value = isObj(like?.value) ? this.placed({}, like.value) : (parsed(usual.body) ?? like?.value ?? {});
+    if (request.body !== "" && like?.value === undefined) return warned(usual, UNREAD, "body");
+    const value = this.completed(where, values, isObj(like?.value) ? this.placed({}, like.value) : (like?.value ?? {}));
     const answer = this.show(request, like, value, code);
-    if (!isGood(answer)) return answer;
-    // With what the mock added, such as the time
-    const stored = this.isSame(answer.status) ? parsed(answer.body) : value;
-    return session.set(key, JSON.stringify(stored)) ? answer : full();
+    return !isGood(answer) || session.set(key, JSON.stringify(value)) ? answer : full();
   }
 
-  private change(key: string, where: string, before: unknown, request: MockRequest, like: Like | undefined): MockAnswer {
+  private change(key: string, where: string, values: readonly string[], before: unknown, request: MockRequest, like: Like | undefined): MockAnswer {
     const { session, method, responses } = this.s;
     const sent = like?.value;
     const type = mediaType(request.headers["content-type"]) ?? "";
@@ -178,10 +191,36 @@ export class Memory {
     }
     const known = Object.fromEntries(Object.entries(sent).filter(([name]) => part.has(name)));
     const whole = (value: unknown) => (part.at === undefined ? value : withAt(before, [part.at], value));
-    const next = whole(method === "PATCH" ? this.patched(old, known, whole, part.at) : this.replaced(old, known, whole, idIn(where, old), type));
+    const next = this.completed(where, values, whole(method === "PATCH" ? this.patched(old, known, whole, part.at) : this.replaced(old, known, whole, idIn(where, old), type)));
     const answer = this.show(request, like, next, responses.notNew());
-    if (!isGood(answer)) return answer;
-    return session.set(key, JSON.stringify(next)) ? answer : full();
+    return !isGood(answer) || session.set(key, JSON.stringify(next)) ? answer : full();
+  }
+
+  /** With everything that the resource needs, so that each request shows the same. What must not be shown stays in it. */
+  private completed(where: string, values: readonly string[], value: unknown): unknown {
+    const { places, role, wanted } = this.s;
+    const { shown } = role;
+    if (shown === undefined) return value;
+    const own = isObj(value) ? this.identified(where, values.at(-1) as string, value, shown) : value;
+    const check = (v: unknown) => this.errors(v).filter((e) => e.keyword !== "writeOnly");
+    return mend(own, check, () => places.schemas.generate(shown, { seed: wanted.seed, direction: "output", prefer: "generated", like: { value: own } }).value)?.value ?? own;
+  }
+
+  /** With the id from its address, if it has none. */
+  private identified(where: string, id: string, value: Obj, shown: Place): Obj {
+    const { places } = this.s;
+    const names = this.namesOf(shown);
+    const own = idAmong(where, [...names.keys()]);
+    if (own === undefined) {
+      // An order without an id can have a customer with one, but `data` is the order
+      const [part, [inner] = []] = [...names].find(([name]) => WRAPPER.test(name)) ?? [];
+      const wrapped = part === undefined ? undefined : value[part];
+      return part !== undefined && inner !== undefined && isObj(wrapped) ? { ...value, [part]: this.identified(where, id, wrapped, inner) } : value;
+    }
+    if (Object.hasOwn(value, own)) return value;
+    const [schema] = names.get(own) ?? [];
+    const written = [id, ...(/^-?(?:0|[1-9]\d{0,14})$/.test(id) ? [Number(id)] : [])].find((v) => schema === undefined || places.schemas.validate(schema, v, "output").length === 0);
+    return written === undefined ? value : { ...value, [own]: written };
   }
 
   private patched(old: Obj, sent: Obj, whole: (value: unknown) => unknown, part: string | undefined): unknown {
