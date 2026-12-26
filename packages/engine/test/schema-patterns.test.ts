@@ -121,6 +121,19 @@ describe("a value that a schema meets again and again", () => {
     assert.match(all({ $ref: "#/$defs/T" }, value, { T, U, V: { properties: { ...V.properties, n: { $ref: "#/$defs/X" } } }, W: { $ref: "#/$defs/T" }, X: { $ref: "#/$defs/X" } }).join("\n"), /infinite loop/);
   });
 
+  it("keeps little of what is wide and nested deeply", () => {
+    const T = { allOf: [{ $ref: "#/$defs/U" }] };
+    const U = { additionalProperties: { $ref: "#/$defs/V" } };
+    let value: object = Object.fromEntries(Array.from({ length: 100_000 }, (_, i) => [`p${i}`, i % 50_000 === 7 ? { n: 1 } : {}]));
+    for (let i = 0; i < 190; i++) value = { a: value };
+    const node = fromValue(value);
+    const compiled = compileSchema({ $ref: "#/$defs/T", $defs: { T, U, V: { $ref: "#/$defs/T", properties: { n: { type: "string" } } } } }, { dialect: "2020-12", baseUri: "mem:///a.json" });
+    const before = process.memoryUsage().heapUsed;
+    const errors = compiled.validate(node);
+    assert.ok(process.memoryUsage().heapUsed - before < 150_000_000);
+    assert.deepEqual(errors.map((e) => [e.instancePointer.length, e.instancePointer.at(-2), e.message]), ["p7", "p50007"].map((p) => [192, p, "must be string (got integer)"]));
+  });
+
   it("is still checked where it is nested deeply", () => {
     const T = { properties: { a: { $ref: "#/$defs/T" }, n: { type: "integer" } } };
     let value: object = { n: "bad" };
