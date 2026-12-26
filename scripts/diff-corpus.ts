@@ -11,6 +11,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { diffApis, type Host } from "@apiward/engine";
 import { openapiChangeCatalog } from "../packages/format-openapi/src/diff/catalog.ts";
 import { openapiPack } from "../packages/format-openapi/src/index.ts";
+import { download } from "./download.ts";
 
 interface Revision {
   readonly url: string;
@@ -52,12 +53,12 @@ const sha256 = (data: Uint8Array) => createHash("sha256").update(data).digest("h
 async function fetchPinned(name: string, rev: Revision): Promise<string | undefined> {
   const path = `${dir}${name}.json`;
   if (existsSync(path) && (rev.sha256 === "" || sha256(readFileSync(path)) === rev.sha256)) return path;
-  const res = await fetch(rev.url);
-  if (!res.ok) {
-    console.error(`✖ ${name}: HTTP ${res.status} for ${rev.url}`);
+  const got = await download(rev.url);
+  if ("error" in got) {
+    console.error(`✖ ${name}: ${got.error}`);
     return undefined;
   }
-  const data = new Uint8Array(await res.arrayBuffer());
+  const { data } = got;
   const actual = sha256(data);
   if (rev.sha256 !== "" && actual !== rev.sha256) {
     console.error(`✖ ${name}: sha256 mismatch (expected ${rev.sha256}, got ${actual})`);

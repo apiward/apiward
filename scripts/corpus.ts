@@ -11,6 +11,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { check } from "@apiward/engine";
 import { openapiPack } from "@apiward/format-openapi";
 import { NodeHost } from "../packages/cli/src/node-host.ts";
+import { download } from "./download.ts";
 
 interface SpecEntry {
   name: string;
@@ -41,13 +42,13 @@ async function fetchAll(): Promise<void> {
   const queue = specs.filter((s) => !(existsSync(specsDir + s.file) && sha256(readFileSync(specsDir + s.file)) === s.sha256));
   const worker = async () => {
     for (let s = queue.shift(); s !== undefined; s = queue.shift()) {
-      const res = await fetch(s.url);
-      if (!res.ok) {
-        console.error(`✖ ${s.name}: HTTP ${res.status}`);
+      const got = await download(s.url);
+      if ("error" in got) {
+        console.error(`✖ ${s.name}: ${got.error}`);
         failed++;
         continue;
       }
-      const data = new Uint8Array(await res.arrayBuffer());
+      const { data } = got;
       if (sha256(data) !== s.sha256) {
         console.error(`✖ ${s.name}: sha256 mismatch`);
         failed++;

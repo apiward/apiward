@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 import { diffApis, parseYaml, toValue, type ApiGraph, type Host } from "@apiward/engine";
 import { graphqlPack } from "@apiward/format-graphql";
 import { openapiPack } from "@apiward/format-openapi";
+import { download } from "./download.ts";
 
 interface History {
   readonly name: string;
@@ -39,10 +40,10 @@ async function fetchAll(): Promise<void> {
   let failed = 0;
   const worker = async () => {
     for (let x = queue.shift(); x !== undefined; x = queue.shift()) {
-      const res = await fetch(`https://raw.githubusercontent.com/${x.h.repo}/${x.sha}/${x.h.path}`);
-      if (res.ok) writeFileSync(file(x.h, x.sha), new Uint8Array(await res.arrayBuffer()));
+      const got = await download(`https://raw.githubusercontent.com/${x.h.repo}/${x.sha}/${x.h.path}`);
+      if ("data" in got) writeFileSync(file(x.h, x.sha), got.data);
       else {
-        console.error(`✖ ${x.h.name} ${x.sha.slice(0, 12)}: HTTP ${res.status}`);
+        console.error(`✖ ${x.h.name} ${x.sha.slice(0, 12)}: ${got.error}`);
         failed++;
       }
     }

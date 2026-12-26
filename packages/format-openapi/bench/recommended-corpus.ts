@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { download } from "../../../scripts/download.ts";
 
 interface Entry {
   name: string;
@@ -22,13 +23,13 @@ const files: string[] = [];
 for (const spec of specs) {
   const path = `${dir}corpus/${spec.name}.yaml`;
   if (!(existsSync(path) && sha256(readFileSync(path)) === spec.sha256)) {
-    const res = await fetch(spec.url);
-    if (!res.ok) {
-      console.error(`✖ ${spec.name}: HTTP ${res.status}`);
+    const got = await download(spec.url);
+    if ("error" in got) {
+      console.error(`✖ ${spec.name}: ${got.error}`);
       failed = true;
       continue;
     }
-    const data = new Uint8Array(await res.arrayBuffer());
+    const { data } = got;
     if (sha256(data) !== spec.sha256) {
       console.error(`✖ ${spec.name}: sha256 mismatch`);
       failed = true;
