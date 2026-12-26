@@ -58,7 +58,7 @@ export interface Policy {
   readonly files: readonly FileHash[];
   /** Those of them that aren't there. With one, the rules can be others. */
   readonly absent: readonly string[];
-  readonly packs: readonly { readonly name: string; readonly version: string; readonly integrity: string }[];
+  readonly packs: readonly { readonly name: string; readonly version: string; readonly integrity: string; /** Of the other files that a pack from npm refers to, as in `apiward.lock`. */ readonly referenced?: string }[];
 }
 
 export interface Manifest {
@@ -79,7 +79,7 @@ export const sha256 = (data: Uint8Array | string): string => createHash("sha256"
 export function policyDigest({ context, config, files, absent, packs }: Omit<Policy, "digest">): string {
   const from = (path: string) => posix.relative(posix.dirname(config), path);
   const known = files.map((f) => [from(f.path), f.sha256] as const).sort(([a], [b]) => (a < b ? -1 : 1));
-  return sha256(JSON.stringify([context, from(config), known, absent.map(from).sort(), packs.map((p) => [p.name, p.version, p.integrity])]));
+  return sha256(JSON.stringify([context, from(config), known, absent.map(from).sort(), packs.map((p) => [p.name, p.version, p.integrity, p.referenced ?? null])]));
 }
 
 const text = { type: "string", minLength: 1, maxLength: 4096, pattern: "^[^\\u0000-\\u001f\\u007f-\\u009f]*$" };
@@ -95,7 +95,7 @@ const SCHEMA = record(
   {
     manifestVersion: { const: 1 },
     apiward: text,
-    policy: record({ digest: hash, context: text, config: text, files, absent: list(text), packs: list(record({ name: text, version: text, integrity: text })) }),
+    policy: record({ digest: hash, context: text, config: text, files, absent: list(text), packs: list(record({ name: text, version: text, integrity: text }, { referenced: text })) }),
     apis: list(
       record(
         { id: text, format: text, specification: text, files, check: record({ errors: count, warnings: count, infos: count, accepted: count }) },

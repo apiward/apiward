@@ -250,7 +250,7 @@ async function policyFiles(config: ProjectConfig, views: readonly View[], seen: 
   const all = [...new Map(views.flatMap((v) => v.packs).map((p) => [p.dir, p])).values()];
   const installed = all.filter((p) => p.source === "npm").map((p) => `${p.dir}${sep}`);
   const isForeign = (dir: string) => installed.some((i) => `${dir}${sep}`.startsWith(i));
-  const foreign = new Set(all.filter((p) => isForeign(p.dir)).flatMap((p) => p.hashed.map((path) => pathToFileURL(path).href)));
+  const foreign = new Set(all.filter((p) => isForeign(p.dir)).flatMap((p) => [...p.hashed, ...(p.referenced?.files ?? [])].map((path) => pathToFileURL(path).href)));
   const ids = new Set(views.flatMap((v) => v.run.apis.map((a) => a.id)));
   const uris = new Set([
     config.uri,
@@ -269,7 +269,7 @@ async function policyFiles(config: ProjectConfig, views: readonly View[], seen: 
     });
     files.set(uri, seen.add(uri, bytes));
   }
-  return { files, packs: all.map((p) => ({ name: p.manifest.name, version: p.manifest.version, integrity: p.integrity })).sort((a, b) => (a.name < b.name ? -1 : 1)) };
+  return { files, packs: all.map((p) => ({ name: p.manifest.name, version: p.manifest.version, integrity: p.integrity, ...(p.referenced !== undefined ? { referenced: p.referenced.integrity } : {}) })).sort((a, b) => (a.name < b.name ? -1 : 1)) };
 }
 
 /** The folder that all of these are in. */

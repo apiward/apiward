@@ -67,19 +67,26 @@ describe("apiward attest", () => {
 
   it("has another digest for other rules, also for those of a pack in a folder or from npm", () => {
     const rule = (severity: string) => `rules:\n  acme/tag: { given: "$.info", severity: ${severity}, message: x, then: { field: title, function: truthy } }\n`;
+    const more = (severity: string) => `name: more\nversion: 1.0.0\nrules:\n  more/x: { given: "$.info", severity: ${severity}, message: x, then: { field: title, function: truthy } }\n`;
     const p = new Project({
       ".apiward.yaml": 'extends: [./rules, "npm:@acme/rules@^1"]\napis:\n  orders: { entry: openapi.yaml }\n',
       "rules/apiward-pack.yaml": "name: acme\nversion: 1.0.0\nrules:\n  acme/here: { given: \"$.info\", severity: warn, message: x, then: { field: title, function: truthy } }\n",
       "node_modules/@acme/rules/package.json": '{ "name": "@acme/rules", "version": "1.2.0" }',
-      "node_modules/@acme/rules/apiward-pack.yaml": `name: "@acme/rules"\nversion: 1.2.0\n${rule("warn")}`,
+      "node_modules/@acme/rules/apiward-pack.yaml": `name: "@acme/rules"\nversion: 1.2.0\nextends: [./more]\n${rule("warn")}`,
+      "node_modules/@acme/rules/more/apiward-pack.yaml": more("warn"),
     });
     const m = p.attest();
     assert.deepEqual(m.policy.files.map((f) => f.path), [".apiward.yaml", "rules/apiward-pack.yaml"]);
-    assert.deepEqual(m.policy.packs.map((x) => `${x.name} ${x.version}`), ["@acme/rules 1.2.0", "acme 1.0.0"]);
+    assert.deepEqual(m.policy.packs.map((x) => `${x.name} ${x.version}`), ["@acme/rules 1.2.0", "acme 1.0.0", "more 1.0.0"]);
     assert.throws(() => readFileSync(join(p.dir, "apiward.lock")), "it changes no file");
-    p.put("node_modules/@acme/rules/apiward-pack.yaml", `name: "@acme/rules"\nversion: 1.2.0\n${rule("info")}`);
+    p.put("node_modules/@acme/rules/apiward-pack.yaml", `name: "@acme/rules"\nversion: 1.2.0\nextends: [./more]\n${rule("info")}`);
     assert.notEqual(p.attest().policy.digest, m.policy.digest);
-    p.put("node_modules/@acme/rules/apiward-pack.yaml", `name: "@acme/rules"\nversion: 1.2.0\n${rule("warn")}`);
+    p.put("node_modules/@acme/rules/apiward-pack.yaml", `name: "@acme/rules"\nversion: 1.2.0\nextends: [./more]\n${rule("warn")}`);
+    p.put("node_modules/@acme/rules/more/apiward-pack.yaml", more("off"));
+    const other = p.attest().policy;
+    assert.notEqual(other.packs[0]?.referenced, m.policy.packs[0]?.referenced);
+    assert.notEqual(other.digest, m.policy.digest);
+    p.put("node_modules/@acme/rules/more/apiward-pack.yaml", more("warn"));
     assert.equal(p.attest().policy.digest, m.policy.digest);
     assert.notEqual(p.attest("--context", "ci").policy.digest, m.policy.digest);
   });
