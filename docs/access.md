@@ -54,6 +54,7 @@ If the old version refers to a file that git doesn't have, the APIs can't be com
 | `requirements` | Each different one, once: `access` and `ways`. One of the `ways` is enough, and needs all its schemes with their `scopes` |
 | `schemes` | What the names mean: `about`, and the `addresses` that give credentials. `null` if the contract doesn't describe the scheme |
 | `problems` | Why the list can be wrong or lack something, such as scopes that aren't a list, or a path that can't be read. Look at these before a tool relies on the list |
+| `against` | With `--base`, for a new API that `supersedes` another one: the API that it is compared with |
 | `changes` | With `--base`: the `operation` and its `kind`, which is `opened`, `closed`, `changed`, `added` or `removed`. `before` and `after` are for people, so long ones are cut |
 
 Webhooks and callbacks aren't listed: the provider calls those.

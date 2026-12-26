@@ -67,6 +67,9 @@ describe("who can call what", () => {
     }
     for (const scopes of ["write", [1]]) assert.deepEqual(await problems(api({ "/a": [{ oauth: scopes }] })), ["the scopes of a security scheme aren't a list of texts"]);
     assert.deepEqual(await problems({ ...api({}), paths: { orders: { get: { security: [], responses } }, "x-more": {} } }), ["the operations of orders can't be read"]);
+    const inFile = { ...api({}), paths: { $ref: "#/components/x-paths" }, components: { "x-paths": { "/a": { get: { responses } }, "/b": { $ref: "#/gone" }, c: {} } } };
+    assert.deepEqual([kinds(await accessOf(inFile)), await problems(inFile)], [{ "/a": "unsaid" }, ["the operations of /b can't be read", "the operations of c can't be read"]]);
+    assert.deepEqual(await problems({ ...api({}), paths: { $ref: "#/gone" } }), ["the paths can't be read"]);
     const shared = { ...api({}), paths: { "/a": { $ref: "#/components/pathItems/a", delete: { security: [], responses } } }, components: { pathItems: { a: { get: { responses } } } } };
     assert.deepEqual(await problems(shared), ["/a has a $ref and operations next to it, which aren't listed: DELETE"]);
   });
@@ -118,6 +121,9 @@ describe("what is compared", () => {
     const [change] = await compared(oidc("https://a.example.com"), oidc("https://b.example.com"));
     assert.deepEqual([change?.before, change?.after], ["oidc (OpenID Connect) [openIdConnectUrl https://a.example.com]", "oidc (OpenID Connect) [openIdConnectUrl https://b.example.com]"]);
     assert.deepEqual(await compared(api({ "/a": [{ key: [] }] }), api({ "/a": [{ other: [] }] }, undefined, { other: SCHEMES.key })), []);
+    const key = (where: string, name: string) => api({ "/a": [{ key: [] }] }, undefined, { key: { type: "apiKey", in: where, name } });
+    assert.deepEqual(await compared(key("header", "X-Key"), key("header", "x-key")), []);
+    assert.equal((await compared(key("query", "Key"), key("query", "key"))).length, 1);
   });
 
   it("is the same through an upgrade from Swagger 2.0", async () => {
@@ -175,12 +181,31 @@ describe("apiward access", () => {
     assert.match(stdout, /✖ can't be compared with HEAD: orders\.json is ignored by git, so nobody can say what it had\n\nold: was in HEAD, and isn't in the config any more\n$/);
   });
 
+  it("names the API that a new version is compared with", () => {
+    writeFileSync(join(dir, ".apiward.yaml"), "apis:\n  shop: { entry: shop.json }\n  shop-v2: { entry: shop2.json, supersedes: shop }\n");
+    writeFileSync(join(dir, "shop2.json"), JSON.stringify(api({ "/a": [{ key: [] }] })));
+    const { out } = run("access", "--base", "HEAD", "--api", "shop-v2");
+    assert.match(out, /Changed since shop at HEAD:\n {4}- GET \/b: gone, was public\n$/);
+    assert.equal(JSON.parse(run("access", "--base", "HEAD", "--api", "shop-v2", "--format", "json").out).apis[0].against, "shop");
+  });
+
   it("says what it can't read", () => {
     writeFileSync(join(dir, "s.graphql"), "type Query { a: Int }\n");
     const graphql = run("access", "s.graphql");
     assert.deepEqual([graphql.status, graphql.out], [0, "s.graphql: only OpenAPI descriptions say which credentials an operation needs\n"]);
     assert.equal(run("access", "missing.yaml").status, 3);
     assert.match(run("access", "shop.json", "--base", "HEAD").err, /--base compares the APIs from \.apiward\.yaml/);
+  });
+
+  it("is fast when one scheme with many addresses is used everywhere", async () => {
+    const n = 10_000;
+    const doc = (host: string) => {
+      const flows = Object.fromEntries([...Array.from({ length: n }, (_, i) => `f${i}`), "password"].map((name) => [name, { tokenUrl: `https://${host}/${"a".repeat(name === "password" ? 1_000_000 : 1)}`, scopes: {} }]));
+      const every = Array.from({ length: n }, (_, i) => ({ o: [`every${i}`] }));
+      return api({ "/every": every, ...Object.fromEntries(Array.from({ length: n }, (_, i) => [`/a${i}`, [{ o: [`s${i}`] }]])) }, undefined, { o: { type: "oauth2", flows } });
+    };
+    const [old, found] = [await graphOf(doc("a.example.com")), await graphOf(doc("b.example.com"))].map((graph) => quick("access with many flows", () => openapiPack.access!(graph, "3.1.0"), 3000)) as [ApiAccess, ApiAccess];
+    assert.equal(quick("changes with many flows", () => compareAccess(old, found), 3000).length, n + 1);
   });
 
   it("is fast and small when thousands of operations share long lists", async () => {

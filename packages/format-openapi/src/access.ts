@@ -57,13 +57,14 @@ export function accessOf(graph: ApiGraph, family: Family): ApiAccess {
     }));
 
   const listed = new Set(paths.map((p) => p.path));
-  const written = isObj(places.root.value) ? places.root.value["paths"] : undefined;
-  for (const [path, item] of Object.entries(isObj(written) ? written : {})) {
+  const written = places.at(places.root, "paths");
+  if (written === undefined && isObj(places.root.value) && places.root.value["paths"] !== undefined) problems.add("the paths can't be read, so they aren't listed");
+  for (const [path, item] of Object.entries(isObj(written?.value) ? written.value : {})) {
     if (path.startsWith("x-")) continue;
     if (!listed.has(path)) problems.add(`the operations of ${path} can't be read, so they aren't listed`);
     else if (isObj(item) && item["$ref"] !== undefined) {
       // Tools disagree on what is next to a reference
-      const beside = operationsIn(places, { ...places.root, pointer: ["paths", path], value: item }, family).map(([method]) => method);
+      const beside = operationsIn(places, { uri: written?.uri ?? "", pointer: [...(written?.pointer ?? []), path], value: item }, family).map(([method]) => method);
       if (beside.length > 0) problems.add(`${path} has a $ref and operations next to it, which aren't listed: ${beside.join(", ")}`);
     }
   }
@@ -82,6 +83,7 @@ function aboutScheme(scheme: Place | undefined): AccessScheme | null {
 const TYPES: ReadonlyMap<string, string> = new Map([["basic", "HTTP basic"], ["oauth2", "OAuth 2"], ["openIdConnect", "OpenID Connect"], ["mutualTLS", "client certificate"]]);
 /** What Swagger 2.0 calls them. */
 const FLOWS: ReadonlyMap<string, string> = new Map([["accessCode", "authorizationCode"], ["application", "clientCredentials"]]);
+const NAMED_FLOWS = ["implicit", "password", "clientCredentials", "authorizationCode", "deviceAuthorization"];
 const ADDRESSES = ["openIdConnectUrl", "oauth2MetadataUrl", "authorizationUrl", "deviceAuthorizationUrl", "tokenUrl", "refreshUrl"];
 
 function addressesOf(scheme: Readonly<Record<string, unknown>>): string[] {
@@ -89,6 +91,6 @@ function addressesOf(scheme: Readonly<Record<string, unknown>>): string[] {
   const from = (value: unknown, name: string) => (isObj(value) ? ADDRESSES.flatMap((key) => (typeof value[key] === "string" ? [`${name}${key} ${value[key]}`] : [])) : []);
   return [
     ...from(scheme, typeof flow === "string" ? `${FLOWS.get(flow) ?? flow} ` : ""),
-    ...Object.entries(isObj(flows) ? flows : {}).flatMap(([name, value]) => from(value, `${name} `)),
+    ...(isObj(flows) ? NAMED_FLOWS.flatMap((name) => from(flows[name], `${name} `)) : []),
   ].sort();
 }

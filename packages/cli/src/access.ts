@@ -16,6 +16,8 @@ export interface AccessReport extends Partial<ApiAccess> {
   readonly api: string;
   readonly note?: string;
   readonly failed?: true;
+  /** The API that this one supersedes, if it is compared with that. */
+  readonly against?: string;
   /** With an earlier version. */
   readonly changes?: readonly AccessChange[];
 }
@@ -63,7 +65,7 @@ export async function readAccess(apis: readonly (Source & Pick<ApiSpec, "id">)[]
     }
     const before = await read(previous.source, packs, base, (pack, entry) => loadAtBase(pack, base, host, config.root, entry, undefined));
     if ("note" in before) out.push({ api: id, ...found, note: `can't be compared with ${base.rev}: ${before.note}`, failed: true });
-    else out.push({ api: id, ...found, problems: [...found.problems, ...before.problems.map((p) => `at ${base.rev}: ${p}`)], changes: compareAccess(before, found) });
+    else out.push({ api: id, ...found, ...(previous.lineage === "successor" ? { against: previous.source.id } : {}), problems: [...found.problems, ...before.problems.map((p) => `at ${base.rev}: ${p}`)], changes: compareAccess(before, found) });
   }
   if (withGone) for (const { id } of goneApis(config, old)) out.push({ api: id, note: `was in ${base.rev}, and isn't in the config any more` });
   return out;
@@ -99,9 +101,12 @@ function pairs(before: readonly AccessOperation[], after: readonly AccessOperati
 /** Short, as thousands of requirements can name a scheme with long addresses. */
 const digest = (parts: readonly string[]) => createHash("sha256").update(JSON.stringify(parts)).digest("base64");
 
+/** Header names don't depend on case. Those of query parameters and cookies do. */
+const sameHeader = (about: string) => (about.startsWith("API key in header ") ? about.toLowerCase() : about);
+
 /** What is needed, whatever the names of the schemes and the order are. */
 function meanings({ requirements, schemes }: ApiAccess): string[] {
-  const ids = new Map(Object.entries(schemes).map(([name, scheme]) => [name, digest(scheme === null ? ["", name] : [scheme.about, ...scheme.addresses])]));
+  const ids = new Map(Object.entries(schemes).map(([name, scheme]) => [name, digest(scheme === null ? ["", name] : [sameHeader(scheme.about), ...scheme.addresses])]));
   return requirements.map(({ access, ways }) => JSON.stringify([access, [...new Set(ways.map((way) => JSON.stringify(way.map(({ scheme, scopes }) => [ids.get(scheme), ...[...new Set(scopes)].sort()].join("\n")).sort())))].sort()]));
 }
 
@@ -110,6 +115,8 @@ export function compareAccess(before: ApiAccess, after: ApiAccess): AccessChange
   const [oldMeaning, newMeaning] = [meanings(before), meanings(after)];
   const [oldText, newText] = [texts(before).map(cut), texts(after).map(cut)];
   const out: AccessChange[] = [];
+  const oldDetails = detailsOf(before);
+  const newDetails = detailsOf(after);
   /** By the two requirements, because thousands of operations can have both. */
   const compared = new Map<string, Omit<AccessChange, "operation"> | undefined>();
   const change = (a: number, b: number): Omit<AccessChange, "operation"> | undefined => {
@@ -118,7 +125,7 @@ export function compareAccess(before: ApiAccess, after: ApiAccess): AccessChange
     const kind = isOpen(then.access) === isOpen(now.access) ? "changed" : isOpen(now.access) ? "opened" : "closed";
     if (oldText[a] !== newText[b]) return { kind, before: oldText[a] as string, after: newText[b] as string };
     // Cut, or with other addresses: only what differs is worth showing
-    const [from, to] = [details(before, then), details(after, now)];
+    const [from, to] = [oldDetails(a), newDetails(b)];
     const only = (list: ReadonlySet<string>, other: ReadonlySet<string>) => cut([...list].filter((x) => !other.has(x)).join(", "));
     return { kind, before: `${oldText[a]} [${only(from, to)}]`, after: `${newText[b]} [${only(to, from)}]` };
   };
@@ -137,7 +144,20 @@ export function compareAccess(before: ApiAccess, after: ApiAccess): AccessChange
   return out;
 }
 
-const details = ({ schemes }: ApiAccess, { ways }: AccessRequirement) => new Set(ways.flat().flatMap(({ scheme, scopes }) => [scheme, ...scopes.map((s) => `${scheme}: ${s}`), ...(schemes[scheme]?.addresses ?? [])]));
+/** Schemes, scopes and addresses of a requirement, one by one. */
+function detailsOf({ requirements, schemes }: ApiAccess): (requirement: number) => ReadonlySet<string> {
+  const known = new Map<number, ReadonlySet<string>>();
+  const addresses = new Map(Object.entries(schemes).map(([name, scheme]) => [name, (scheme?.addresses ?? []).map(cut)]));
+  return (at) => {
+    const before = known.get(at);
+    if (before !== undefined) return before;
+    const needs = (requirements[at] as AccessRequirement).ways.flat();
+    const found = new Set(needs.flatMap(({ scheme, scopes }) => [scheme, ...scopes.map((s) => `${scheme}: ${s}`)]));
+    for (const name of new Set(needs.map((n) => n.scheme))) for (const address of addresses.get(name) ?? []) found.add(address);
+    known.set(at, found);
+    return found;
+  };
+}
 
 const OPEN: Readonly<Record<Exclude<AccessKind, "protected">, string>> = { public: "public", unsaid: "no word about security", optional: "public, or with" };
 const LONGEST = 500;
@@ -158,7 +178,7 @@ const MARK = { opened: "⚠", closed: "·", changed: "·", added: "+", removed: 
 const KINDS: readonly AccessChange["kind"][] = ["opened", "changed", "closed", "added", "removed"];
 
 export function accessText(reports: readonly AccessReport[], base?: string): string {
-  const blocks = reports.map(({ api, note, failed, operations, requirements = [], schemes = {}, problems = [], changes }) => {
+  const blocks = reports.map(({ api, note, failed, operations, requirements = [], schemes = {}, problems = [], against, changes }) => {
     if (operations === undefined) return visible(`${failed === true ? "✖ " : ""}${api}: ${note}`);
     const count = (kind: AccessKind) => operations.filter((o) => o.access === kind).length;
     const open = [[count("public"), "public"], [count("optional"), "with optional credentials"], [count("unsaid"), "without a word about security"]] as const;
@@ -175,7 +195,8 @@ export function accessText(reports: readonly AccessReport[], base?: string): str
     for (const problem of problems) lines.push("", `  ⚠ ${problem}`);
     if (note !== undefined) lines.push("", `  ${failed === true ? "✖ " : ""}${note}`);
     if (changes !== undefined) {
-      lines.push("", changes.length === 0 ? `  Nothing changed since ${base}` : `  Changed since ${base}:`);
+      const since = against === undefined ? base : `${against} at ${base}`;
+      lines.push("", changes.length === 0 ? `  Nothing changed since ${since}` : `  Changed since ${since}:`);
       for (const kind of KINDS) for (const c of changes) if (c.kind === kind) lines.push(`    ${MARK[kind]} ${c.operation}: ${c.before === undefined ? `new, ${c.after}` : c.after === undefined ? `gone, was ${c.before}` : `${c.before} → ${c.after}`}`);
     }
     return lines.map((l) => visible(l)).join("\n");
