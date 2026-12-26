@@ -36,7 +36,7 @@ const execFileAsync = promisify(execFile);
  */
 export class GitRevisionHost implements Host {
   readonly rev: string;
-  /** The commit that `rev` is. */
+  /** The commit that `rev` was at the start: a branch can move meanwhile, so everything is read from this. */
   readonly commit: string;
   readonly repoRoot: string;
   private readonly files: GitFiles;
@@ -62,14 +62,14 @@ export class GitRevisionHost implements Host {
     const rel = this.relPath(uri);
     if (rel === undefined) throw new HostError("denied", uri, `outside the git repository: ${uri}`);
     try {
-      const text = await this.files.read(`${this.rev}:${rel}`);
+      const text = await this.files.read(`${this.commit}:${rel}`);
       if (text === undefined) throw new HostError("not-found", uri);
       return text;
     } catch (err) {
       if (err instanceof HostError) throw err;
     }
     try {
-      return (await execFileAsync("git", ["show", `${this.rev}:${rel}`], { cwd: this.repoRoot, encoding: "utf8", maxBuffer: 512 * 1024 * 1024 })).stdout;
+      return (await execFileAsync("git", ["show", `${this.commit}:${rel}`], { cwd: this.repoRoot, encoding: "utf8", maxBuffer: 512 * 1024 * 1024 })).stdout;
     } catch {
       throw new HostError("not-found", uri);
     }
@@ -78,7 +78,7 @@ export class GitRevisionHost implements Host {
   /** Files at the revision matching globs relative to `rootUri`. The files of rule packs are found in `every` folder. */
   listFiles(rootUri: string, patterns: readonly string[], every = false): string[] {
     const root = fileURLToPath(rootUri);
-    const all = execFileSync("git", ["ls-tree", "-r", "-z", "--name-only", this.rev], { cwd: this.repoRoot, encoding: "utf8", maxBuffer: 256 * 1024 * 1024 })
+    const all = execFileSync("git", ["ls-tree", "-r", "-z", "--name-only", this.commit], { cwd: this.repoRoot, encoding: "utf8", maxBuffer: 256 * 1024 * 1024 })
       .split("\0")
       .filter(Boolean);
     // `./schema/*.graphql` and absolute patterns, as paths from the root
@@ -189,7 +189,7 @@ export async function diffProject(
     }
 
     const previous = await findPrevious(config, baseApis, api, base);
-    if (previous === undefined && headFiles !== undefined && baseApis.some((b) => b.id === api.id) && base.ignoresAny(headFiles)) {
+    if (previous === undefined && baseApis.some((b) => b.id === api.id) && base.ignoresAny(headFiles ?? (api.entry === undefined ? [] : [api.entry]))) {
       // Not new: "no breaking changes" would be wrong
       work.push({ api: api.id, note: `git ignores its files, so ${base.rev} has no version to compare with; commit them, or compare two files with apiward diff <old> <new>`, failed: true });
     } else if (previous === undefined) work.push({ api: api.id, note: `new API (not in ${base.rev})` });
