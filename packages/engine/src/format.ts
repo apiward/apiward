@@ -1,3 +1,4 @@
+import type { ApiAccess } from "./access.ts";
 import type { Fix } from "./fix.ts";
 import type { Host } from "./host.ts";
 import type { ApiDocs } from "./docs.ts";
@@ -167,6 +168,8 @@ export interface FormatPack {
   mock?(graph: ApiGraph, version: string, options: MockOptions): ApiMock;
   /** Requests at the limits of the contract, to test an implementation with. The same seed gives the same ones. */
   cases?(graph: ApiGraph, version: string, seed: number): ApiCases;
+  /** The credentials that each operation asks for. */
+  access?(graph: ApiGraph, version: string): ApiAccess;
   /** Compares recorded requests and answers with the API (FR-MOCK-9). */
   traffic?(graph: ApiGraph, version: string, options?: TrafficOptions): ApiTraffic;
   /** The rules that `traffic` can break. */
