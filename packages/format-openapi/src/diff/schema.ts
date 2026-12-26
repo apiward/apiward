@@ -509,6 +509,23 @@ const FLAGS = new Set(["nullable", "readOnly", "writeOnly", "deprecated", "uniqu
 const TEXT = new Set(["pattern", "format"]);
 
 /** The value of a keyword for the whole schema: what all its layers mean together. */
+/** The smallest number that all of these divide. Undefined if it is too large to be exact. */
+function commonMultiple(numbers: readonly number[]): number | undefined {
+  // As integers: 0.25 and 0.1 are 25 and 10 hundredths
+  const digits = Math.max(...numbers.map((n) => /\.(\d+)$/.exec(String(n))?.[1]?.length ?? 0));
+  const scale = 10 ** digits;
+  let common = 1;
+  for (const n of new Set(numbers)) {
+    const x = Math.round(n * scale);
+    if (!(x > 0) || !Number.isSafeInteger(x)) return undefined;
+    let [a, b] = [common, x];
+    while (b !== 0) [a, b] = [b, a % b];
+    common = (common / a) * x;
+    if (!Number.isSafeInteger(common)) return undefined;
+  }
+  return common / scale;
+}
+
 function scalar(view: View, key: string): unknown {
   const set = view.setting.get(key);
   if (set === undefined) return undefined; // most keywords of most schemas
@@ -518,6 +535,7 @@ function scalar(view: View, key: string): unknown {
   const numbers = values.filter((v) => typeof v === "number");
   if (numbers.length === values.length && UPPER_KEYS.has(key)) return Math.min(...numbers);
   if (numbers.length === values.length && LOWER_KEYS.has(key)) return Math.max(...numbers);
+  if (numbers.length === values.length && key === "multipleOf") return commonMultiple(numbers) ?? firstValue(view, key);
   if (TEXT.has(key)) {
     const texts = [...new Set(values.filter((v) => typeof v === "string" && v !== ""))].sort();
     return texts.length > 1 ? texts.join(" and ") : texts[0];

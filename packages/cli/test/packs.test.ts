@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
@@ -58,6 +59,44 @@ describe("rule packs (extends: local paths and npm, apiward.lock)", () => {
     assert.match(r.stderr, /@acme\/standards changed since apiward\.lock was written/);
     assert.equal(run("lock").status, 0);
     assert.equal(run("check").status, 1);
+  });
+
+  it("pins the folders and rulesets that an npm pack extends, also what those extend", () => {
+    const rules = (severity: string) => `rules:\n  a/x: { given: "$.info", severity: ${severity}, message: x, then: { field: title, function: truthy } }\n`;
+    const npm = "node_modules/nested";
+    const runsModules = Number(process.versions.node.split(".")[0]) >= 26;
+    write(`${npm}/package.json`, '{ "name": "nested", "version": "1.0.0" }');
+    write(`${npm}/apiward-pack.yaml`, "name: nested\nversion: 1.0.0\nextends: [./a, ./style.yaml]\n" + (runsModules ? "rules:\n  nested/m: { module: './own/m%201.js#v1' }\n" : ""));
+    const module = (body: string) => `export default { id: "nested/m", why: "x", message: "x", given: { type: "Info" }, check: () => { ${body} } };\n`;
+    write(`${npm}/own/m 1.js`, module(""));
+    write(`${npm}/a/apiward-pack.yaml`, "name: a\nversion: 1.0.0\nextends: [../b/apiward-pack.yaml]\n");
+    write(`${npm}/b/apiward-pack.yaml`, `name: b\nversion: 1.0.0\n${rules("warn")}`);
+    const style = (severity: string) => `rules:\n  title: { given: "$.info", severity: ${severity}, then: { field: title, function: truthy } }\n`;
+    write(`${npm}/style.yaml`, style("warn"));
+    write("nested/openapi.json", spec);
+    write("nested/.apiward.yaml", 'extends: ["npm:nested@^1"]\napis:\n  pets: { entry: openapi.json }\n');
+    const check = () => run("check", "--config", "nested");
+    assert.match(check().stderr, /wrote apiward\.lock/);
+    assert.equal(check().status, 0);
+    for (const [file, was, now] of [["b/apiward-pack.yaml", rules("warn"), rules("off")], ["style.yaml", style("warn"), style("off")], ...(runsModules ? [["own/m 1.js", module(""), module("return;")] as const] : [])] as const) {
+      const text = file !== "b/apiward-pack.yaml" ? [was, now] : [was, now].map((r) => `name: b\nversion: 1.0.0\n${r}`);
+      write(`${npm}/${file}`, text[1] as string);
+      const r = check();
+      assert.equal(r.status, 3, file);
+      assert.match(r.stderr, /nested changed since apiward\.lock was written \(locked 1\.0\.0, installed 1\.0\.0 with different content\)/);
+      write(`${npm}/${file}`, text[0] as string);
+      assert.equal(check().status, 0, file);
+    }
+    // As an older Apiward wrote it: only of the pack's own files. It can still read a new one, which has the same there
+    const before = JSON.parse(readFileSync(join(dir, "nested/apiward.lock"), "utf8")) as { packs: Record<string, { integrity: string }> };
+    const own = createHash("sha256").update("apiward-pack.yaml\0").update(readFileSync(join(dir, npm, "apiward-pack.yaml"))).update("\0").digest("base64");
+    write("nested/apiward.lock", JSON.stringify({ lockfileVersion: 1, packs: { "npm:nested@^1": { name: "nested", version: "1.0.0", integrity: `sha256-${own}` } } }));
+    assert.equal(before.packs["npm:nested@^1"]?.integrity, `sha256-${own}`);
+    const old = check();
+    assert.equal(old.status, 3);
+    assert.match(old.stderr, /doesn't cover those yet, because Apiward before 0\.57 wrote it; run "apiward lock"/);
+    assert.equal(run("lock", "--config", "nested").status, 0);
+    assert.equal(check().status, 0);
   });
 
   it("reports version and engine mismatches and unsupported references", () => {

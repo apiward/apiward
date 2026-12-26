@@ -118,10 +118,13 @@ interface Ann {
   contained: Set<number> | null;
 }
 
+/** A pattern that takes too long, or a value that is nested too deeply. */
+type Reason = "deep" | { readonly pattern: string };
+
 /** What couldn't be told. Its count is put back where that doesn't matter. */
 class Guesses {
   private now = 0;
-  private first: { readonly pattern: string; readonly count: number } | undefined;
+  private first: { readonly why: Reason; readonly count: number } | undefined;
 
   get count(): number {
     return this.now;
@@ -130,12 +133,12 @@ class Guesses {
     this.now = n;
     if (this.first !== undefined && n < this.first.count) this.first = undefined;
   }
-  /** The first pattern that takes too long. */
-  get slow(): string | undefined {
-    return this.first?.pattern;
+  /** The first reason that says something about the schema or the value. */
+  get why(): Reason | undefined {
+    return this.first?.why;
   }
-  tooSlow(pattern: string): void {
-    this.first ??= { pattern, count: this.now };
+  because(why: Reason): void {
+    this.first ??= { why, count: this.now };
   }
 }
 
@@ -144,7 +147,11 @@ interface State {
   readonly path: PointerSegment[];
   readonly dyn: Resource[];
   readonly direction: "input" | "output" | undefined;
+  /** How many references led here. */
   depth: number;
+  /** The value that the last of them were followed for, and how many those were. */
+  at: Node | undefined;
+  refs: number;
   /**
    * How many times a pattern that can't be read, or what there were no steps left for, was taken as met. If this grows, "valid" means "can't tell"; what is
    * invalid is so without them. What turns valid into invalid, such as `not`, has to look at it.
@@ -202,7 +209,10 @@ const MAP: Readonly<Record<Dialect, readonly string[]>> = {
   "oas3.0": ["properties"],
 };
 
+/** How many references can be inside each other, so that the stack has room for them. */
 const MAX_DEPTH = 512;
+/** When there are too many: with this many of them for one value, they go in circles, and otherwise the value is nested deeply. */
+const CIRCLE = 128;
 
 function isObj(v: unknown): v is Obj {
   return v !== null && typeof v === "object" && !Array.isArray(v);
@@ -293,7 +303,7 @@ function meets(re: RegExp, text: string, st: State): boolean | undefined {
   const is = re === ANY ? undefined : matches(re, text, st.effort);
   if (is !== undefined) return is;
   st.guesses.count++;
-  if (re !== ANY && !st.effort.out) st.guesses.tooSlow(re.source);
+  if (re !== ANY && !st.effort.out) st.guesses.because({ pattern: re.source });
   return undefined;
 }
 
@@ -392,8 +402,8 @@ function compiledBy(compiler: Compiler, schema: unknown): CompiledSchema {
       const st = compiler.state(errs, opts);
       const isDeep = overflows(() => root(instance, st, null));
       const out = dedupe(errs);
-      const { slow } = st.guesses;
-      if (st.effort.out || slow !== undefined || isDeep) out.push({ instancePointer: [], schemaPointer: "#", keyword: "", message: `can't be checked completely, because ${st.effort.out ? "the schema takes too many steps" : slow !== undefined ? `the pattern ${show(slow)} takes too long` : "it is nested too deeply"}`, instance, unchecked: true });
+      const why = isDeep ? "deep" : st.guesses.why;
+      if (st.effort.out || why !== undefined) out.push({ instancePointer: [], schemaPointer: "#", keyword: "", message: `can't be checked completely, because ${st.effort.out ? "the schema takes too many steps" : typeof why === "object" ? `the pattern ${show(why.pattern)} takes too long` : "it is nested too deeply"}`, instance, unchecked: true });
       return out;
     },
     isValid(instance, opts) {
@@ -410,7 +420,8 @@ function overflows(run: () => void): boolean {
     run();
     return false;
   } catch (err) {
-    if (err instanceof RangeError) return true;
+    // Firefox has an error of its own for it
+    if (err instanceof RangeError || (err instanceof Error && err.name === "InternalError")) return true;
     throw err;
   }
 }
@@ -448,7 +459,7 @@ class Compiler {
   }
 
   state(errs: SchemaError[] | null, opts: ValidateOptions | undefined): State {
-    return { errs, path: [], dyn: [], direction: opts?.direction, depth: 0, guesses: new Guesses(), effort: opts?.effort ?? new Effort(Infinity) };
+    return { errs, path: [], dyn: [], direction: opts?.direction, depth: 0, at: undefined, refs: 0, guesses: new Guesses(), effort: opts?.effort ?? new Effort(Infinity) };
   }
 
   addRoot(schema: unknown): Validator {
@@ -710,6 +721,29 @@ class Compiler {
     };
   }
 
+  /** Goes on with the schema that a reference leads to. What is too deep is left out, and the rest is still checked. */
+  private follow(inst: Node, st: State, ann: Ann | null, loc: string, keyword: string, target: Validator): boolean {
+    const { at, refs } = st;
+    const here = at === inst ? refs + 1 : 1;
+    if (st.depth >= MAX_DEPTH) {
+      if (here >= CIRCLE) return fail(st, inst, loc, keyword, "schema references are nested too deeply (possible infinite loop)");
+      st.guesses.count++;
+      st.guesses.because("deep");
+      if (ann !== null) ann.allProps = ann.allItems = true;
+      return true;
+    }
+    st.depth++;
+    st.at = inst;
+    st.refs = here;
+    try {
+      return target(inst, st, ann);
+    } finally {
+      st.depth--;
+      st.at = at;
+      st.refs = refs;
+    }
+  }
+
   private refValidator(ref: string, info: Info, loc: string): Validator {
     let target: Validator | undefined;
     let resolved = false;
@@ -720,15 +754,7 @@ class Compiler {
         resolved = true; // not before: if it can't be compiled, the reference is fine
       }
       if (target === undefined) return fail(st, inst, loc, "$ref", `cannot resolve reference ${quote(ref)}`);
-      if (++st.depth > MAX_DEPTH) {
-        st.depth--;
-        return fail(st, inst, loc, "$ref", "schema references are nested too deeply (possible infinite loop)");
-      }
-      try {
-        return target(inst, st, ann);
-      } finally {
-        st.depth--;
-      }
+      return this.follow(inst, st, ann, loc, "$ref", target);
     };
   }
 
@@ -758,15 +784,7 @@ class Compiler {
           }
         }
       }
-      if (++st.depth > MAX_DEPTH) {
-        st.depth--;
-        return fail(st, inst, loc, "$dynamicRef", "schema references are nested too deeply (possible infinite loop)");
-      }
-      try {
-        return this.compile(schema, info)(inst, st, ann);
-      } finally {
-        st.depth--;
-      }
+      return this.follow(inst, st, ann, loc, "$dynamicRef", this.compile(schema, info));
     };
   }
 
@@ -1409,7 +1427,7 @@ function fail(st: State, inst: Node, loc: string, keyword: string, message: stri
 }
 
 function quietState(st: State): State {
-  return st.errs === null ? st : { errs: null, path: st.path, dyn: st.dyn, direction: st.direction, depth: st.depth, guesses: st.guesses, effort: st.effort, whole: st.whole };
+  return st.errs === null ? st : { errs: null, path: st.path, dyn: st.dyn, direction: st.direction, depth: st.depth, at: st.at, refs: st.refs, guesses: st.guesses, effort: st.effort, whole: st.whole };
 }
 
 /**
@@ -1422,7 +1440,7 @@ function reportBest(st: State, inst: Node, subs: readonly Validator[], loc: stri
   const depth = st.path.length;
   const branches = subs.map((v) => {
     const errs: SchemaError[] = [];
-    v(inst, { errs, path: st.path, dyn: st.dyn, direction: st.direction, depth: st.depth, guesses: st.guesses, effort: st.effort, whole: st.whole }, null);
+    v(inst, { errs, path: st.path, dyn: st.dyn, direction: st.direction, depth: st.depth, at: st.at, refs: st.refs, guesses: st.guesses, effort: st.effort, whole: st.whole }, null);
     st.effort.spend(errs.length);
     const shallow = errs.length > 0 && errs.every((e) => e.instancePointer.length === depth);
     const shallowType = shallow && errs.every((e) => e.keyword === "type" || e.keyword === "false");
