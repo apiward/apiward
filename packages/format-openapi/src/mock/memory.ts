@@ -79,7 +79,7 @@ export class Memory {
     const before = parsed(session.answered(key) ?? "") as Answered | undefined;
     if (before !== undefined && before.print !== print) return responses.error(request, 422, "The key was used before", `another request had the same "${found.name}", and only the same request can have it again`);
     // The contract can have changed since
-    const schema = before === undefined ? undefined : responses.schemaOf(before.status);
+    const schema = before === undefined ? undefined : responses.schemaOf(before.status, before.headers["content-type"] ?? "");
     const value = before === undefined ? undefined : parsed(before.body);
     if (before !== undefined && (schema === undefined || value === undefined || places.schemas.validateExample(schema, value, "output").every((e) => e.unchecked === true))) {
       return { status: before.status, headers: { ...before.headers, "idempotent-replayed": "true" }, body: before.body };

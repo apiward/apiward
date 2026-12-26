@@ -1001,4 +1001,16 @@ describe("mock with state: requests that are sent again", () => {
     const again = changed.call("POST", "/payments", { amount: 5 }, { "idempotency-key": "a" });
     assert.deepEqual([again.json, again.headers["idempotent-replayed"]], [{ amount: 5, currency: "EUR" }, undefined]);
   });
+
+  it("get the same media type again, and a flag is no key", async () => {
+    const body = (name: string) => ({ schema: { type: "object", required: [name], properties: { [name]: { type: "integer" } } } });
+    const content = { "application/vnd.a.v1+json": body("total"), "application/vnd.a.v2+json": body("amount"), "text/plain": { example: "12345" } };
+    const flag = { name: "idempotent", in: "query", schema: { type: "boolean" } };
+    const { call } = await mockOf({ "/payments": { post: { parameters: [{ ...KEY, required: false }, flag], requestBody: json({ type: "object" }), responses: { 200: { description: "Paid", content } } } } });
+    for (const accept of Object.keys(content)) {
+      const [first, again] = [1, 2].map(() => call("POST", "/payments", {}, { accept, "idempotency-key": accept })) as [Json, Json];
+      assert.deepEqual([again.body, again.headers["content-type"], again.headers["idempotent-replayed"]], [first.body, accept, "true"]);
+    }
+    assert.deepEqual([5, 9].map((amount) => call("POST", "/payments?idempotent=true", { amount }).status), [200, 200]);
+  });
 });

@@ -119,10 +119,10 @@ export class Responses {
     return response && this.places.entries(response, "headers").find(([n]) => n.toLowerCase() === name)?.[1];
   }
 
-  /** The schema of the JSON in an answer. */
-  schemaOf(status: number): Place | undefined {
+  /** The schema of the JSON in an answer, or of the media type that was sent. */
+  schemaOf(status: number, sent?: string): Place | undefined {
     const chosen = this.choose(status);
-    const media = chosen && this.media(chosen.place).find((m) => isJsonType(m.type));
+    const media = chosen && this.media(chosen.place).find((m) => isJsonType(m.type) && (sent === undefined || concrete(m.type) === sent));
     return media && this.places.at(media.place, "schema");
   }
 
