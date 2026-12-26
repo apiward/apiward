@@ -101,6 +101,7 @@ npx apiward mock openapi.yaml --state
 ```
 POST /orders             201  {"id": "2669e7f1", "product": "lamp", "status": "OPEN"}
 GET /orders/2669e7f1     200  {"id": "2669e7f1", "product": "lamp", "status": "OPEN"}
+GET /orders              200  [{"id": "2669e7f1", "product": "lamp", "status": "OPEN"}]
 PATCH /orders/2669e7f1   200  {"id": "2669e7f1", "product": "lamp", "status": "PAID"}
 DELETE /orders/2669e7f1  204
 GET /orders/2669e7f1     404
@@ -117,7 +118,8 @@ If a value of a link isn't in the request or the answer, the resource isn't reme
 - **What isn't there** gets the contract's own `404`, or a problem if it has none. That goes for every id that the session didn't make.
 - **`PUT`** replaces a resource. What it leaves out is gone, except what the client can't send (`readOnly`) and what the resource needs. **`PATCH`** changes what it has, and `null` removes something (JSON Merge Patch). JSON Patch isn't supported, and the log says so. If the contract wraps the resource, such as in `{ "data": { … } }`, the mock changes the part that the body is about.
 - **The same `POST` again** makes another resource with an id of its own, also if the contract has an example. What the client sent takes the place of what the example has. If the client chose the id, it gets the contract's `409`, or the new resource replaces the old one.
-- **Lists** don't know what was made: `GET /orders` answers as without `--state`. Neither do other operations, such as `POST /orders/{orderId}/cancel`.
+- **Lists** have what the session made: `GET /orders` starts empty, and then has each order at `/orders/{orderId}`, in the order they were made. The list can be the answer itself, or in an object such as `{ "items": […], "total": 2 }`. The mock doesn't filter, sort or page, and the log says so if a request asks for it: totals count all, and there is never a next page. A list has at most 1,000 resources.
+- **Other operations** don't know what was made, such as `POST /orders/{orderId}/cancel`.
 - Requests with `Prefer: code=…` or `example=…` get what they ask for, and nothing is remembered. `dynamic` and `seed` only choose how new data is made.
 
 ### Sessions

@@ -7,8 +7,9 @@ import { Places, serverUrl, step, text, type Place } from "./place.ts";
 import { PREFERENCES, RequestCheck, type Found, WITH_SESSION } from "./request.ts";
 import { problem, Responses, wantedBy } from "./response.ts";
 import { decoded, match, template } from "./route.ts";
-import { Memory } from "./memory.ts";
-import { rolesOf, type Role } from "./state.ts";
+import { listed } from "./listed.ts";
+import { Memory, type Situation } from "./memory.ts";
+import { rolesOf, type Role, type Stateful } from "./state.ts";
 import { missingCredentials, unknownSchemes } from "./security.ts";
 
 export function mockOpenApi(graph: ApiGraph, family: Family, options: MockOptions): ApiMock {
@@ -27,7 +28,7 @@ export function mockOpenApi(graph: ApiGraph, family: Family, options: MockOption
   for (const [operation, role] of roles ?? []) (operation as Operation).role = role;
   return {
     operations: all,
-    ...(roles !== undefined ? { remembers: [...roles].flatMap(([o, { creates, at, puts }]) => (creates !== undefined ? [{ by: `${o.method} ${o.path}`, at: creates.at, ...(creates.link !== undefined ? { link: creates.link.name } : {}) }] : puts === true ? [{ by: `${o.method} ${o.path}`, at: at as string }] : [])) } : {}),
+    ...(roles !== undefined ? { remembers: remembered(roles) } : {}),
     bases: basesOf(places, family),
     problems: [...places.lost(), ...[...unknown].map((name) => ({ uri: places.root.uri, message: `there is no security scheme ${JSON.stringify(name)}, so the mock doesn't ask for it` }))],
     find(method, path, meant) {
@@ -48,6 +49,16 @@ export function mockOpenApi(graph: ApiGraph, family: Family, options: MockOption
       return { allow: [...allow].sort() };
     },
   };
+}
+
+function remembered(roles: ReadonlyMap<Stateful, Role>): NonNullable<ApiMock["remembers"]> {
+  const lists = new Map([...roles].flatMap(([o, r]) => (r.lists !== undefined && o.method === "GET" ? [[r.lists.of, `GET ${o.path}`] as const] : [])));
+  return [...roles].flatMap(([o, { creates, at, puts }]) => {
+    const path = creates?.at ?? (puts === true ? at : undefined);
+    if (path === undefined) return [];
+    const list = lists.get(path);
+    return [{ by: `${o.method} ${o.path}`, at: path, ...(creates?.link !== undefined ? { link: creates.link.name } : {}), ...(list !== undefined ? { lists: list } : {}) }];
+  });
 }
 
 interface Checked {
@@ -205,6 +216,11 @@ class Operation implements MockListing {
     return { members, items, ...(value !== undefined && !isDeep(value) ? { value } : {}) };
   }
 
+  private remembered(situation: Situation, request: MockRequest, path: ReadonlyMap<string, string>, like: Like | undefined): MockAnswer {
+    const memory = new Memory(situation);
+    return situation.role.lists === undefined ? memory.answer(request, path, like) : listed(situation, situation.role.lists, memory.valuesOf(path), request, like);
+  }
+
   answer(request: MockRequest, path: ReadonlyMap<string, string>): MockAnswer {
     const { check, responses } = this.parts;
     const wanted = wantedBy(request, this.reserved);
@@ -245,7 +261,7 @@ class Operation implements MockListing {
     const { role } = this;
     // Who asks for a certain answer gets it, and nothing is remembered
     const session = role === undefined || wanted.code !== undefined || wanted.example !== undefined ? undefined : this.options.sessions?.(wanted.session ?? DEFAULT_SESSION);
-    const made: MockAnswer = schemas.together(() => (role === undefined || session === undefined ? responses.answer(request, wanted, like === undefined ? {} : { like }) : new Memory({ places: this.places, check, responses, role, session, wanted: { ...wanted, seed: wanted.seed ?? this.options.seed }, method: this.method, path: this.path, label: this.label }).answer(request, path, like)));
+    const made: MockAnswer = schemas.together(() => (role === undefined || session === undefined ? responses.answer(request, wanted, like === undefined ? {} : { like }) : this.remembered({ places: this.places, check, responses, role, session, wanted: { ...wanted, seed: wanted.seed ?? this.options.seed }, method: this.method, path: this.path, label: this.label }, request, path, like)));
     if (made.warnings !== undefined) warnings = [...warnings, ...made.warnings];
     const all = [...unchecked, ...(made.unchecked ?? [])];
     const answer = { ...made, ...(warnings.length > 0 ? { warnings } : {}), ...(all.length > 0 ? { unchecked: all } : {}) };

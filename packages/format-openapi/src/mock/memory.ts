@@ -40,8 +40,8 @@ const MOST_TAKEN = 10_000;
 /** Places where `null` was sent, each a question to the schema. */
 const MOST_NULLS = 30;
 
-const isGood = (a: MockAnswer) => a.status >= 200 && a.status < 300 && a.reason === undefined;
-const warned = (a: MockAnswer, message: string, where?: string): MockAnswer => ({ ...a, warnings: [...(a.warnings ?? []), about(message, where)] });
+export const isGood = (a: MockAnswer) => a.status >= 200 && a.status < 300 && a.reason === undefined;
+export const warned = (a: MockAnswer, message: string, where?: string): MockAnswer => ({ ...a, warnings: [...(a.warnings ?? []), about(message, where)] });
 const UNREAD = "The mock doesn't read this body, as it is too large or of another type, so it doesn't remember what was sent";
 const full = () => problem(507, "The mock can't remember more", "the session has as many resources as the mock remembers; DELETE /__sessions/<name> makes it forget them");
 
@@ -54,10 +54,15 @@ export class Memory {
 
   answer(request: MockRequest, sent: ReadonlyMap<string, string>, like: Like | undefined): MockAnswer {
     const { role } = this.s;
-    const path = new Map([...sent].map(([name, text]) => [name, this.plain(name, text)]));
+    const path = this.valuesOf(sent);
     if (role.creates !== undefined) return this.create(role.creates, request, path, like);
     if (role.makesUnknown === true) return warned(this.usual(request, like), `Nothing in the answer of ${this.s.label} says where the new resource is, so the mock doesn't remember it. A link in the contract can say it`);
     return role.at === undefined ? this.usual(request, like) : this.use(role.at, request, path, like);
+  }
+
+  /** The values of the path, as plain text. */
+  valuesOf(sent: ReadonlyMap<string, string>): ReadonlyMap<string, string> {
+    return new Map([...sent].map(([name, text]) => [name, this.plain(name, text)]));
   }
 
   /** A value of the path: "5" for ";id=5", if that is how the contract writes it. */

@@ -19,6 +19,8 @@ export interface MockSession {
   /** False if there is no room. */
   set(key: string, json: string): boolean;
   delete(key: string): void;
+  /** All whose keys start like this, in the order they were made. */
+  list(start: string): readonly string[];
   /** How often it was asked with this key before. */
   next(key: string): number;
 }
@@ -124,8 +126,8 @@ export interface ApiMock {
   readonly bases: readonly string[];
   /** What doesn't work, such as a reference that leads nowhere. */
   readonly problems: readonly { readonly uri: string; readonly message: string }[];
-  /** With `sessions`: which operation makes the resources that others then find, such as "POST /orders" and "/orders/{id}". */
-  readonly remembers?: readonly { readonly by: string; readonly at: string; readonly link?: string }[];
+  /** With `sessions`: which operation makes the resources that others then find, such as "POST /orders" and "/orders/{id}". `lists` is the one that shows all of them. */
+  readonly remembers?: readonly { readonly by: string; readonly at: string; readonly link?: string; readonly lists?: string }[];
   /** The operation for a request, or the methods that this path has. Undefined when the path isn't in the API. */
   find(method: string, path: string, meant?: MockListing): MockOperation | { readonly allow: readonly string[] } | undefined;
 }

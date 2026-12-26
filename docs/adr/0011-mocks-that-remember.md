@@ -12,7 +12,7 @@ ADR 0008 left out mocks that remember, because "most mock tools that offer them 
 
 1. `apiward mock --state` remembers the resources that requests make. Without it, nothing changes.
 2. **The contract says what belongs together**, not a configuration of the mock: OpenAPI Links, or else paths (`/orders` and `/orders/{id}`).
-3. The mock knows five things: a `POST` makes a resource, `GET` shows it, `PUT` and `PATCH` change it, `DELETE` removes it. It has no rules of a business, no queries and no relations.
+3. The mock knows six things: a `POST` makes a resource, `GET` shows it or lists all of them, `PUT` and `PATCH` change it, `DELETE` removes it. It has no rules of a business, no queries and no relations.
 4. **Sessions are apart.** `Prefer: session=<name>` chooses one, so tests can run at the same time. The same requests in a new session get the same answers.
 5. It is only in memory, has limits, and `DELETE /__sessions/<name>` empties it.
 6. Every answer still has to fit the contract. What is remembered is checked against the schema of the operation that shows it.
@@ -21,6 +21,7 @@ ADR 0008 left out mocks that remember, because "most mock tools that offer them 
 
 - Clients can be tested with whole flows, with nothing but the description.
 - What the contract doesn't say, the mock can't know: that a cancelled order can't be changed, or that a deleted customer has no orders.
+- A list has everything that the session made below its address. OpenAPI has no words for what a query parameter does, so the mock doesn't filter, sort or page. It says that there is no next page, so clients that follow pages come to an end.
 - The format packs decide what a request does, and `@apiward/mock` keeps it, so another format can have it too.
 
 ## Alternatives considered
