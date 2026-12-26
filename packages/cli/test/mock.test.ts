@@ -198,6 +198,12 @@ components: { schemas: { Order: { type: object, required: [id, product], propert
 `;
   const post = (session: string, product = "lamp"): RequestInit => ({ method: "POST", body: JSON.stringify({ product }), headers: { "content-type": "application/json", prefer: `session=${session}` } });
 
+  it("writes no control characters of a description to the terminal", async () => {
+    const link = `        links: { "\\e[2J\\nfake": { operationId: getOrder, parameters: { id: "$response.body#/id" } } }`;
+    const m = await start({ "api.yaml": flow().replace(/responses: \{ "201": \{ description: Made,/, (x) => `${x}${link.trim()},`).replace("get: { responses", "get: { operationId: getOrder, responses") }, ["api.yaml", "--state"]);
+    await m.until(/makes \/orders\/\{id\} \(link "\\u001b\[2J\\u000afake"\)/);
+  });
+
   it("remembers for each session, also with requests at the same time and when the file changes", async () => {
     const m = await start({ "api.yaml": flow() }, ["api.yaml", "--state"]);
     await m.until(/Remembers, for each session apart:\n    POST \/orders makes \/orders\/\{id\}/);

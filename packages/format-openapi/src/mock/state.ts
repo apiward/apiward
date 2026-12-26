@@ -36,6 +36,8 @@ export interface Creation {
 
 /** What an operation does with resources. */
 export interface Role {
+  /** Makes something at a path that is remembered, but nobody can tell its id. */
+  readonly makesUnknown?: true;
   readonly creates?: Creation;
   /** The path of the resource that it is about. */
   readonly at?: string;
@@ -50,6 +52,8 @@ export interface Role {
 const clean = (path: string) => path.split(/[?#]/, 1)[0] as string;
 /** Some write "/orders/" and "/orders/{id}/". */
 const bare = (path: string) => (path.endsWith("/") ? path.slice(0, -1) : path);
+/** Two paths can have other names for the same places. */
+const shape = (path: string) => bare(path).replace(/\{[^{}]*\}/g, "{}");
 export const namesIn = (path: string): string[] => [...path.matchAll(/\{([^{}]*)\}/g)].map((m) => m[1] as string);
 const isAt = (a: Place, b: Place | undefined) => b !== undefined && a.uri === b.uri && a.pointer.length === b.pointer.length && a.pointer.every((s, i) => String(s) === String(b.pointer[i]));
 
@@ -58,18 +62,22 @@ const MOST_PARTS = 200_000;
 
 export function rolesOf(operations: readonly Stateful[], places: Places): Map<Stateful, Role> {
   const byPath = new Map<string, Map<string, Stateful>>();
+  const all = new Map<string, Stateful[]>();
   for (const o of operations) {
     const path = clean(o.path);
     const methods = byPath.get(path) ?? new Map<string, Stateful>();
     byPath.set(path, methods);
     if (!methods.has(o.method)) methods.set(o.method, o);
+    // Some paths differ only in what comes after "?" or "#"
+    const key = `${o.method} ${path}`;
+    all.set(key, [...(all.get(key) ?? []), o]);
   }
   const byId = new Map(operations.flatMap((o) => (o.id === undefined ? [] : [[o.id, o] as const])));
   const byPlace = new Map(operations.map((o) => [`${o.place.uri} ${JSON.stringify(o.place.pointer.map(String))}`, o]));
   // The paths with one name more, by the path above them
   const below = new Map<string, string>();
   for (const path of byPath.keys()) {
-    const above = /^(.*)\/\{[^{}/]*\}$/s.exec(bare(path))?.[1];
+    const above = /^(.*)\/\{\}$/s.exec(shape(path))?.[1];
     if (above !== undefined && !below.has(above) && byPath.get(path)?.has("GET") === true) below.set(above, path);
   }
   let parts = 0;
@@ -87,7 +95,7 @@ export function rolesOf(operations: readonly Stateful[], places: Places): Map<St
   };
 
   /** Whether a schema has a property for the id of what is at this path. */
-  const hasId = (path: string, schema: Place | undefined) => schema !== undefined && idAmong(path, [...descriptionsOf(places).of(schema).names.keys()]) !== undefined;
+  const hasId = (path: string, schema: Place | undefined) => schema !== undefined && [...descriptionsOf(places).of(schema).names].some(([name, all]) => idAmong(path, [name]) !== undefined || (isWrapper(path, name) && all.some((s) => idAmong(path, [...descriptionsOf(places).of(s).names.keys()]) !== undefined)));
   const addressAt = (path: string) => (values: readonly string[]) => {
     const [target] = byPath.get(path)?.values() ?? [];
     let i = 0;
@@ -114,10 +122,10 @@ export function rolesOf(operations: readonly Stateful[], places: Places): Map<St
       const at = clean(target.path);
       const names = namesIn(at);
       // A POST below the resource does something with it, and makes none
-      if (names.length === 0 || bare(from) === bare(at) || from.startsWith(`${bare(at)}/`)) continue;
+      if (names.length === 0 || shape(from) === shape(at) || shape(from).startsWith(`${shape(at)}/`)) continue;
       const values = new Map<string, unknown>();
       for (const [key, value] of Object.entries((step(link, "parameters")?.value ?? {}) as Obj)) values.set(key.startsWith("path.") ? key.slice(5) : key, value);
-      const creation = { at, link: { name, values }, isBelow: below.get(bare(from)) === at, address: addressAt(at) };
+      const creation = { at, link: { name, values }, isBelow: below.get(shape(from)) === at, address: addressAt(at) };
       if (creation.isBelow) {
         // One with `parentId` leads to another resource at the same path
         if (isOwn(creation, names.at(-1) as string)) return creation;
@@ -128,19 +136,18 @@ export function rolesOf(operations: readonly Stateful[], places: Places): Map<St
       const theirs = resultOf(byPath.get(at)?.get("GET"));
       if (own !== undefined && isAt(own, theirs)) other ??= creation;
     }
-    const at = below.get(bare(from));
-    const byPathOnly = at === undefined ? undefined : { at, isBelow: true, address: addressAt(at) };
-    return byPathOnly !== undefined && hasId(byPathOnly.at, own) ? byPathOnly : (first ?? other ?? byPathOnly);
+    const at = below.get(shape(from));
+    return at !== undefined && hasId(at, own) ? { at, isBelow: true, address: addressAt(at) } : (first ?? other);
   };
 
   /** The properties of a schema, and whether each is an object with properties itself. */
   const propertiesOf = (schema: Place) => new Map([...descriptionsOf(places).of(schema).names].map(([name, all]) => [name, () => all.some((s) => descriptionsOf(places).of(s).names.size > 0)]));
 
   const roles = new Map<Stateful, Role>();
-  const creations = [...byPath.values()].flatMap((methods) => {
-    const post = methods.get("POST");
-    const creates = post && creationOf(post);
-    return post === undefined || creates === undefined ? [] : [{ post, creates }];
+  const posts = operations.filter((o) => o.method === "POST");
+  const creations = posts.flatMap((post) => {
+    const creates = creationOf(post);
+    return creates === undefined ? [] : [{ post, creates }];
   });
   const made = new Map(creations.map(({ creates }) => [creates.at, creates]));
   const shownAt = (path: string): Pick<Role, "shown" | "wrapper"> => {
@@ -156,7 +163,12 @@ export function rolesOf(operations: readonly Stateful[], places: Places): Map<St
     // "/settings" is always there, but "/mocks/{name}" is only there once someone has put it
     const puts = put !== undefined && methods.has("GET") && bare(path).endsWith("}") && (documented || !made.has(path));
     if (!made.has(path) && !puts) continue;
-    for (const [method, o] of methods) if (["GET", "HEAD", "PUT", "PATCH", "DELETE"].includes(method)) roles.set(o, { at: path, ...shownAt(path), ...(method === "PUT" && puts ? { puts } : {}) });
+    for (const method of ["GET", "HEAD", "PUT", "PATCH", "DELETE"]) for (const o of all.get(`${method} ${path}`) ?? []) roles.set(o, { at: path, ...shownAt(path), ...(method === "PUT" && puts ? { puts } : {}) });
+  }
+  for (const post of posts) {
+    const at = below.get(shape(clean(post.path)));
+    const get = at === undefined ? undefined : byPath.get(at)?.get("GET");
+    if (!roles.has(post) && get !== undefined && roles.has(get)) roles.set(post, { makesUnknown: true });
   }
   return roles;
 }
@@ -186,8 +198,20 @@ export type Slot = { readonly path: readonly string[] } | { readonly header: str
 
 export function slotsOf(creation: Creation, value: unknown): Slot[] {
   if (creation.link !== undefined) return slotsIn(creation.link.values.get(namesIn(creation.at).at(-1) as string)).slice(0, MOST_SLOTS);
-  const name = idIn(creation.at, value);
-  return name === undefined ? [] : [{ path: [name] }];
+  const path = idPathIn(creation.at, value);
+  return path === undefined ? [] : [{ path }];
+}
+
+/** Where the id is in an answer, also in a wrapper. */
+function idPathIn(path: string, value: unknown): readonly string[] | undefined {
+  if (!isObj(value)) return undefined;
+  const own = idAmong(path, Object.keys(value));
+  if (own !== undefined) return [own];
+  for (const [name, inner] of Object.entries(value)) {
+    const id = isWrapper(path, name) && isObj(inner) ? idAmong(path, Object.keys(inner)) : undefined;
+    if (id !== undefined) return [name, id];
+  }
+  return undefined;
 }
 
 const slotsIn = (written: unknown): Slot[] =>
@@ -201,23 +225,23 @@ function wrapperIn(path: string, properties: ReadonlyMap<string, () => boolean>,
   const [slot] = creation === undefined ? [] : slotsOf(creation, undefined);
   if (slot !== undefined && "path" in slot && names.includes(slot.path[0] as string)) return slot.path.length === 2 ? slot.path[0] : undefined;
   if (idAmong(path, names) !== undefined) return undefined;
-  const collection = plainly(bare(path).split("/").at(-2) ?? "");
-  // "companies" and `company` differ at the end
-  return names.find((name) => (WRAPPER.test(name) || (name.length > 3 && collection.startsWith(plainly(name).slice(0, -1)))) && properties.get(name)?.() === true);
+  return names.find((name) => isWrapper(path, name) && properties.get(name)?.() === true);
 }
+
+/** "companies" and `company` differ at the end. */
+const isWrapper = (path: string, name: string) => WRAPPER.test(name) || (name.length > 3 && plainly(bare(path).split("/").at(-2) ?? "").startsWith(plainly(name).slice(0, -1)));
 
 const plainly = (s: string) => s.replace(/[_\-.]/g, "").toLowerCase();
 const isOwn = ({ link }: Creation, name: string) => slotsIn(link?.values.get(name)).some((s) => "path" in s && ["id", plainly(name)].includes(plainly(s.path.at(-1) ?? "")));
 
 /** The property with the last name of a path. `orderId` can be `order_id`, or only `id`. */
-export function idIn(path: string, value: unknown): string | undefined {
-  return isObj(value) ? idAmong(path, Object.keys(value)) : undefined;
-}
-
 export function idAmong(path: string, names: readonly string[]): string | undefined {
   const wanted = plainly(namesIn(path).at(-1) ?? "");
   return names.find((n) => plainly(n) === wanted) ?? names.find((n) => plainly(n) === "id");
 }
+
+/** Whether `id` is what a path means with its last name, such as `orderId`. For `user` it can be something else. */
+export const meansId = (path: string): boolean => /id$/i.test(plainly(namesIn(path).at(-1) ?? ""));
 
 /** The values for the path of the resource, or the name of the one that can't be found. */
 export function valuesFor(creation: Creation, made: Made): readonly string[] | { readonly lost: string } {
@@ -225,7 +249,7 @@ export function valuesFor(creation: Creation, made: Made): readonly string[] | {
   const names = namesIn(creation.at);
   for (const [i, name] of names.entries()) {
     const written = creation.link?.values.get(name);
-    const found = written !== undefined ? evaluate(written, made) : i === names.length - 1 && creation.link === undefined ? textOf(ownOf(creation.at, made.value)) : made.path.get(name);
+    const found = written !== undefined ? evaluate(written, made) : i === names.length - 1 && creation.link === undefined ? textOf(ownOf(creation.at, made.value)) : (made.path.get(name) ?? (creation.isBelow ? [...made.path.values()][i] : undefined));
     if (found === undefined || found === "") return { lost: name };
     out.push(found);
   }
@@ -233,8 +257,8 @@ export function valuesFor(creation: Creation, made: Made): readonly string[] | {
 }
 
 const ownOf = (path: string, value: unknown) => {
-  const name = idIn(path, value);
-  return name === undefined ? undefined : valueAt(value, [name]);
+  const at = idPathIn(path, value);
+  return at === undefined ? undefined : valueAt(value, at);
 };
 
 const textOf = (value: unknown) => (typeof value === "string" ? value : typeof value === "number" || typeof value === "boolean" ? String(value) : undefined);

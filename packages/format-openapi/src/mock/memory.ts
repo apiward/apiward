@@ -6,7 +6,7 @@ import { pairsOf } from "./read.ts";
 import { headerOf, mediaType, type RequestCheck } from "./request.ts";
 import { about, problem, type Responses } from "./response.ts";
 import { decoded } from "./route.ts";
-import { idAmong, keyOf, namesIn, parsed, slotsOf, valuesFor, type Creation, type Made, type Role, type Slot } from "./state.ts";
+import { idAmong, keyOf, meansId, namesIn, parsed, slotsOf, valuesFor, type Creation, type Made, type Role, type Slot } from "./state.ts";
 import { descriptionsOf } from "./unknown.ts";
 
 export interface Situation {
@@ -56,6 +56,7 @@ export class Memory {
     const { role } = this.s;
     const path = new Map([...sent].map(([name, text]) => [name, this.plain(name, text)]));
     if (role.creates !== undefined) return this.create(role.creates, request, path, like);
+    if (role.makesUnknown === true) return warned(this.usual(request, like), `Nothing in the answer of ${this.s.label} says where the new resource is, so the mock doesn't remember it. A link in the contract can say it`);
     return role.at === undefined ? this.usual(request, like) : this.use(role.at, request, path, like);
   }
 
@@ -93,6 +94,9 @@ export class Memory {
     let values = valuesOf(draft);
     if ("lost" in values) return warned(answer, creation.link !== undefined ? `Link "${creation.link.name}" has no value for "${values.lost}", so the mock doesn't remember what ${label} made` : `The answer has no property for "${values.lost}", so the mock doesn't remember what ${label} made. A link in the contract can say where it is`);
     const slots = slotsOf(creation, draft.value);
+    const overlaid = this.overlaid(draft, slots, answer.status, sent);
+    const chosen = valuesOf(overlaid.draft);
+    if (!("lost" in chosen)) [draft, values] = [overlaid.draft, chosen];
     // An example is the same each time, but the second order is another one. Unless the client chose the id itself
     const isChosen = slots.some((s) => "path" in s && at(sent, s.path) !== undefined && at(sent, s.path) === at(draft.value, s.path));
     if (!isFree(values) && !isChosen) {
@@ -111,10 +115,29 @@ export class Memory {
     if (request.body !== "" && sent === undefined) answer = warned(answer, UNREAD, "body");
     const { value, lost } = this.completed(creation.at, values, this.resourceOf(answer.status, sent, draft.value));
     if (!session.set(keyOf(creation.at, values), JSON.stringify(value))) return full();
-    answer = this.told(answer, lost, sent);
+    answer = this.told(answer, [...overlaid.lost, ...lost], sent);
     answer = { ...answer, headers: draft.headers, ...(draft.value !== undefined ? { body: `${JSON.stringify(draft.value, null, 2)}\n` } : {}) };
     const isSaid = headerOf(answer.headers, "location") !== undefined && !slots.some((s) => "header" in s && s.header === "location");
     return isSaid ? this.located(answer, request, `${this.base(request)}${creation.address(values)}`) : answer;
+  }
+
+  /** An answer with what was sent, also if the contract has an example: the generator takes over only what is small and has a name. */
+  private overlaid(draft: Draft, slots: readonly Slot[], status: number, sent: unknown): { readonly draft: Draft; readonly lost: readonly string[] } {
+    const { places, responses } = this.s;
+    const schema = responses.schemaOf(status);
+    const parts = isObj(sent) ? this.partsOf(sent) : undefined;
+    if (parts !== undefined && schema !== undefined && isObj(draft.value) && this.isSame(status)) {
+      const said = this.partsOf(draft.value) ?? { core: {}, around: {} };
+      const value = this.wrapped({ ...said.around, ...parts.around }, { ...said.core, ...parts.core });
+      const mended = mend(value, (v) => places.schemas.validate(schema, v, "output"), () => draft.value);
+      const core = mended && this.core(mended.value);
+      if (mended !== undefined && isObj(core)) return { draft: { ...draft, value: mended.value }, lost: Object.keys(parts.core).filter((key) => Object.hasOwn(core, key) && !isWithin(parts.core[key], core[key])) };
+    }
+    const slot = slots.at(-1);
+    const id = slot !== undefined && "path" in slot ? at(sent, slot.path) : undefined;
+    if (slot === undefined || !("path" in slot) || (typeof id !== "string" && typeof id !== "number")) return { draft, lost: [] };
+    const other = { ...draft, value: withAt(draft.value, slot.path, id) };
+    return { draft: this.validFor(status)(other) ? other : draft, lost: [] };
   }
 
   /** The same with other ids that are right for the contract and still free: first those of other data, and then counted ones. */
@@ -140,7 +163,7 @@ export class Memory {
       else (at(probe.value, slot.path.slice(0, -1)) as Record<string, unknown>)[slot.path.at(-1) as string] = id;
     };
     let taken = 0;
-    for (const { make, most } of countedFrom(get(last, slot))) {
+    for (const { make, most } of countedFrom(get(last, slot), "path" in slot ? this.stepAt(status, slot.path) : 1)) {
       let wrong = 0;
       const first = Math.max(1, number);
       for (let n = first; n < first + most && taken < MOST_TAKEN && wrong < MOST_TRIES; n++) {
@@ -155,6 +178,17 @@ export class Memory {
         else wrong++;
       }
     }
+  }
+
+  /** By how much a number has to grow to be right again. */
+  private stepAt(status: number, path: readonly string[]): number {
+    const schema = this.s.responses.schemaOf(status);
+    const found = path.reduce<readonly Place[]>((all, name) => this.described(all).names.get(name) ?? [], schema === undefined ? [] : [schema]);
+    const steps = found.flatMap((p) => {
+      const step = isObj(p.value) ? this.s.places.at(p)?.value : undefined;
+      return isObj(step) && typeof step["multipleOf"] === "number" && step["multipleOf"] > 0 ? [step["multipleOf"]] : [];
+    });
+    return steps[0] ?? 1;
   }
 
   private validFor(status: number): (draft: Draft) => boolean {
@@ -208,7 +242,10 @@ export class Memory {
     const { value, lost } = this.completed(where, values, isObj(said) && isObj(core) ? this.wrapped(said, this.placedAt(where, values, core, true)) : said);
     const shown = this.show(request, like, value, code);
     if (!isGood(shown)) return shown;
-    const answer = this.told(shown, lost, like?.value);
+    const id = isObj(core) ? idAmong(where, Object.keys(core)) : undefined;
+    const now = this.core(value);
+    const isMoved = id !== undefined && isObj(core) && isObj(now) && now[id] !== core[id] && !lost.includes(id);
+    const answer = this.told(isMoved ? warned(shown, `The mock sets "${id}" to what the address says`, "body") : shown, lost, like?.value);
     if (!session.set(key, JSON.stringify(value))) return full();
     return answer.status === 201 && headerOf(answer.headers, "location") !== undefined ? this.located(answer, request, request.path) : answer;
   }
@@ -245,10 +282,18 @@ export class Memory {
     return wrapper === undefined ? core : { ...around, [wrapper]: core };
   }
 
-  /** The schema of the resource itself. */
-  private get coreSchema(): Place | undefined {
+  /** The schemas of the resource itself: a wrapper can be described more than once, in the parts of an `allOf`. */
+  private get coreSchemas(): readonly Place[] {
     const { shown, wrapper } = this.s.role;
-    return shown === undefined || wrapper === undefined ? shown : this.namesOf(shown).get(wrapper)?.[0];
+    if (shown === undefined) return [];
+    return wrapper === undefined ? [shown] : (this.described([shown]).names.get(wrapper) ?? []);
+  }
+
+  private described(schemas: readonly Place[]): { readonly names: ReadonlyMap<string, readonly Place[]>; readonly open: boolean } {
+    const all = schemas.map((s) => descriptionsOf(this.s.places).of(s));
+    const names = new Map<string, readonly Place[]>();
+    for (const one of all) for (const [name, own] of one.names) names.set(name, [...(names.get(name) ?? []), ...own]);
+    return { names, open: all.every((d) => d.open) };
   }
 
   /** With everything that the resource needs, so that each request shows the same. What must not be shown stays in it. */
@@ -275,17 +320,15 @@ export class Memory {
 
   /** With what its address says, where it says nothing itself: its id, and what it belongs to. */
   private placedAt(where: string, values: readonly string[], core: Obj, isForced = false): Obj {
-    const schema = this.coreSchema;
-    if (schema === undefined) return core;
-    const names = this.namesOf(schema);
+    const { names } = this.described(this.coreSchemas);
     const parts = namesIn(where);
     const id = idAmong(where, [...names.keys()]);
     const out = new Map(Object.entries(core));
     for (const [i, name] of parts.entries()) {
       // The `id` of "/orders/{id}/items/{itemId}" is that of the order, and not of the item
       const own = i === parts.length - 1 ? id : name === id ? undefined : name;
-      const [property] = (own !== undefined && names.get(own)) || [];
-      if (own === undefined || property === undefined || (Object.hasOwn(core, own) && (!isForced || String(core[own]) === values[i]))) continue;
+      const property = own === undefined ? undefined : names.get(own);
+      if (own === undefined || property === undefined || (Object.hasOwn(core, own) && (!isForced || String(core[own]) === values[i] || (own !== name && !meansId(where))))) continue;
       const written = this.asIn(property, values[i] ?? "");
       if (written !== undefined) out.set(own, written);
     }
@@ -293,8 +336,8 @@ export class Memory {
   }
 
   /** A text of a path as a schema has it: a number can be the same. */
-  private asIn(schema: Place, value: string): unknown {
-    return [value, ...(/^-?(?:0|[1-9]\d{0,14})$/.test(value) ? [Number(value)] : [])].find((v) => this.s.places.schemas.validate(schema, v, "output").length === 0);
+  private asIn(schemas: readonly Place[], value: string): unknown {
+    return [value, ...(/^-?(?:0|[1-9]\d{0,14})$/.test(value) ? [Number(value)] : [])].find((v) => schemas.every((s) => this.s.places.schemas.validate(s, v, "output").length === 0));
   }
 
   private patched(before: Obj, patch: unknown): unknown {
@@ -339,13 +382,13 @@ export class Memory {
     const fields = new Set(check.parameters.filter((p) => p.in === "formData").map((p) => p.name));
     const media = check.mediaFor(type === "" ? undefined : type);
     const schema = media && places.at(media.place, "schema");
-    const names = schema && this.namesOf(schema);
-    const [inner] = (role.wrapper !== undefined && names?.get(role.wrapper)) || [];
-    const own = inner ?? schema;
-    const { names: named, open } = own === undefined ? { names: undefined, open: false } : descriptionsOf(places).of(own);
-    const shown = this.coreSchema && this.namesOf(this.coreSchema);
-    const isReadOnly = (all: readonly Place[] | undefined) => (all ?? []).some((p) => flag(places.at(p), "readOnly"));
-    return (name) => fields.has(name) || (named?.has(name) === true ? !isReadOnly(named.get(name)) : open && !isReadOnly(shown?.get(name)));
+    const whole = schema === undefined ? [] : [schema];
+    const inner = role.wrapper === undefined ? undefined : this.described(whole).names.get(role.wrapper);
+    const { names, open } = this.described(inner ?? whole);
+    const { names: shown } = this.described(this.coreSchemas);
+    // Also next to a `$ref`
+    const isReadOnly = (all: readonly Place[] | undefined) => (all ?? []).some((p) => flag(p, "readOnly") || flag(places.at(p), "readOnly"));
+    return (name) => fields.has(name) || (names.has(name) ? !isReadOnly(names.get(name)) : schema !== undefined && open && !isReadOnly(shown.get(name)));
   }
 
   /** How much of a value isn't as the resource has to be. */
@@ -378,22 +421,19 @@ export class Memory {
     const [a, b] = [responses.schemaOf(status), role.shown];
     if (a === undefined || b === undefined) return false;
     if (a.value === b.value) return true;
-    const haveSame = (x: Place | undefined, y: Place | undefined) => {
-      const [own, shown] = [x, y].map((s) => s && this.namesOf(s));
-      return own !== undefined && shown !== undefined && own.size > 0 && own.size === shown.size && [...own.keys()].every((name) => shown.has(name));
+    const haveSame = (x: readonly Place[], y: readonly Place[]) => {
+      const [own, shown] = [this.described(x).names, this.described(y).names];
+      return own.size > 0 && own.size === shown.size && [...own.keys()].every((name) => shown.has(name));
     };
-    return haveSame(a, b) && (role.wrapper === undefined || haveSame(this.namesOf(a).get(role.wrapper)?.[0], this.coreSchema));
-  }
-
-  private namesOf(schema: Place): ReadonlyMap<string, readonly Place[]> {
-    return descriptionsOf(this.s.places).of(schema).names;
+    return haveSame([a], [b]) && (role.wrapper === undefined || haveSame(this.described([a]).names.get(role.wrapper) ?? [], this.coreSchemas));
   }
 
   /** What was made: the answer, or if that only says something about it, such as its id, also what was sent. */
   private resourceOf(status: number, sent: unknown, answer: unknown): unknown {
     if (answer !== undefined && this.isSame(status)) return answer;
-    if ((answer !== undefined && !isObj(answer)) || (answer === undefined && sent !== undefined && !isObj(sent))) return answer ?? sent;
-    return this.placed(answer ?? {}, isObj(sent) ? sent : {});
+    // Only an id, or a list
+    if (!isObj(answer) && !isObj(sent) && (answer ?? sent) !== undefined) return answer ?? sent;
+    return this.placed(isObj(answer) ? answer : {}, isObj(sent) ? sent : {});
   }
 
   /** What was sent, where the resource has it, and with what the answer says. */
@@ -406,16 +446,15 @@ export class Memory {
   private partsOf(value: Obj): Parts | undefined {
     const { shown, wrapper } = this.s.role;
     if (wrapper === undefined || !isObj(value[wrapper])) {
-      const core = this.knownIn(this.coreSchema, value);
+      const core = this.knownIn(this.coreSchemas, value);
       return Object.keys(core).length === 0 && Object.keys(value).length > 0 ? undefined : { core, around: {} };
     }
-    const { [wrapper]: inner, ...around } = this.knownIn(shown, value);
-    return { core: this.knownIn(this.coreSchema, inner as Obj), around };
+    const { [wrapper]: inner, ...around } = this.knownIn(shown === undefined ? [] : [shown], value);
+    return { core: this.knownIn(this.coreSchemas, inner as Obj), around };
   }
 
-  private knownIn(schema: Place | undefined, value: Obj): Obj {
-    if (schema === undefined) return value;
-    const { names, open } = descriptionsOf(this.s.places).of(schema);
+  private knownIn(schemas: readonly Place[], value: Obj): Obj {
+    const { names, open } = this.described(schemas);
     return open || names.size === 0 ? value : Object.fromEntries(Object.entries(value).filter(([name]) => names.has(name)));
   }
 }
@@ -430,9 +469,9 @@ function isWithin(value: unknown, other: unknown): boolean {
 }
 
 /** Ways to make other ids from one, as its schema can have a limit or a pattern. */
-function countedFrom(id: unknown): { readonly make: (n: number) => unknown; readonly most: number }[] {
+function countedFrom(id: unknown, step: number): { readonly make: (n: number) => unknown; readonly most: number }[] {
   const endless = (make: (n: number) => unknown) => ({ make, most: Infinity });
-  if (typeof id === "number") return [endless((n) => id + n), endless((n) => n), endless((n) => id - n)];
+  if (typeof id === "number") return [endless((n) => id + n * step), endless((n) => n * step), endless((n) => id - n * step)];
   if (typeof id !== "string") return [];
   let end = id.length;
   while (end > 0 && !isDigit(id[end - 1])) end--;
@@ -443,7 +482,7 @@ function countedFrom(id: unknown): { readonly make: (n: number) => unknown; read
   return [
     endless((n) => (id.includes("@") ? id.replace("@", () => `-${n}@`) : `${id}-${n}`)),
     // "ORD-0017" goes on with "ORD-0018"
-    ...(digits.length > 0 && digits.length < 16 ? [{ make: (n: number) => `${id.slice(0, start)}${String((Number(digits) + n) % most).padStart(digits.length, "0")}${id.slice(end)}`, most }] : []),
+    ...(digits.length > 0 && digits.length < 16 ? [{ make: (n: number) => `${id.slice(0, start)}${String((Number(digits) + n) % most).padStart(digits.length, "0")}${id.slice(end)}`, most }, endless((n) => `${id.slice(0, start)}${Number(digits) + n}${id.slice(end)}`)] : []),
     endless((n) => `${id.slice(0, Math.max(0, id.length - String(n).length))}${n}`),
     endless((n) => letters(n).padStart(id.length, "a")),
   ];

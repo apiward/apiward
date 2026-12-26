@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { createMockServer, isLocal, problem, Sessions, type MockHead, type Mount } from "@apiward/mock";
-import { closest, type MockAnswer, type MockListing, type MockOptions } from "@apiward/engine";
+import { closest, type MockAnswer, type MockListing, type MockOptions, visible } from "@apiward/engine";
 import { decoded, DocsPage, filesOf, type DescribedFiles } from "../docs-page.ts";
 import { ConfigProblem, displayPath, readConfig } from "../project.ts";
 import { host as disk } from "../runner.ts";
@@ -114,7 +114,7 @@ const MOST_SHOWN = 10;
 
 /** What makes resources, or nobody would know why a request isn't remembered. */
 function remembered(apis: readonly LoadedApi[]): string[] {
-  const all = apis.flatMap(({ id, mock }) => (mock.remembers ?? []).map(({ by, at, link }) => `    ${apis.length > 1 ? `${id}: ` : ""}${by} makes ${at}${link === undefined ? "" : ` (link "${link}")`}`));
+  const all = apis.flatMap(({ id, mock }) => (mock.remembers ?? []).map(({ by, at, link }) => visible(`    ${apis.length > 1 ? `${id}: ` : ""}${by} makes ${at}${link === undefined ? "" : ` (link "${link}")`}`)));
   if (all.length === 0) return ["  --state: nothing to remember, as no POST leads to a path with one more name, such as /orders/{id}, and no PUT makes one"];
   return ["  Remembers, for each session apart:", ...all.slice(0, MOST_SHOWN), ...(all.length > MOST_SHOWN ? [`    and ${all.length - MOST_SHOWN} more`] : [])];
 }
