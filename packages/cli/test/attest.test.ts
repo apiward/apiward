@@ -1,67 +1,9 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { after, describe, it } from "node:test";
-import { fileURLToPath } from "node:url";
-import { ManifestProblem, parseManifest, policyDigest, sha256, type Manifest } from "../src/attest/manifest.ts";
-import type { Verified } from "../src/attest/verify.ts";
-
-const MAIN = fileURLToPath(new URL("../src/main.ts", import.meta.url));
-const all = mkdtempSync(join(tmpdir(), "apiward-attest-"));
-after(() => rmSync(all, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
-
-const SPEC = (more = "") => `openapi: 3.1.0
-info: { title: Secret project, version: 1.4.0 }
-paths:
-  /orders:
-    get:
-      responses:
-        "200": { description: ok, content: { application/json: { schema: { $ref: schemas/order.yaml } } } }
-${more}`;
-const FILES = {
-  ".apiward.yaml": "extends: []\napis:\n  orders: { entry: openapi.yaml }\n",
-  "openapi.yaml": SPEC(),
-  "schemas/order.yaml": "type: object\nproperties: { id: { type: string } }\n",
-};
-
-let count = 0;
-class Project {
-  readonly dir = join(all, `p${++count}`);
-  constructor(files: Record<string, string> = {}) {
-    mkdirSync(this.dir);
-    for (const [name, text] of Object.entries({ ...FILES, ...files })) this.put(name, text);
-  }
-  put(name: string, text: string): void {
-    mkdirSync(dirname(join(this.dir, name)), { recursive: true });
-    writeFileSync(join(this.dir, name), text);
-  }
-  git(...args: string[]): string {
-    return execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false", ...args], { cwd: this.dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
-  }
-  commit(): string {
-    this.git("init", "-q");
-    this.git("add", "-A");
-    this.git("commit", "-q", "-m", "x");
-    return this.git("rev-parse", "HEAD");
-  }
-  run(args: readonly string[], cwd = this.dir) {
-    const r = spawnSync(process.execPath, [MAIN, ...args], { cwd, encoding: "utf8", env: { ...process.env, NO_COLOR: "1", APIWARD_TODAY: "2026-12-26" } });
-    return { status: r.status, out: r.stdout, err: r.stderr };
-  }
-  attest(...args: string[]): Manifest {
-    const r = this.run(["attest", ...args]);
-    assert.equal(r.status, 0, r.err);
-    return JSON.parse(r.out) as Manifest;
-  }
-  /** Writes a manifest and gives what `attest verify` makes of a folder. */
-  verify(manifest: Manifest, ...args: string[]): { status: number | null; result: Verified; err: string } {
-    this.put("m.json", JSON.stringify(manifest));
-    const r = this.run(["attest", "verify", "m.json", ...args, "--format", "json"]);
-    return { status: r.status, result: (r.out === "" ? undefined : JSON.parse(r.out)) as Verified, err: r.err };
-  }
-}
+import { chmodSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, it } from "node:test";
+import { policyDigest, sha256, type Manifest } from "../src/attest/manifest.ts";
+import { FILES, Project, SPEC } from "./attest-project.ts";
 
 describe("apiward attest", () => {
   it("has the hash of each file, the rules, the commit and what was found, and nothing of what the files say", () => {
@@ -75,10 +17,10 @@ describe("apiward attest", () => {
     const none = { breaking: 0, risky: 0, safe: 0, accepted: 0 };
     assert.deepEqual(m, {
       manifestVersion: 1, apiward: m.apiward, source: { commit }, base: { commit },
-      policy: { digest: policyDigest(m.policy), context: "ci", config: ".apiward.yaml", files: files.slice(0, 1), packs: [] },
+      policy: { digest: policyDigest(m.policy), context: "ci", config: ".apiward.yaml", files: files.slice(0, 1), absent: [".apiward/baselines/orders.json", ".apiward/waivers.yaml", "apiward.lock"], packs: [] },
       apis: [{ id: "orders", version: "1.4.0", format: "openapi", specification: "3.1.0", entry: "openapi.yaml", files: files.slice(1), check: { errors: 0, warnings: 0, infos: 0, accepted: 0 }, diff: none }],
     });
-    assert.doesNotMatch(r.out, /Secret project|\/orders/);
+    assert.doesNotMatch(r.out, /Secret project|"\/orders/);
     assert.equal(p.run(["attest", "--base", "HEAD", "--context", "ci"]).out, r.out, "the same again");
   });
 
@@ -161,6 +103,82 @@ describe("apiward attest", () => {
     assert.match(r.err, /requireBase for orders/);
   });
 
+  it("says that breaking changes weren't looked for, if the gate asks for them and there is no base", () => {
+    const p = new Project({ ".apiward.yaml": `gate: { mandatory: [breaking-changes] }\n${FILES[".apiward.yaml"]}` });
+    p.commit();
+    const r = p.run(["attest"]);
+    assert.deepEqual((JSON.parse(r.out) as Manifest).apis[0]?.notChecked, ["breaking-changes"]);
+    assert.match(r.err, /breaking changes need --base/);
+    assert.equal(p.attest("--base", "HEAD").apis[0]?.notChecked, undefined);
+  });
+
+  it("doesn't take an API for new whose file git ignores", () => {
+    const p = new Project({ ".gitignore": "openapi.yaml\n" });
+    p.commit();
+    const r = p.run(["attest", "--base", "HEAD"]);
+    assert.equal(r.status, 3);
+    assert.match(r.err, /orders can't be compared: git ignores its files/);
+  });
+
+  it("doesn't count a waiver for a risky change as one for a breaking change", () => {
+    const p = new Project({ ".apiward.yaml": `gate: { mandatory: [specification] }\n${FILES[".apiward.yaml"]}`, "schemas/order.yaml": "type: object\nrequired: [id]\nproperties: { id: { type: string }, state: { enum: [a] } }\n" });
+    p.commit();
+    p.put("schemas/order.yaml", "type: object\nproperties: { id: { type: string }, state: { enum: [a, b] } }\n");
+    const { changes } = (JSON.parse(p.run(["diff", "--base", "HEAD", "--format", "json"]).out) as { apis: { result: { changes: { class: string; kind: string; subject: string }[] } }[] }).apis[0]?.result ?? assert.fail();
+    const risky = changes.find((c) => c.class === "risky") ?? assert.fail(JSON.stringify(changes));
+    p.put(".apiward/waivers.yaml", `- { change: ${risky.kind}, api: orders, subject: ${JSON.stringify(risky.subject)}, reason: x }\n`);
+    assert.deepEqual(p.attest("--base", "HEAD").apis[0]?.diff, { breaking: 1, risky: 1, safe: 0, accepted: 0 });
+  });
+
+  it("stops at a file that can't be read, also if a waiver accepts that", { skip: process.platform === "win32" || process.getuid?.() === 0 }, () => {
+    const p = new Project();
+    p.put(".apiward/waivers.yaml", "- { rule: openapi/file-unreadable, reason: x }\n- { rule: oas3.1/ref-resolvable, reason: x }\n");
+    chmodSync(join(p.dir, "schemas/order.yaml"), 0);
+    const r = p.run(["attest"]);
+    assert.equal(r.status, 3);
+    assert.match(r.err, /permission denied/);
+  });
+
+  it("takes files behind links and in submodules as they are in git", { skip: process.platform === "win32" }, () => {
+    const p = new Project({ "common/order.yaml": FILES["schemas/order.yaml"] });
+    rmSync(join(p.dir, "schemas"), { recursive: true });
+    symlinkSync("common", join(p.dir, "schemas"));
+    const other = new Project({ "far.yaml": "type: string\n" });
+    other.commit();
+    p.git("init", "-q");
+    p.git("-c", "protocol.file.allow=always", "submodule", "add", "-q", other.dir, "sub");
+    p.put("openapi.yaml", SPEC("components: { schemas: { Far: { $ref: sub/far.yaml } } }\n"));
+    p.commit();
+    assert.equal(p.attest().source?.modified, undefined);
+    writeFileSync(join(p.dir, "sub/far.yaml"), "type: string \n");
+    assert.equal(p.attest().source?.modified, true);
+    p.put("sub/far.yaml", "type: string\n");
+    assert.equal(p.attest().source?.modified, undefined);
+    rmSync(join(p.dir, "schemas"));
+    symlinkSync("./common", join(p.dir, "schemas"));
+    assert.equal(p.attest().source?.modified, true, "another link to the same files");
+  });
+
+  it("writes absolute patterns, versions on two lines and files with a query so that they can be verified", () => {
+    const p = new Project({ "schema/a.graphql": "type Query { a: Int }\n" });
+    p.put(".apiward.yaml", `extends: []\napis:\n  orders: { entry: openapi.yaml }\n  shop: { files: [${JSON.stringify(`${p.dir.replaceAll("\\", "/")}/schema/*.graphql`)}] }\n`);
+    p.put("openapi.yaml", SPEC("components: { schemas: { A: { $ref: 'schemas/order.yaml?v=2' } } }\n").replace("version: 1.4.0 }", 'version: "1.4.0\\n" }'));
+    const m = p.attest();
+    assert.deepEqual([m.apis[0]?.version, m.apis[0]?.files.length, m.apis[1]?.patterns], ["1.4.0", 2, ["schema/*.graphql"]]);
+    assert.equal(p.verify(m).status, 0);
+  });
+
+  it("has the same digest for the same rules, wherever the files of the descriptions are", () => {
+    const p = new Project();
+    const inner = { "api/.apiward.yaml": FILES[".apiward.yaml"], "api/openapi.yaml": SPEC(), "api/schemas/order.yaml": FILES["schemas/order.yaml"] };
+    for (const [name, text] of Object.entries(inner)) p.put(name, text);
+    const digest = () => (JSON.parse(p.run(["attest", "--config", "api"]).out) as Manifest).policy;
+    const before = digest();
+    p.put("api/openapi.yaml", SPEC("components: { schemas: { A: { $ref: ../schemas/order.yaml } } }\n"));
+    const after = digest();
+    assert.deepEqual([before.config, after.config, after.digest], [".apiward.yaml", "api/.apiward.yaml", before.digest]);
+  });
+
   it("starts paths at the folder that has all files", () => {
     const p = new Project({ "config/.apiward.yaml": "extends: []\napis:\n  orders: { entry: ../openapi.yaml }\n" });
     p.commit();
@@ -168,79 +186,5 @@ describe("apiward attest", () => {
     const m = JSON.parse(r.out) as Manifest;
     assert.deepEqual([m.policy.config, m.apis[0]?.entry, m.source?.modified], ["config/.apiward.yaml", "openapi.yaml", undefined]);
     assert.equal(p.verify(m, ".", "--policy").status, 0);
-  });
-});
-
-describe("apiward attest verify", () => {
-  it("finds changed and missing files, and needs neither config nor git", () => {
-    const p = new Project();
-    const m = p.attest();
-    const release = new Project();
-    rmSync(join(release.dir, ".apiward.yaml"));
-    assert.deepEqual(release.verify(m).result, { version: 1, ok: true, apis: [{ id: "orders", version: "1.4.0", same: 2, changed: [], missing: [], added: [] }] });
-    const rules = release.verify(m, "--policy");
-    assert.equal(rules.status, 1);
-    assert.deepEqual(rules.result.policy?.missing, [".apiward.yaml"]);
-    release.put("openapi.yaml", FILES["openapi.yaml"].replaceAll("\n", "\r\n"));
-    rmSync(join(release.dir, "schemas/order.yaml"));
-    const { status, result } = release.verify(m);
-    assert.equal(status, 1);
-    assert.deepEqual([result.apis[0]?.changed, result.apis[0]?.missing], [["openapi.yaml"], ["schemas/order.yaml"]]);
-    cpSync(p.dir, join(release.dir, "sub"), { recursive: true });
-    assert.equal(release.verify(m, "sub").status, 0);
-  });
-
-  it("finds a GraphQL file that was added, although every other one is the same", () => {
-    const p = new Project({ ".apiward.yaml": "extends: []\napis:\n  shop: { files: ['schema/*.graphql'] }\n", "schema/a.graphql": "type Query { a: Int }\n" });
-    const m = p.attest();
-    assert.deepEqual(m.apis[0]?.patterns, ["schema/*.graphql"]);
-    assert.equal(p.verify(m).status, 0);
-    p.put("schema/b.graphql", "extend type Query { b: Int }\n");
-    const { status, result } = p.verify(m);
-    assert.equal(status, 1);
-    assert.deepEqual(result.apis[0]?.added, ["schema/b.graphql"]);
-  });
-
-  it("finds a file that was missing when it was attested and a baseline accepted that", () => {
-    const p = new Project();
-    rmSync(join(p.dir, "schemas/order.yaml"));
-    assert.equal(p.run(["baseline"]).status, 0);
-    const m = p.attest();
-    assert.deepEqual(m.apis[0]?.absent, ["schemas/order.yaml"]);
-    assert.equal(m.apis[0]?.check.accepted, 1);
-    assert.equal(p.verify(m).status, 0);
-    p.put("schemas/order.yaml", FILES["schemas/order.yaml"]);
-    assert.deepEqual(p.verify(m).result.apis[0]?.added, ["schemas/order.yaml"]);
-  });
-
-  it("refuses what isn't a manifest, and paths that lead out of the folder", () => {
-    const m = new Project().attest();
-    const [api] = m.apis;
-    if (api === undefined) assert.fail();
-    const refuse = (what: unknown, why: RegExp) => assert.throws(() => parseManifest(typeof what === "string" ? what : JSON.stringify(what), "m.json"), (err: Error) => err instanceof ManifestProblem && why.test(err.message), String(why));
-    parseManifest(JSON.stringify({ ...m, later: 1 }), "m.json");
-    refuse("", /not valid JSON/);
-    refuse("null", /not a manifest/);
-    refuse({ ...m, manifestVersion: 2 }, /newer Apiward/);
-    refuse({ ...m, apis: [] }, /line 1, \/apis/);
-    refuse({ ...m, apis: [api, api] }, /orders twice/);
-    refuse({ ...m, policy: { ...m.policy, context: "other" } }, /policy.digest/);
-    refuse({ ...m, apis: [{ ...api, entry: "other.yaml" }] }, /which file orders starts with/);
-    refuse({ ...m, apis: [{ ...api, id: "a\u001b[31m" }] }, /not a manifest/);
-    for (const path of ["../x", "/etc/passwd", "C:/x", "a\\..\\x", "a//x", "a/../../x", ".", ""]) refuse({ ...m, apis: [{ ...api, files: [...api.files, { path, sha256: "0".repeat(64) }] }] }, /leads out|not a manifest/);
-    for (const pattern of ["/**", "C:/x", "a/*/../../../**", "{a,../..}/*", "a\\*"]) refuse({ ...m, apis: [{ ...api, entry: undefined, patterns: [pattern] }] }, /can lead out/);
-    const p = new Project();
-    const { status, err } = p.verify({ ...m, apis: [{ ...api, entry: undefined, patterns: ["../*.yaml"] }] } as unknown as Manifest);
-    assert.equal(status, 3);
-    assert.match(err, /leads out of the folder/);
-  });
-
-  it("takes one API, and says which there are", () => {
-    const p = new Project();
-    const m = p.attest();
-    assert.equal(p.verify(m, "--api", "orders").status, 0);
-    const { status, err } = p.verify(m, "--api", "oders");
-    assert.equal(status, 3);
-    assert.match(err, /no API oders; it has orders/);
   });
 });

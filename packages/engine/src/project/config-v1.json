@@ -53,7 +53,7 @@
           "items": { "type": "string", "minLength": 1 }
         },
         "acceptBreaking": { "type": "boolean", "description": "Whether a request to the service may accept breaking changes with a reason (default: false)" },
-        "requireBase": { "type": "boolean", "description": "Whether a precheck fails when there is no base to look for breaking changes with (default: false)" }
+        "requireBase": { "type": "boolean", "description": "Whether a precheck of the service and `apiward attest` fail when there is no base to look for breaking changes with (default: false)" }
       }
     },
     "service": {

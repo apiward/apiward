@@ -797,12 +797,12 @@ async function runRetirement(files: string[], opts: CheckFlags): Promise<number>
 /** Check and compare as a release needs it, and write down exactly what passed. */
 async function runAttest(opts: CheckFlags): Promise<number> {
   if (opts.format !== undefined && !["text", "json"].includes(opts.format)) throw new UsageError("a manifest is always JSON");
-  const config = await loadProject(opts);
-  if (config === undefined) throw new UsageError('no .apiward.yaml found here or in a parent folder; run "apiward init" first');
+  const path = configPath(opts);
+  if (path === undefined) throw new UsageError('no .apiward.yaml found here or in a parent folder; run "apiward init" first');
   const { attest, AttestProblem } = await import("./attest/index.ts");
   const { ManifestProblem } = await import("./attest/manifest.ts");
   const base = opts.base === undefined ? undefined : revision(opts.base);
-  const { manifest, failures, notes, exitCode } = await attest(config, { only: opts.api ?? [], context: opts.context, base })
+  const { manifest, failures, notes, exitCode } = await attest(() => readConfig(path), { only: opts.api ?? [], context: opts.context, base })
     .catch((err: unknown) => {
       throw err instanceof AttestProblem || err instanceof ManifestProblem ? new UsageError(err.message) : err;
     })

@@ -1,9 +1,9 @@
 /** `apiward attest verify`: whether the files of a release are those of its manifest. */
 import { readFile, stat } from "node:fs/promises";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
-import { expandGlobs, startOf } from "../project.ts";
+import { dirname, join, resolve } from "node:path";
+import { visible } from "@apiward/engine";
 import { ManifestProblem, sha256, type AttestedApi, type FileHash, type Manifest } from "./manifest.ts";
+import { filesMatching } from "./patterns.ts";
 
 export interface Comparison {
   /** How many files are as they were. */
@@ -40,7 +40,7 @@ export async function verifyManifest(manifest: Manifest, folder: string, options
     if (options.only.length > 0 && !options.only.includes(api.id)) continue;
     apis.push({ id: api.id, ...(api.version !== undefined ? { version: api.version } : {}), ...(await compare(api.files, await addedTo(api, root, resolve(root, dirname(manifest.policy.config))))) });
   }
-  const policy = options.policy ? await compare(manifest.policy.files, []) : undefined;
+  const policy = options.policy ? await compare(manifest.policy.files, await nowThere(manifest.policy.absent, root)) : undefined;
   return { ok: [...apis, ...(policy !== undefined ? [policy] : [])].every((c) => c.changed.length + c.missing.length + c.added.length === 0), apis, ...(policy !== undefined ? { policy } : {}) };
 }
 
@@ -55,16 +55,21 @@ async function read(path: string): Promise<Uint8Array | undefined> {
   }
 }
 
-async function addedTo(api: AttestedApi, root: string, configFolder: string): Promise<string[]> {
+/** Which of the files that weren't there are there now. */
+async function nowThere(absent: readonly string[], root: string): Promise<string[]> {
   const added: string[] = [];
-  for (const path of api.absent ?? []) if ((await read(join(root, path))) !== undefined) added.push(path);
+  for (const path of absent) if ((await read(join(root, path))) !== undefined) added.push(path);
+  return added;
+}
+
+async function addedTo(api: AttestedApi, root: string, configFolder: string): Promise<string[]> {
+  const added = await nowThere(api.absent ?? [], root);
   if (api.patterns === undefined) return added;
-  for (const pattern of api.patterns) {
-    const start = relative(root, resolve(configFolder, startOf(pattern)));
-    if (isAbsolute(start) || start === ".." || start.startsWith(`..${sep}`)) throw new ManifestProblem(`the manifest has a pattern that leads out of the folder: ${pattern}`);
-  }
+  const found = await filesMatching(root, configFolder, api.patterns).catch((err: NodeJS.ErrnoException) => {
+    throw new ManifestProblem(`${err.path ?? root} can't be read (${err.code})`);
+  });
+  if (found === undefined) throw new ManifestProblem(`a pattern of ${api.id} leads out of the folder: ${api.patterns.join(", ")}`);
   const known = new Set(api.files.map((f) => f.path));
-  const found = (await expandGlobs(`${pathToFileURL(configFolder).href.replace(/\/$/, "")}/`, api.patterns)).map((uri) => relative(root, fileURLToPath(uri)).split(sep).join("/"));
   return [...added, ...found.filter((path) => !known.has(path))];
 }
 
@@ -74,7 +79,7 @@ export function verifiedText(result: Verified, manifest: Manifest, name: string)
   const lines: string[] = [];
   const say = (what: string, c: Comparison) => {
     if (c.changed.length + c.missing.length + c.added.length === 0) return void lines.push(`✔ ${what}: ${files(c.same)}, as attested`);
-    lines.push(`✖ ${what}: not what was attested`, ...c.changed.map((p) => `    changed  ${p}`), ...c.missing.map((p) => `    missing  ${p}`), ...c.added.map((p) => `    added    ${p}`));
+    lines.push(`✖ ${what}: not what was attested`, ...c.changed.map((p) => `    changed  ${p}`), ...c.missing.map((p) => `    missing  ${p}`), ...c.added.map((p) => `    added    ${visible(p)}`));
   };
   for (const a of result.apis) say(a.version === undefined ? a.id : `${a.id} ${a.version}`, a);
   if (result.policy !== undefined) say("rules", result.policy);

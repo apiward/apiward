@@ -47,16 +47,27 @@ npx apiward attest verify apiward-manifest.json release/
 | `apiward` | The version that checked. Another version can have other built-in rules |
 | `source` | The commit. `modified` is there if some of the files weren't as in that commit |
 | `base` | The commit that `--base` was. Without it, nothing was compared |
-| `policy` | The rules: the hashes of the config, `apiward.lock`, waivers, baselines and your own rules, the packs with their checksums, and the `--context`. `digest` is one hash for all of it, so the same rules have the same one |
+| `policy` | The rules: the hashes of the config, `apiward.lock`, waivers, baselines and your own rules, the packs with their checksums, and the `--context`. `absent` has those of the files that aren't there, such as the waivers of a project without any. `digest` is one hash for all of it, so the same rules have the same one |
 | `apis` | For each API: its ID and version, the hashes of the entry file and of every local file that it refers to, and what was found |
 | `apis[].check` | How many errors, warnings and infos there are, and how many a baseline or waiver `accepted`. With a gate, an API can pass with errors |
-| `apis[].diff` | How many changes there are, and how many of the breaking ones a waiver `accepted`. Or `"new"` |
-| `apis[].notChecked` | Mandatory `traffic/…` rules, which only [`apiward verify`](verify.md) can look at |
+| `apis[].diff` | How many changes there are, and how many of the breaking ones a waiver `accepted`. Or `"new"` for an API that the base doesn't have |
+| `apis[].notChecked` | Mandatory rules that nothing looked at: `traffic/…`, which is for [`apiward verify`](verify.md), and `breaking-changes` if there is no `--base` |
 | `apis[].remoteReferences` | How many references lead to other servers. Those files aren't read, so nothing is said about them |
 | `apis[].absent` | Files that were looked for and weren't there. If one is there later, it counts as added |
 | `removed` | APIs that the base had and the project doesn't any more |
 
 It has no part of the descriptions, no reasons of waivers and no credentials, only paths, IDs, versions, numbers and hashes. The same files, commits, rules and version of Apiward give the same manifest, to the byte. It has no date for that reason. [Waivers can expire](configuration.md#waivers), so the same command can fail on a later day.
+
+## The result for scripts
+
+`attest verify --format json` has this:
+
+| Field | |
+|---|---|
+| `version` | `1` |
+| `ok` | Whether everything is the same, as in the exit code |
+| `apis` | For each API its `id` and `version`, how many files are the `same`, and the paths that are `changed`, `missing` or `added` |
+| `policy` | The same four for the files with the rules. Only with `--policy` |
 
 ## Good to know
 
@@ -65,4 +76,6 @@ It has no part of the descriptions, no reasons of waivers and no credentials, on
 - For GraphQL, a new file that fits the patterns of the API counts too, because it can change the schema. For OpenAPI, files that nothing refers to make no difference.
 - The files with the rules don't have to be in the release. With `--policy`, they are compared as well. To accept only certain rules, compare `policy.digest` with the one you expect.
 - Commit before you attest, or `source` says `modified`.
+- With `requireBase: true` in the [gate](service.md), `attest` needs `--base`.
+- Patterns of a GraphQL API can have `*`, `**`, `?`, `[…]` and `{a,b}`. Others, such as `+(a|b)`, can't be written into a manifest.
 - `--api <id>` attests or verifies only one API.
