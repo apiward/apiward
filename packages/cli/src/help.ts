@@ -115,7 +115,7 @@ export const COMMANDS: Readonly<Record<string, CommandHelp>> = {
       API,
       ["--server <url>", "Where the API was called, if it isn't at the path that the contract says,\nsuch as http://localhost:3000, or http://localhost:3000/query for GraphQL;\nrequests to other addresses are left out"],
       ["--proxy <url>", "Forward requests to the API at this address, without changing them"],
-      ["--port <number>", "With --proxy: where it listens (default: 4020)"],
+      ["--port <number>", "With --proxy: where it listens (default: APIWARD_PORT, or 4020)"],
       ["--host <address>", "With --proxy: default 127.0.0.1, which only this computer can reach"],
       ["--max-body <MB>", "With --proxy: larger bodies are forwarded, but not looked into (default: 10)"],
       ["--write-baseline", "Accept what is wrong now; later runs fail only on new problems"],
@@ -233,7 +233,7 @@ export const COMMANDS: Readonly<Record<string, CommandHelp>> = {
   serve: {
     short: "HTTP service: the checks for other systems, with your rules",
     options: [
-      ["--port <number>", "Default: 8080"],
+      ["--port <number>", "Default: APIWARD_PORT, or 8080"],
       HOST,
       ["--config <file|folder>", "The rules to use; changes are picked up without a restart"],
       ["--context <name>", "Severity context (default: from config, else dev)"],
@@ -254,7 +254,7 @@ export const COMMANDS: Readonly<Record<string, CommandHelp>> = {
     short: "HTTP server that answers as the OpenAPI descriptions say",
     about: "Answers with the examples of a description, or with data made from its schemas, and refuses requests that\nbreak the contract. Without names, it serves all OpenAPI APIs in .apiward.yaml.",
     options: [
-      ["--port <number>", "Default: 4010"],
+      ["--port <number>", "Default: APIWARD_PORT, or 4010"],
       HOST,
       ["--seed <number>", "Other generated data; the same seed gives the same data (default: 1)"],
       ["--invalid-status <400-499>", "Status for a request that breaks the contract (default: 422, or what the API has for it)"],

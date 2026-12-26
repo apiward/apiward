@@ -30,8 +30,8 @@ export interface Creation {
   readonly link?: { readonly name: string; readonly values: ReadonlyMap<string, unknown> };
   /** Whether the path is that of the POST and one more name. */
   readonly isBelow: boolean;
-  /** The last part of the address of a resource: "/5", or "/;id=5" if the parameter is written like that. */
-  readonly address: (id: string) => string;
+  /** The path with values for its names: "/orders/5", or "/orders/;id=5" if the parameter is written like that. */
+  readonly address: (values: readonly string[]) => string;
 }
 
 /** What an operation does with resources. */
@@ -43,6 +43,8 @@ export interface Role {
   readonly puts?: true;
   /** The schema that the resource is shown with. */
   readonly shown?: Place;
+  /** The property that has the resource, such as `data` of `{ "data": { … } }`. */
+  readonly wrapper?: string;
 }
 
 const clean = (path: string) => path.split(/[?#]/, 1)[0] as string;
@@ -86,11 +88,13 @@ export function rolesOf(operations: readonly Stateful[], places: Places): Map<St
 
   /** Whether a schema has a property for the id of what is at this path. */
   const hasId = (path: string, schema: Place | undefined) => schema !== undefined && idAmong(path, [...descriptionsOf(places).of(schema).names.keys()]) !== undefined;
-  const addressAt = (path: string) => (id: string) => {
-    const name = namesIn(path).at(-1) as string;
+  const addressAt = (path: string) => (values: readonly string[]) => {
     const [target] = byPath.get(path)?.values() ?? [];
-    const style = text(target?.check.parameters.find((p) => p.in === "path" && p.name === name)?.place, "style");
-    return `/${style === "matrix" ? `;${encodeURIComponent(name)}=` : style === "label" ? "." : ""}${encodeURIComponent(id)}${path.endsWith("/") ? "/" : ""}`;
+    let i = 0;
+    return path.replace(/\{([^{}]*)\}/g, (_, name: string) => {
+      const style = text(target?.check.parameters.find((p) => p.in === "path" && p.name === name)?.place, "style");
+      return `${style === "matrix" ? `;${encodeURIComponent(name)}=` : style === "label" ? "." : ""}${encodeURIComponent((values[i++] ?? "").toWellFormed())}`;
+    });
   };
 
   const creationOf = (post: Stateful): Creation | undefined => {
@@ -130,19 +134,19 @@ export function rolesOf(operations: readonly Stateful[], places: Places): Map<St
   };
 
   const roles = new Map<Stateful, Role>();
-  const made = new Set<string>();
-  for (const [, methods] of byPath) {
+  const creations = [...byPath.values()].flatMap((methods) => {
     const post = methods.get("POST");
     const creates = post && creationOf(post);
-    if (post === undefined || creates === undefined) continue;
-    roles.set(post, { creates, ...shownAt(creates.at) });
-    made.add(creates.at);
-  }
-  function shownAt(path: string): Pick<Role, "shown"> {
-    const get = byPath.get(path)?.get("GET");
-    const schema = resultOf(get);
-    return schema === undefined ? {} : { shown: schema };
-  }
+    return post === undefined || creates === undefined ? [] : [{ post, creates }];
+  });
+  const made = new Map(creations.map(({ creates }) => [creates.at, creates]));
+  const shownAt = (path: string): Pick<Role, "shown" | "wrapper"> => {
+    const schema = resultOf(byPath.get(path)?.get("GET"));
+    if (schema === undefined) return {};
+    const wrapper = wrapperIn(path, [...descriptionsOf(places).of(schema).names.keys()], made.get(path));
+    return { shown: schema, ...(wrapper !== undefined ? { wrapper } : {}) };
+  };
+  for (const { post, creates } of creations) roles.set(post, { creates, ...shownAt(creates.at) });
   for (const [path, methods] of byPath) {
     const put = methods.get("PUT");
     const documented = put !== undefined && step(places.at(put.place, "responses") ?? put.place, "201") !== undefined;
@@ -185,6 +189,18 @@ export function slotsOf(creation: Creation, value: unknown): Slot[] {
 
 const slotsIn = (written: unknown): Slot[] =>
   typeof written !== "string" ? [] : [...written.slice(0, LONGEST_TEXT).matchAll(/\$response\.(?:body#(\/[^{}]*)|header\.([^{}]*))/g)].map(([, pointer, header]) => (pointer !== undefined ? { path: pathOf(pointer) } : { header: (header as string).toLowerCase() }));
+
+const WRAPPER = /^(?:data|result|item|payload)$/i;
+
+/** An order without an id can have a customer with one, but `data` or `order` at "/orders/{id}" is the order. */
+function wrapperIn(path: string, names: readonly string[], creation: Creation | undefined): string | undefined {
+  const [slot] = creation === undefined ? [] : slotsOf(creation, undefined);
+  if (slot !== undefined && "path" in slot && names.includes(slot.path[0] as string)) return slot.path.length === 2 ? slot.path[0] : undefined;
+  if (idAmong(path, names) !== undefined) return undefined;
+  const collection = plainly(bare(path).split("/").at(-2) ?? "");
+  // "companies" and `company` differ at the end
+  return names.find((name) => WRAPPER.test(name) || (name.length > 3 && collection.startsWith(plainly(name).slice(0, -1))));
+}
 
 const plainly = (s: string) => s.replace(/[_\-.]/g, "").toLowerCase();
 const isOwn = ({ link }: Creation, name: string) => slotsIn(link?.values.get(name)).some((s) => "path" in s && ["id", plainly(name)].includes(plainly(s.path.at(-1) ?? "")));

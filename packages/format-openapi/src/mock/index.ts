@@ -4,7 +4,7 @@ import type { Family } from "../types.ts";
 import { HTTP_METHODS } from "../types.ts";
 import { FormOf } from "./form.ts";
 import { Places, serverUrl, step, text, type Place } from "./place.ts";
-import { RequestCheck, type Found } from "./request.ts";
+import { PREFERENCES, RequestCheck, type Found, WITH_SESSION } from "./request.ts";
 import { problem, Responses, wantedBy } from "./response.ts";
 import { decoded, match, template } from "./route.ts";
 import { Memory } from "./memory.ts";
@@ -147,6 +147,7 @@ class Operation implements MockListing {
   readonly place: Place;
   private readonly places: Places;
   private readonly options: MockOptions;
+  private readonly reserved: readonly string[];
   private readonly make: () => Parts;
   private made: Parts | undefined;
   private filled: MockForm | undefined;
@@ -162,9 +163,10 @@ class Operation implements MockListing {
     this.places = places;
     this.place = place;
     this.options = options;
+    this.reserved = options.sessions === undefined ? PREFERENCES : WITH_SESSION;
     // When it is first used: an API can have thousands of operations
     this.make = () => {
-      const check = new RequestCheck(places, family, item, place);
+      const check = new RequestCheck(places, family, item, place, this.reserved);
       return { check, responses: new Responses(places, family, place, options.seed), form: new FormOf(places, family, path, place, check, options.seed) };
     };
   }
@@ -205,7 +207,7 @@ class Operation implements MockListing {
 
   answer(request: MockRequest, path: ReadonlyMap<string, string>): MockAnswer {
     const { check, responses } = this.parts;
-    const wanted = wantedBy(request);
+    const wanted = wantedBy(request, this.reserved);
     if ("status" in wanted) return wanted;
     const { schemas } = this.places;
     let unchecked: readonly string[] = [];
@@ -243,7 +245,7 @@ class Operation implements MockListing {
     const { role } = this;
     // Who asks for a certain answer gets it, and nothing is remembered
     const session = role === undefined || wanted.code !== undefined || wanted.example !== undefined ? undefined : this.options.sessions?.(wanted.session ?? DEFAULT_SESSION);
-    const made: MockAnswer = schemas.together(() => (role === undefined || session === undefined ? responses.answer(request, wanted, like === undefined ? {} : { like }) : new Memory({ places: this.places, check, responses, role, session, wanted: { ...wanted, seed: wanted.seed ?? this.options.seed }, method: this.method, label: this.label }).answer(request, path, like)));
+    const made: MockAnswer = schemas.together(() => (role === undefined || session === undefined ? responses.answer(request, wanted, like === undefined ? {} : { like }) : new Memory({ places: this.places, check, responses, role, session, wanted: { ...wanted, seed: wanted.seed ?? this.options.seed }, method: this.method, path: this.path, label: this.label }).answer(request, path, like)));
     if (made.warnings !== undefined) warnings = [...warnings, ...made.warnings];
     const all = [...unchecked, ...(made.unchecked ?? [])];
     const answer = { ...made, ...(warnings.length > 0 ? { warnings } : {}), ...(all.length > 0 ? { unchecked: all } : {}) };

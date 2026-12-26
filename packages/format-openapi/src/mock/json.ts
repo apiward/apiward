@@ -75,7 +75,8 @@ export function mend(value: unknown, check: (value: unknown) => readonly SchemaE
       if (keyword === "required") {
         const [here, there] = [at(out, path), from(path)];
         if (!isObj(here) || !isObj(there)) continue;
-        for (const key of Object.keys(there)) if (!Object.hasOwn(here, key) && message.endsWith(JSON.stringify(key))) put(here, key, there[key]);
+        const key = nameIn(message);
+        if (key !== undefined && !Object.hasOwn(here, key) && Object.hasOwn(there, key)) put(here, key, there[key]);
         continue;
       }
       const above = at(out, path.slice(0, -1));
@@ -89,6 +90,15 @@ export function mend(value: unknown, check: (value: unknown) => readonly SchemaE
     if (errors.every((e) => e.unchecked === true)) return { value: out, errors };
   }
   return undefined;
+}
+
+/** The property that `missing required property "id"` is about. */
+export function nameIn(message: string): string | undefined {
+  try {
+    return String(JSON.parse(message.slice(message.indexOf('"'))));
+  } catch {
+    return undefined;
+  }
 }
 
 /** Not with `=`, which would do something else for `__proto__`. */

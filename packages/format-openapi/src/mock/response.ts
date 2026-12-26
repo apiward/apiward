@@ -6,7 +6,7 @@ import type { Family } from "../types.ts";
 import { isObj, pointerText, step, text, type Obj, type Place, type Places } from "./place.ts";
 import { mend } from "./json.ts";
 import { pairsOf, plain } from "./read.ts";
-import { covers, mediaType, PREFERENCES, strings, type Media } from "./request.ts";
+import { covers, mediaType, strings, type Media } from "./request.ts";
 
 export interface Wanted {
   readonly code?: number;
@@ -32,20 +32,20 @@ export function problem(status: number, title: string, detail: string, more: { r
 }
 
 /** `Prefer: code=404, example=missing, dynamic=true` (RFC 7240), or `?__code=404` for clients that can't set headers. */
-export function wantedBy(request: MockRequest): Wanted | MockAnswer {
+export function wantedBy(request: MockRequest, reserved: readonly string[]): Wanted | MockAnswer {
   const given = new Map<string, string>();
   for (const part of (request.headers["prefer"] ?? "").split(/[,;]/)) {
     const at = part.indexOf("=");
     if (at === -1) given.set(part.trim().toLowerCase(), "true");
     else given.set(part.slice(0, at).trim().toLowerCase(), part.slice(at + 1).trim().replace(/^"|"$/g, ""));
   }
-  for (const [name, value] of pairsOf(request.query)) if (PREFERENCES.includes(name)) given.set(name.slice(2), plain(value));
+  for (const [name, value] of pairsOf(request.query)) if (reserved.includes(name)) given.set(name.slice(2), plain(value));
   const code = given.get("code");
   if (code !== undefined && !/^[2-5]\d\d$/.test(code)) return problem(400, "The mock can't do that", "the code to answer with must be a status from 200 to 599, such as code=404");
   const example = given.get("example");
   const seed = given.get("seed");
   if (seed !== undefined && !(/^\d{1,10}$/.test(seed) && Number(seed) <= 4294967295)) return problem(400, "The mock can't do that", "the seed must be a whole number up to 4294967295, such as seed=2");
-  const session = given.get("session");
+  const session = reserved.includes("__session") ? given.get("session") : undefined;
   if (session !== undefined && !/^[\w.-]{1,64}$/.test(session)) return problem(400, "The mock can't do that", "the name of a session can have 1 to 64 letters, digits, dots, dashes and underscores, such as session=test-1");
   return { ...(session !== undefined ? { session } : {}), ...(seed !== undefined ? { seed: Number(seed) } : {}), ...(code !== undefined ? { code: Number(code) } : {}), ...(example !== undefined ? { example } : {}), dynamic: given.get("dynamic") === "true", ...(given.get("no-answer") === "true" ? { noAnswer: true } : {}) };
 }

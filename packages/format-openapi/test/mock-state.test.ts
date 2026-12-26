@@ -25,9 +25,9 @@ async function mockOf(paths: object = PATHS, { schemas = { Order: ORDER }, ...op
     all.set(name, s);
     return { get: (k) => s.kept.get(k), set: (k, v) => options.full !== true && (s.kept.set(k, v), true), delete: (k) => void s.kept.delete(k), next: (k) => (s.counts.set(k, (s.counts.get(k) ?? 0) + 1), (s.counts.get(k) as number) - 1) };
   };
-  const host = new MemoryHost({ "mem:///a.json": JSON.stringify({ openapi: "3.1.0", info: { title: "A", version: "1" }, paths, components: { schemas } }) });
+  const host = new MemoryHost({ "mem:///a.json": JSON.stringify(options.doc ?? { openapi: "3.1.0", info: { title: "A", version: "1" }, paths, components: { schemas } }) });
   const graph = await openapiPack.assemble("mem:///a.json", host);
-  const mock = openapiPack.mock!(graph, "3.1.0", { seed: 1, invalidStatus: 422, ...(options.off === true ? {} : { sessions }) });
+  const mock = openapiPack.mock!(graph, options.version ?? "3.1.0", { seed: 1, invalidStatus: 422, ...(options.off === true ? {} : { sessions }) });
   const call = (method: string, url: string, body?: unknown, headers: Record<string, string> = {}): MockAnswer & { json: Json } => {
     const [path = "", query = ""] = url.split("?");
     const found = mock.find(method, path);
@@ -419,5 +419,105 @@ describe("mock with state: what is kept", () => {
     const large = call("PUT", "/t/a", { id: "a", text: "x".repeat(120_000) });
     assert.deepEqual([large.status, told(large).length], [200, 1]);
     assert.equal(call("GET", "/t/a").status, 404);
+  });
+});
+
+describe("mock with state: wrapped resources", () => {
+  const parameters = [{ name: "id", in: "path", required: true, schema: { type: "string" } }];
+  const Order = { type: "object", required: ["id", "product", "created"], properties: { id: { type: "string", readOnly: true }, product: { type: "string" }, note: { type: "string" }, secret: { type: "string", readOnly: true }, created: { type: "string", format: "date-time", readOnly: true } } };
+  const paths = (wrapper: string, made: object = ref("Order")) => {
+    const wrap = (schema: object) => ({ type: "object", required: [wrapper], properties: { [wrapper]: schema } });
+    const ok = { 200: { description: "OK", ...json(wrap(ref("Order"))) } };
+    const links = { l: { operationId: "getOrder", parameters: { id: `$response.body#/${wrapper}/id` } } };
+    return { "/orders": { post: { requestBody: json({ type: "object" }), responses: { 201: { description: "Made", ...json(wrap(made)), links } } } }, "/orders/{id}": { parameters, get: { operationId: "getOrder", responses: ok }, put: { requestBody: json(wrap(ref("Order"))), responses: ok }, patch: { requestBody: json({ type: "object" }), responses: ok } } };
+  };
+
+  it("keep their id and what the client can't send, whatever the wrapper is called", async () => {
+    for (const wrapper of ["data", "order", "thing"]) {
+      const { call } = await mockOf(paths(wrapper), { schemas: { Order } });
+      const made = call("POST", "/orders", { [wrapper]: { product: "lamp", note: "n" } }).json[wrapper];
+      assert.deepEqual([made.product, made.note], ["lamp", "n"], wrapper);
+      const put = call("PUT", `/orders/${made.id}`, { [wrapper]: { product: "desk" } });
+      assert.deepEqual([told(put), put.json[wrapper]], [[], { id: made.id, product: "desk", created: made.created, ...(made.secret !== undefined ? { secret: made.secret } : {}) }], wrapper);
+      assert.equal(call("PATCH", `/orders/${made.id}`, { [wrapper]: { note: "m" } }).json[wrapper].note, "m");
+      assert.equal(call("PATCH", `/orders/${made.id}`, { note: "k" }).json[wrapper].note, "k");
+      assert.deepEqual(call("GET", `/orders/${made.id}`).json[wrapper], { ...put.json[wrapper], note: "k" });
+    }
+  });
+
+  it("have what was sent, also if the first answer only has the id", async () => {
+    const { call } = await mockOf(paths("data", { type: "object", required: ["id"], properties: { id: { type: "string" } } }), { schemas: { Order } });
+    for (const body of [{ product: "lamp" }, { data: { product: "lamp" } }]) {
+      const { id } = call("POST", "/orders", body).json.data;
+      const { data } = call("GET", `/orders/${id}`).json;
+      assert.deepEqual([data.id, data.product], [id, "lamp"]);
+    }
+  });
+});
+
+describe("mock with state: addresses", () => {
+  const param = (name: string) => ({ name, in: "path", required: true, schema: { type: "string" } });
+  const T = { type: "object", required: ["id", "shop"], properties: { id: { type: "string" }, shop: { type: "string" }, color: { type: "string" } } };
+  const ok = { 200: { description: "OK", ...json(ref("T")) } };
+  const Location = { Location: { schema: { type: "string" }, example: "/else/example" } };
+
+  it("don't change with the id in a body", async () => {
+    const { call } = await mockOf({ "/t/{id}": { parameters: [param("id")], get: { responses: ok }, put: { requestBody: json({ type: "object" }), responses: ok }, patch: { requestBody: json({ type: "object" }), responses: ok } } }, { schemas: { T } });
+    assert.equal(call("PUT", "/t/a", { id: "b", shop: "s" }).json.id, "a");
+    for (const method of ["PUT", "PATCH"]) {
+      const changed = call(method, "/t/a", { id: "b", shop: "s", color: "red" });
+      assert.deepEqual([changed.json, told(changed).length], [{ id: "a", shop: "s", color: "red" }, 1], method);
+      assert.deepEqual(told(call(method, "/t/a", { id: "a", shop: "s", color: "red" })), []);
+    }
+    assert.deepEqual([call("GET", "/t/a").json.id, call("GET", "/t/b").status], ["a", 404]);
+  });
+
+  it("say what a new resource belongs to, and are in its Location", async () => {
+    const put = { requestBody: json({ type: "object" }), responses: { 201: { description: "Made", headers: Location, ...json(ref("T")) } } };
+    const { call } = await mockOf({ "/shops/{shop}/t/{id}": { parameters: [param("shop"), param("id")], get: { responses: ok }, put } }, { schemas: { T } });
+    const made = call("PUT", "/shops/s1/t/o1", { color: "red" });
+    assert.deepEqual([made.json, made.headers["location"]], [{ id: "o1", shop: "s1", color: "red" }, "/shops/s1/t/o1"]);
+  });
+
+  it("can be somewhere else than that of the POST", async () => {
+    const links = { l: { operationId: "getT", parameters: { id: "$response.body#/id" } } };
+    const { call } = await mockOf({ "/carts/{cart}/checkout": { parameters: [param("cart")], post: { responses: { 201: { description: "Made", headers: Location, links, ...json(ref("T")) } } } }, "/t/{id}": { parameters: [param("id")], get: { operationId: "getT", responses: ok } } }, { schemas: { T } });
+    const made = call("POST", "/carts/c1/checkout");
+    assert.equal(made.headers["location"], `/t/${made.json.id}`);
+    assert.deepEqual(call("GET", made.headers["location"] as string).json, made.json);
+  });
+
+  it("are other ones each time, also with a limit, a pattern or a format", async () => {
+    for (const id of [{ maxLength: 6 }, { maxLength: 3 }, { format: "email" }, { pattern: "^ORD-\\d{4}$" }, { pattern: "^[a-z]{4}$" }]) {
+      const schema = { ...T, properties: { ...T.properties, id: { type: "string", ...id } } };
+      const { call } = await mockOf({ "/t": { post: { requestBody: json({ type: "object" }), responses: { 201: { description: "Made", ...json(ref("T")) } } } }, "/t/{id}": { parameters: [param("id")], get: { responses: ok } } }, { schemas: { T: schema } });
+      const made = Array.from({ length: 150 }, () => call("POST", "/t", { shop: "s" }));
+      assert.deepEqual([new Set(made.map((m) => m.json.id)).size, made.flatMap(told)], [150, []], JSON.stringify(id));
+    }
+  });
+});
+
+describe("mock with state: other contracts", () => {
+  it("fields of a form in 2.0 that a PUT leaves out are gone", async () => {
+    const Pet = { type: "object", properties: { id: { type: "string" }, name: { type: "string" }, note: { type: "string" } } };
+    const field = (name: string) => ({ name, in: "formData", type: "string" });
+    const id = { name: "id", in: "path", required: true, type: "string" };
+    const responses = { 200: { description: "OK", schema: { $ref: "#/definitions/Pet" } } };
+    const { mock } = await mockOf({}, { version: "2.0", doc: { swagger: "2.0", info: { title: "A", version: "1" }, produces: ["application/json"], paths: { "/pets/{id}": { parameters: [id], get: { responses }, put: { consumes: ["application/x-www-form-urlencoded"], parameters: [field("name"), field("note")], responses } } }, definitions: { Pet } } });
+    const ask = (method: string, body: string) => {
+      const found = mock.find(method, "/pets/5");
+      return found !== undefined && "answer" in found ? JSON.parse(found.answer({ path: "/pets/5", query: "", headers: { "content-type": "application/x-www-form-urlencoded" }, body }).body) : assert.fail();
+    };
+    assert.deepEqual(ask("PUT", "name=Rex&note=old"), { id: "5", name: "Rex", note: "old" });
+    ask("PUT", "name=Max");
+    assert.deepEqual(ask("GET", ""), { id: "5", name: "Max" });
+  });
+
+  it("a session means nothing without the option", async () => {
+    const paths = { "/me": { get: { parameters: [{ name: "__session", in: "query", required: true, schema: { type: "string" } }], responses: { 200: { description: "OK" } } } } };
+    const { mock } = await mockOf(paths, { off: true });
+    const found = mock.find("GET", "/me");
+    assert.ok(found !== undefined && "answer" in found);
+    assert.equal(found.answer({ path: "/me", query: "__session=a%40b", headers: { prefer: "session=user@example.com" }, body: "" }).status, 200);
   });
 });

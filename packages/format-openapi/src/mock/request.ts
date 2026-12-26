@@ -9,7 +9,9 @@ import { schemeOf } from "./security.ts";
 import { descriptionsOf, unknownNames } from "./unknown.ts";
 
 /** Ways to ask for an answer in the query, for clients that can't send `Prefer`. */
-export const PREFERENCES = ["__code", "__example", "__dynamic", "__seed", "__no-answer", "__session"];
+export const PREFERENCES: readonly string[] = ["__code", "__example", "__dynamic", "__seed", "__no-answer"];
+/** Of a mock that remembers. Otherwise that name belongs to the API. */
+export const WITH_SESSION: readonly string[] = [...PREFERENCES, "__session"];
 const MOST_ISSUES = 20;
 
 export interface Parameter {
@@ -56,7 +58,11 @@ export class RequestCheck {
   /** Names that can be in the query, and those that can have any names in brackets. Undefined if there can be any. */
   private names: { readonly known: ReadonlySet<string>; readonly nested: ReadonlySet<string> } | undefined | "not yet" = "not yet";
 
-  constructor(places: Places, family: Family, item: Place, operation: Place) {
+  /** Names in the query that are for the mock. */
+  private readonly reserved: readonly string[];
+
+  constructor(places: Places, family: Family, item: Place, operation: Place, reserved = PREFERENCES) {
+    this.reserved = reserved;
     this.places = places;
     this.family = family;
     this.operation = operation;
@@ -132,7 +138,7 @@ export class RequestCheck {
     if (this.names === "not yet") this.names = this.queryNames(url);
     if (this.names === undefined) return [];
     const { known, nested } = this.names;
-    return unknownNames(sentNames(query), (name) => known.has(name) || PREFERENCES.includes(name) || (name.includes("[") && (nested.has(name.slice(0, name.indexOf("["))) || known.has(name.slice(0, name.indexOf("]") + 1)))), known, "query");
+    return unknownNames(sentNames(query), (name) => known.has(name) || this.reserved.includes(name) || (name.includes("[") && (nested.has(name.slice(0, name.indexOf("["))) || known.has(name.slice(0, name.indexOf("]") + 1)))), known, "query");
   }
 
   private queryNames(url: string): Exclude<RequestCheck["names"], "not yet"> {
@@ -254,7 +260,7 @@ export class RequestCheck {
 
   /** Reads the parameters of a request. Undefined for those that aren't looked into, such as files. */
   private reader(request: MockRequest, path: ReadonlyMap<string, string>): (p: Parameter) => Read | "missing" | "unchecked" | undefined {
-    const query = new Sent(pairsOf(request.query).filter(([name]) => !PREFERENCES.includes(name)));
+    const query = new Sent(pairsOf(request.query).filter(([name]) => !this.reserved.includes(name)));
     const cookies = new Sent(pairsOf(request.headers["cookie"] ?? "", ";"));
     const type = mediaType(request.headers["content-type"]);
     const form = this.family === "2.0" && type === "application/x-www-form-urlencoded" ? new Sent(pairsOf(request.body)) : undefined;
@@ -288,7 +294,7 @@ export class RequestCheck {
   }
 
   private wholeQuery(p: Parameter, query: string): Read | "missing" | "unchecked" {
-    const sent = query.split("&").filter((pair) => !PREFERENCES.includes(pair.split("=", 1)[0] as string)).join("&");
+    const sent = query.split("&").filter((pair) => !this.reserved.includes(pair.split("=", 1)[0] as string)).join("&");
     return sent === "" ? "missing" : this.content(p, sent);
   }
 
