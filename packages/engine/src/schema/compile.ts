@@ -160,6 +160,65 @@ interface State {
   readonly effort: Effort;
   /** The `allOf` that is being looked at, and those around it. */
   whole?: Whole | undefined;
+  /** What is checked once the stack has room again. Only where everything has to be right, and not in `not`, `if` or one of several. */
+  readonly later?: Waiting | undefined;
+}
+
+type Later = Pick<State, "at" | "refs" | "whole"> & { readonly inst: Node; readonly target: Validator; readonly path: Step<PointerSegment> | undefined; readonly dyn: Step<Resource> | undefined };
+
+interface Step<T> {
+  readonly up: Step<T> | undefined;
+  readonly value: T;
+  /** Of the list that ends here. */
+  readonly size: number;
+}
+
+/** Keeps lists that mostly start like the one before, as the places next to each other in a file do. What they share is kept once. */
+class Trails<T> {
+  private readonly last: Step<T>[] = [];
+  private given: { readonly up: Step<T> | undefined; readonly list: T[] } | undefined;
+
+  keep(list: readonly T[]): Step<T> | undefined {
+    let same = 0;
+    while (same < list.length && same < this.last.length && this.last[same]?.value === list[same]) same++;
+    this.last.length = same;
+    for (let i = same; i < list.length; i++) this.last.push({ up: this.last[i - 1], value: list[i] as T, size: i + 1 });
+    return this.last.at(-1);
+  }
+
+  /** The list again. If only its end is another one than before, it is the same array, which nobody else uses by then. */
+  list(end: Step<T> | undefined): T[] {
+    if (end === undefined) return [];
+    let { given } = this;
+    if (given === undefined || given.up !== end.up) {
+      const list: T[] = [];
+      for (let s = end.up; s !== undefined; s = s.up) list.push(s.value);
+      this.given = given = { up: end.up, list: list.reverse() };
+    }
+    const { list } = given;
+    list.length = end.size - 1;
+    list.push(end.value);
+    return list;
+  }
+}
+
+/** What waits until the stack has room again. */
+class Waiting {
+  private readonly left: Later[] = [];
+  private readonly paths = new Trails<PointerSegment>();
+  private readonly scopes = new Trails<Resource>();
+
+  add(inst: Node, target: Validator, st: State, refs: number): void {
+    st.effort.spend(st.path.length + st.dyn.length);
+    this.left.push({ inst, target, path: this.paths.keep(st.path), dyn: this.scopes.keep(st.dyn), at: inst, refs, whole: st.whole });
+  }
+
+  next(st: State): { readonly inst: Node; readonly target: Validator; readonly st: State } | undefined {
+    const next = this.left.pop();
+    if (next === undefined) return undefined;
+    const { inst, target, path, dyn, ...where } = next;
+    return { inst, target, st: { ...st, ...where, path: this.paths.list(path), dyn: this.scopes.list(dyn), depth: 0 } };
+  }
 }
 
 interface Whole {
@@ -211,6 +270,10 @@ const MAP: Readonly<Record<Dialect, readonly string[]>> = {
 
 /** How many references can be inside each other, so that the stack has room for them. */
 const MAX_DEPTH = 512;
+/** From here on, what is inside is checked later if it can be: not everywhere, so there has to be some room left. */
+const LATER_DEPTH = 384;
+/** And here also what else is said about the same value. */
+const LATER_AT_ONCE = 448;
 /** When there are too many: with this many of them for one value, they go in circles, and otherwise the value is nested deeply. */
 const CIRCLE = 128;
 
@@ -399,8 +462,13 @@ function compiledBy(compiler: Compiler, schema: unknown): CompiledSchema {
   return {
     validate(instance, opts) {
       const errs: SchemaError[] = [];
-      const st = compiler.state(errs, opts);
-      const isDeep = overflows(() => root(instance, st, null));
+      const later = new Waiting();
+      const st: State = { ...compiler.state(errs, opts), later };
+      let isDeep = overflows(() => root(instance, st, null));
+      for (let next = later.next(st); next !== undefined && !st.effort.out; next = later.next(st)) {
+        const { inst, target, st: own } = next;
+        if (overflows(() => target(inst, own, null))) isDeep = true;
+      }
       const out = dedupe(errs);
       const why = isDeep ? "deep" : st.guesses.why;
       if (st.effort.out || why !== undefined) out.push({ instancePointer: [], schemaPointer: "#", keyword: "", message: `can't be checked completely, because ${st.effort.out ? "the schema takes too many steps" : typeof why === "object" ? `the pattern ${show(why.pattern)} takes too long` : "it is nested too deeply"}`, instance, unchecked: true });
@@ -725,6 +793,10 @@ class Compiler {
   private follow(inst: Node, st: State, ann: Ann | null, loc: string, keyword: string, target: Validator): boolean {
     const { at, refs } = st;
     const here = at === inst ? refs + 1 : 1;
+    if (st.later !== undefined && ann === null && st.depth >= (here === 1 ? LATER_DEPTH : LATER_AT_ONCE) && here < CIRCLE) {
+      st.later.add(inst, target, st, here);
+      return true;
+    }
     if (st.depth >= MAX_DEPTH) {
       if (here >= CIRCLE) return fail(st, inst, loc, keyword, "schema references are nested too deeply (possible infinite loop)");
       st.guesses.count++;
@@ -1148,11 +1220,13 @@ class Compiler {
         if (inst.kind !== "object") return true;
         let ok = true;
         st.effort.spend(inst.entries.length);
+        // Not later, as its errors get the name here
+        const now: State = { ...st, later: undefined };
         for (const e of inst.entries) {
           const keyNode: Node = { kind: "scalar", value: e.key, range: e.keyRange };
           st.path.push(e.key);
           const before = st.errs?.length ?? 0;
-          const good = names(keyNode, st, null);
+          const good = names(keyNode, now, null);
           if (!good && st.errs !== null) {
             for (let i = before; i < st.errs.length; i++) {
               const err = st.errs[i] as SchemaError;
