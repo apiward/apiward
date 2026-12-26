@@ -66,6 +66,7 @@ npx apiward serve                         # the checks over HTTP, for other syst
 npx apiward mock openapi.yaml             # a server that answers as the description says
 npx apiward verify traffic.har --spec openapi.yaml   # does the real API do what the description says?
 npx apiward retirement traffic.har        # who still calls the APIs that you deprecated?
+npx apiward attest --base v1.4.0 --output apiward-manifest.json  # write down exactly what passed, for a release
 npx apiward cases openapi.yaml            # requests at the limits of the description, to test the API with
 npx apiward mcp                           # MCP server that an AI agent starts: check, diff and explain
 npx apiward check --format sarif          # for GitHub code scanning (also: json, junit)

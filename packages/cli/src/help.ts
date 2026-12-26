@@ -146,6 +146,34 @@ export const COMMANDS: Readonly<Record<string, CommandHelp>> = {
     exit: "0 there is a report, whatever it says · 3 tool, input or config error",
     guide: "retirement.md",
   },
+  attest: {
+    short: "Write down exactly what passed, to attach to a release",
+    about: "Checks the APIs in .apiward.yaml, compares them with --base, and writes a manifest if everything passes: a hash\nof each file, the rules that were used, the commit, and how many issues and changes there were. It has nothing\nof what the descriptions say. The same files, rules and version of Apiward give the same manifest. Sign it with\na tool of your choice.",
+    options: [
+      ["--base <git-ref>", "Also compare with this revision, such as the last release, and fail if\nsomething breaks"],
+      API,
+      ["--output <file>", "Write the manifest to a file instead of stdout"],
+      CONTEXT,
+      CONFIG,
+    ],
+    examples: [["apiward attest --base v1.4.0 --context ci --output apiward-manifest.json", "In the pipeline of a release"]],
+    exit: "0 there is a manifest · 1 rule violations · 2 breaking changes · 3 tool, input or config error",
+    guide: "attest.md",
+  },
+  "attest verify": {
+    takes: "<manifest> [folder]",
+    short: "Whether the files of a release are those that passed",
+    about: "Compares the files in a folder (default: the current one) with a manifest of apiward attest. It runs no rules and\nneeds no config or git. Whether the manifest itself is genuine is up to your signature: check that first.",
+    options: [
+      ["--api <id>", "Only this API of the manifest (repeatable)"],
+      ["--policy", "Also compare the config, waivers, baselines and own rules"],
+      ["--format <text|json>", "Output format (default: text)"],
+      TO_FILE,
+    ],
+    examples: [["apiward attest verify apiward-manifest.json release/", "Before a deployment"]],
+    exit: "0 the files are the same · 1 they are not · 3 tool or input error, or not a manifest",
+    guide: "attest.md",
+  },
   cases: {
     takes: "[files...]",
     short: "Requests to test an API with, made from its contract",
@@ -283,7 +311,7 @@ export function commandIn(words: readonly string[]): string | undefined {
   const [first, second] = words;
   if (first === undefined) return undefined;
   const names = Object.keys(COMMANDS);
-  return names.find((n) => n === first || n === `${first} ${second}`) ?? names.find((n) => n.startsWith(`${first} `));
+  return names.find((n) => n === `${first} ${second}`) ?? names.find((n) => n === first) ?? names.find((n) => n.startsWith(`${first} `));
 }
 
 export function helpFor(name: string): string {

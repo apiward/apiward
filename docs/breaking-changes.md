@@ -12,6 +12,8 @@ With `--base`, all the APIs in `.apiward.yaml` are compared. Nothing is checked 
 
 The [VS Code extension](editors.md#breaking-changes) shows breaking changes while you edit. To try it without installing anything, open the [example in the playground](https://rahuljhs.github.io/apiward/?sample=changes), or load your own old and new version there under **Compare versions**; they stay in your browser.
 
+**Some files can't be compared**, because nobody can say what they had before: those that git ignores, those outside of the repository, and those in a submodule whose earlier commit isn't fetched. If the earlier version of an API is one of these or refers to one, `diff --base` ends with exit code 3 and says which. Commit generated descriptions, fetch submodules with their history (`git submodule update --init` and `git fetch --recurse-submodules`), or compare two files with `apiward diff old.yaml new.yaml`. Links and submodules are followed otherwise.
+
 ## What counts as breaking
 
 Every change gets one of three levels:
