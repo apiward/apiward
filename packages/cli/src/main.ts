@@ -91,6 +91,7 @@ async function main(argv: string[]): Promise<number> {
         seed: { type: "string" },
         "invalid-status": { type: "string" },
         strict: { type: "boolean" },
+        state: { type: "boolean" },
         drop: { type: "string", multiple: true },
         uploads: { type: "string" },
         docs: { type: "boolean" },
@@ -216,6 +217,7 @@ interface CheckFlags {
   seed?: string;
   "invalid-status"?: string;
   strict?: boolean;
+  state?: boolean;
   drop?: string[];
   uploads?: string;
   docs?: boolean;
@@ -270,6 +272,7 @@ async function runMock(names: string[], opts: CheckFlags): Promise<number> {
   if (opts.uploads !== undefined) {
     if (names.length > 0 || opts.config !== undefined) throw new UsageError("mock --uploads serves only what is uploaded; start another mock for files or a config");
     if (opts.drop !== undefined) throw new UsageError('mock takes --drop only without --uploads; a request can ask for it with "Prefer: no-answer"');
+    if (opts.state !== undefined) throw new UsageError("mock takes --state only without --uploads");
     if (opts.uploads === "") throw new UsageError("--uploads needs a folder");
     const token = secretFrom("APIWARD_TOKEN");
     const mockToken = secretFrom("APIWARD_MOCK_TOKEN");
@@ -291,7 +294,7 @@ async function runMock(names: string[], opts: CheckFlags): Promise<number> {
   });
   const config = configPath(opts);
   const { mock } = await import("./mock/index.ts");
-  return mock({ names, ...common, drop, ...(config !== undefined ? { config } : {}) }).catch(failed);
+  return mock({ names, ...common, drop, ...(opts.state === true ? { state: true } : {}), ...(config !== undefined ? { config } : {}) }).catch(failed);
 }
 
 /** A token from the environment. Programs that are started from here don't get it. */

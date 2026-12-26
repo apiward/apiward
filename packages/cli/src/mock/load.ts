@@ -14,6 +14,8 @@ export interface MockCommand {
   readonly invalidStatus: number;
   /** Refuse what the contract doesn't have, such as other query parameters. */
   readonly strict?: boolean;
+  /** Remember what requests make, for each session apart. */
+  readonly state?: boolean;
   readonly maxBody: number;
   /** Show the APIs at /docs. */
   readonly docs?: boolean;
@@ -35,7 +37,7 @@ export interface LoadedApi extends MockApi {
 export type Source = Pick<ApiConfig, "id" | "entry" | "format" | "status" | "sunset">;
 
 /** Or why this kind of API can't be mocked. */
-export async function loadApi(source: Source, from: Host, command: Pick<MockCommand, "seed" | "invalidStatus" | "strict"> & Pick<MockOptions, "drops">, cwd: string): Promise<LoadedApi | string> {
+export async function loadApi(source: Source, from: Host, command: Pick<MockCommand, "seed" | "invalidStatus" | "strict"> & Pick<MockOptions, "drops" | "sessions">, cwd: string): Promise<LoadedApi | string> {
   const texts = new Map<string, string>();
   const host: Host = {
     ...from,
@@ -69,7 +71,7 @@ export async function loadApi(source: Source, from: Host, command: Pick<MockComm
     entry,
     texts,
     assemble: async (uri, other) => pack.assemble(uri, other),
-    mock: pack.mock(graph, version, { seed: command.seed, invalidStatus: command.invalidStatus, ...(command.strict === true ? { strict: true } : {}), ...(command.drops !== undefined ? { drops: command.drops } : {}) }),
+    mock: pack.mock(graph, version, { seed: command.seed, invalidStatus: command.invalidStatus, ...(command.strict === true ? { strict: true } : {}), ...(command.drops !== undefined ? { drops: command.drops } : {}), ...(command.sessions !== undefined ? { sessions: command.sessions } : {}) }),
     deprecated: source.status !== "active",
     ...(source.sunset !== undefined ? { sunset: source.sunset } : {}),
   };

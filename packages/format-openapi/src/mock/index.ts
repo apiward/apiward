@@ -7,6 +7,8 @@ import { Places, serverUrl, step, text, type Place } from "./place.ts";
 import { RequestCheck, type Found } from "./request.ts";
 import { problem, Responses, wantedBy } from "./response.ts";
 import { decoded, match, template } from "./route.ts";
+import { Memory } from "./memory.ts";
+import { rolesOf, type Role } from "./state.ts";
 import { missingCredentials, unknownSchemes } from "./security.ts";
 
 export function mockOpenApi(graph: ApiGraph, family: Family, options: MockOptions): ApiMock {
@@ -20,8 +22,12 @@ export function mockOpenApi(graph: ApiGraph, family: Family, options: MockOption
     }
     return operations.size === 0 ? [] : [template(path, operations)];
   });
+  const all = paths.flatMap((p) => [...p.target.values()]);
+  const roles = options.sessions === undefined ? undefined : rolesOf(all, places);
+  for (const [operation, role] of roles ?? []) (operation as Operation).role = role;
   return {
-    operations: paths.flatMap((p) => [...p.target.values()]),
+    operations: all,
+    ...(roles !== undefined ? { remembers: [...roles].flatMap(([o, { creates, at, puts }]) => (creates !== undefined ? [{ by: `${o.method} ${o.path}`, at: creates.at, ...(creates.link !== undefined ? { link: creates.link.name } : {}) }] : puts === true ? [{ by: `${o.method} ${o.path}`, at: at as string }] : [])) } : {}),
     bases: basesOf(places, family),
     problems: [...places.lost(), ...[...unknown].map((name) => ({ uri: places.root.uri, message: `there is no security scheme ${JSON.stringify(name)}, so the mock doesn't ask for it` }))],
     find(method, path, meant) {
@@ -64,6 +70,9 @@ const MOST_ISSUES = 20;
 
 /** For the form of one operation. */
 const FORM_STEPS = 5_000_000;
+
+/** For requests that name none. */
+const DEFAULT_SESSION = "default";
 
 /** Bodies can be large, so only a few operations look at them. */
 const MOST_BODIES = 10;
@@ -133,8 +142,10 @@ class Operation implements MockListing {
   readonly method: string;
   readonly path: string;
   readonly about?: string;
+  /** What it does with what a session remembers. */
+  role: Role | undefined;
+  readonly place: Place;
   private readonly places: Places;
-  private readonly place: Place;
   private readonly options: MockOptions;
   private readonly make: () => Parts;
   private made: Parts | undefined;
@@ -229,7 +240,11 @@ class Operation implements MockListing {
       like = schemas.together(() => this.likeOf(request, path));
     }
     // An invalid one was refused above, as a real service does before it does anything
-    const made = schemas.together(() => responses.answer(request, wanted, like === undefined ? {} : { like }));
+    const { role } = this;
+    // Who asks for a certain answer gets it, and nothing is remembered
+    const session = role === undefined || wanted.code !== undefined || wanted.example !== undefined || wanted.dynamic || wanted.seed !== undefined ? undefined : this.options.sessions?.(wanted.session ?? DEFAULT_SESSION);
+    const made: MockAnswer = schemas.together(() => (role === undefined || session === undefined ? responses.answer(request, wanted, like === undefined ? {} : { like }) : new Memory({ places: this.places, check, responses, role, session, seed: this.options.seed, method: this.method, label: this.label }).answer(request, path, like)));
+    if (made.warnings !== undefined) warnings = [...warnings, ...made.warnings];
     const all = [...unchecked, ...(made.unchecked ?? [])];
     const answer = { ...made, ...(warnings.length > 0 ? { warnings } : {}), ...(all.length > 0 ? { unchecked: all } : {}) };
     // Nor is an explanation of the mock itself dropped: something has to be corrected first

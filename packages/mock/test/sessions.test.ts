@@ -1,0 +1,41 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { Sessions } from "../src/index.ts";
+
+describe("sessions of a mock", () => {
+  it("are apart, also for each API", () => {
+    const s = new Sessions(() => {});
+    s.of("a", "one").set("k", "1");
+    assert.deepEqual([s.of("a", "one").get("k"), s.of("b", "one").get("k"), s.of("a", "two").get("k")], ["1", undefined, undefined]);
+    assert.deepEqual([s.of("a", "one").next("p"), s.of("a", "one").next("p"), s.of("b", "one").next("p")], [0, 1, 0]);
+    // Looking makes none
+    assert.deepEqual(s.list(), [{ name: "one", resources: 1 }]);
+    s.of("a", "three").set("k", "3");
+    s.reset("one");
+    s.reset("none");
+    assert.deepEqual([s.of("a", "one").next("p"), s.list().map((x) => x.name)], [0, ["one", "three"]]);
+    s.reset();
+    assert.deepEqual(s.list(), []);
+  });
+
+  it("have limits, and the one that wasn't used for the longest time goes first", () => {
+    const log: string[] = [];
+    const s = new Sessions((l) => log.push(l), { sessions: 2, resources: 2, each: 100, all: 150 });
+    const [a, b, c] = ["a", "b", "c"].map((name) => s.of("api", name));
+    for (const k of ["1", "2"]) assert.equal(a!.set(k, "x"), true);
+    assert.equal(a!.set("3", "x"), false);
+    assert.equal(a!.set("1", "y"), true, "one that is there can change");
+    a!.delete("2");
+    assert.equal(a!.set("3", "x"), true);
+    assert.equal(a!.set("3", "x".repeat(100)), false);
+    b!.set("1", "x");
+    a!.get("1");
+    c!.set("1", "x");
+    assert.deepEqual(s.list().map((x) => x.name), ["a", "c"]);
+    assert.match(log.join(), /forgot the one that wasn't used for the longest time: b$/);
+    // All together
+    a!.set("1", "x".repeat(70));
+    assert.equal(c!.set("1", "x".repeat(80)), true);
+    assert.deepEqual(s.list().map((x) => x.name), ["c"]);
+  });
+});

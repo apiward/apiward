@@ -9,10 +9,11 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describeUploads } from "../packages/cli/src/mock/description.ts";
+import { describeSessions } from "../packages/cli/src/mock/sessions.ts";
 import { describeService } from "../packages/cli/src/serve/description.ts";
 
 // Not the real version, or every release would change the files
-const CONTRACTS = { "checks.json": describeService("current", true), "mocks.json": describeUploads("current", true) };
+const CONTRACTS = { "checks.json": describeService("current", true), "mocks.json": describeUploads("current", true), "sessions.json": describeSessions("current") };
 
 let outdated = false;
 for (const [name, doc] of Object.entries(CONTRACTS)) {

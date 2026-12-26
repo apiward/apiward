@@ -9,7 +9,7 @@ import { schemeOf } from "./security.ts";
 import { descriptionsOf, unknownNames } from "./unknown.ts";
 
 /** Ways to ask for an answer in the query, for clients that can't send `Prefer`. */
-export const PREFERENCES = ["__code", "__example", "__dynamic", "__seed", "__no-answer"];
+export const PREFERENCES = ["__code", "__example", "__dynamic", "__seed", "__no-answer", "__session"];
 const MOST_ISSUES = 20;
 
 export interface Parameter {

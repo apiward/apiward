@@ -3,3 +3,4 @@ extends: [apiward:recommended, apiward:agents, apiward:secrets]
 apis:
   checks: { entry: checks.json } # apiward serve
   mocks: { entry: mocks.json } # apiward mock --uploads
+  sessions: { entry: sessions.json } # apiward mock --state

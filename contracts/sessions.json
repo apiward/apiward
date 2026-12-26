@@ -1,0 +1,218 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Sessions of an Apiward mock",
+    "version": "current",
+    "description": "What `apiward mock --state` remembers. The APIs that it mocks are described elsewhere: by their own descriptions.",
+    "license": {
+      "name": "Apache-2.0",
+      "identifier": "Apache-2.0"
+    },
+    "contact": {
+      "name": "Apiward",
+      "url": "https://github.com/rahuljhs/apiward"
+    }
+  },
+  "servers": [
+    {
+      "url": "/",
+      "description": "This mock"
+    }
+  ],
+  "tags": [
+    {
+      "name": "Sessions",
+      "description": "See and forget what the mock remembers"
+    }
+  ],
+  "paths": {
+    "/__sessions": {
+      "get": {
+        "security": [],
+        "operationId": "listSessions",
+        "tags": [
+          "Sessions"
+        ],
+        "summary": "List the sessions",
+        "description": "All sessions that have been used, by name. It doesn't say what is in them.",
+        "responses": {
+          "200": {
+            "description": "The sessions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionList"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem403"
+          }
+        }
+      },
+      "delete": {
+        "security": [],
+        "operationId": "resetSessions",
+        "tags": [
+          "Sessions"
+        ],
+        "summary": "Forget all sessions",
+        "description": "All APIs of this mock start again with nothing. This can't be undone.",
+        "responses": {
+          "204": {
+            "description": "The mock remembers nothing"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem403"
+          }
+        }
+      }
+    },
+    "/__sessions/{name}": {
+      "delete": {
+        "security": [],
+        "operationId": "resetSession",
+        "tags": [
+          "Sessions"
+        ],
+        "summary": "Forget one session",
+        "description": "The session starts again with nothing. It is no mistake if there is none with this name. This can't be undone.",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "description": "Name of the session",
+            "schema": {
+              "$ref": "#/components/schemas/SessionName"
+            },
+            "example": "test-1"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The mock remembers nothing of this session"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem403"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "SessionName": {
+        "type": "string",
+        "description": "Letters, digits, dots, dashes and underscores",
+        "minLength": 1,
+        "maxLength": 64,
+        "pattern": "^[A-Za-z0-9_.-]+$"
+      },
+      "Session": {
+        "type": "object",
+        "description": "What one client or test has made",
+        "required": [
+          "name",
+          "resources"
+        ],
+        "properties": {
+          "name": {
+            "$ref": "#/components/schemas/SessionName"
+          },
+          "resources": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "How many resources it has, of all APIs together"
+          }
+        },
+        "examples": [
+          {
+            "name": "test-1",
+            "resources": 3
+          }
+        ]
+      },
+      "SessionList": {
+        "type": "object",
+        "description": "All sessions",
+        "required": [
+          "sessions"
+        ],
+        "properties": {
+          "sessions": {
+            "type": "array",
+            "description": "The sessions, by name",
+            "items": {
+              "$ref": "#/components/schemas/Session"
+            },
+            "maxItems": 1000
+          }
+        },
+        "examples": [
+          {
+            "sessions": [
+              {
+                "name": "test-1",
+                "resources": 3
+              }
+            ]
+          }
+        ]
+      },
+      "Problem": {
+        "type": "object",
+        "description": "Problem details (RFC 9457)",
+        "required": [
+          "title",
+          "status",
+          "code",
+          "detail"
+        ],
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "The kind of problem"
+          },
+          "status": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The HTTP status"
+          },
+          "code": {
+            "type": "string",
+            "description": "The reason, for programs. Later versions can have more:\n- `LOCAL_ONLY`: Without a token, the service only answers to localhost",
+            "enum": [
+              "LOCAL_ONLY"
+            ]
+          },
+          "detail": {
+            "type": "string",
+            "description": "What is wrong and what to do"
+          }
+        },
+        "examples": [
+          {
+            "title": "Not allowed",
+            "status": 403,
+            "code": "LOCAL_ONLY",
+            "detail": "this mock only answers to localhost; --host makes it answer to other names"
+          }
+        ]
+      }
+    },
+    "responses": {
+      "Problem403": {
+        "description": "The mock only answers to localhost, unless `--host` says otherwise",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -5,6 +5,7 @@ import { describe, it } from "node:test";
 import { check, MemoryHost, parseWaivers } from "@apiward/engine";
 import { openapiPack } from "@apiward/format-openapi";
 import { describeUploads } from "../src/mock/description.ts";
+import { describeSessions } from "../src/mock/sessions.ts";
 import { OPTIONAL_PACKS } from "../src/packs.ts";
 import { describeService } from "../src/serve/description.ts";
 
@@ -23,6 +24,7 @@ const SERVICES: Readonly<Record<string, Readonly<Record<string, unknown>>>> = {
     "with OAuth 2 and no scopes": describeService("1.0.0", { scopes: [] }),
   },
   "apiward mock --uploads": { "without a token": describeUploads("1.0.0", false), "with a token": describeUploads("1.0.0", true) },
+  "apiward mock --state": { "without a token": describeSessions("1.0.0") },
 };
 
 const problems = async (doc: unknown) => {

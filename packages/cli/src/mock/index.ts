@@ -2,12 +2,13 @@
 import { existsSync } from "node:fs";
 import { relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
-import { createMockServer, isLocal, problem, type MockHead, type Mount } from "@apiward/mock";
+import { createMockServer, isLocal, problem, Sessions, type MockHead, type Mount } from "@apiward/mock";
 import { closest, type MockAnswer, type MockListing, type MockOptions } from "@apiward/engine";
 import { decoded, DocsPage, filesOf, type DescribedFiles } from "../docs-page.ts";
 import { ConfigProblem, displayPath, readConfig } from "../project.ts";
 import { host as disk } from "../runner.ts";
 import { Inputs, nextChange } from "../watch.ts";
+import { answerAboutSessions, isAboutSessions } from "./sessions.ts";
 import { listen, say, warn } from "./listen.ts";
 import { loadApi, MockProblem, type LoadedApi, type MockCommand, type Source } from "./load.ts";
 
@@ -54,13 +55,15 @@ export async function mock(command: MockCommand): Promise<number> {
   const drops = new Drops(command.drop ?? []);
   let described = new Map<string, DescribedFiles>();
   const page = command.docs === true ? openPage() : undefined;
-  const own = page && ((head: MockHead, mounts: readonly Mount[]) => (DocsPage.has(head.path) ? pageFile(page, head, mounts, described) : undefined));
-  const { server, use } = createMockServer({ ...(own !== undefined ? { own } : {}), keys: true, localOnly: isLocal(command.host.includes(":") ? `[${command.host}]` : command.host), maxBody: command.maxBody, log: say, error: (text) => warn(`internal error: ${text}`) });
+  // Kept when a file is loaded again
+  const sessions = command.state === true ? new Sessions(say) : undefined;
+  const own = (head: MockHead, mounts: readonly Mount[]) => (page !== undefined && DocsPage.has(head.path) ? pageFile(page, head, mounts, described) : sessions !== undefined && isAboutSessions(head.path) ? answerAboutSessions(sessions, head) : undefined);
+  const { server, use } = createMockServer({ own, keys: true, localOnly: isLocal(command.host.includes(":") ? `[${command.host}]` : command.host), maxBody: command.maxBody, log: say, error: (text) => warn(`internal error: ${text}`) });
   let address = "";
   let shown = "";
 
   const load = async (inputs: Inputs) => {
-    const { apis, notes } = await loadApis(command, inputs, cwd, drops);
+    const { apis, notes } = await loadApis(command, inputs, cwd, drops, sessions);
     const files = page === undefined ? [] : await Promise.all(apis.map(async (a) => [a.id, await filesOf(a)] as const));
     const mounts = use(apis);
     described = new Map(files);
@@ -68,6 +71,7 @@ export async function mock(command: MockCommand): Promise<number> {
       const lines = [
         ...notes.map((n) => `apiward: ${n}`),
         ...mounts.map(({ api, base }) => `  ${api.id}: ${address}${base} (${api.mock.operations.length} operation${api.mock.operations.length === 1 ? "" : "s"}${api.deprecated ? ", deprecated" : ""})`),
+        ...(sessions !== undefined ? remembered(apis) : []),
         ...(page !== undefined ? [`  Documentation: ${address}/docs/`] : []),
       ].join("\n");
       if (lines !== shown) say(lines);
@@ -106,6 +110,15 @@ export async function mock(command: MockCommand): Promise<number> {
   return 0;
 }
 
+const MOST_SHOWN = 10;
+
+/** What makes resources, or nobody would know why a request isn't remembered. */
+function remembered(apis: readonly LoadedApi[]): string[] {
+  const all = apis.flatMap(({ id, mock }) => (mock.remembers ?? []).map(({ by, at, link }) => `    ${apis.length > 1 ? `${id}: ` : ""}${by} makes ${at}${link === undefined ? "" : ` (link "${link}")`}`));
+  if (all.length === 0) return ["  --state: nothing to remember, as no POST leads to a path with one more name, such as /orders/{id}, and no PUT makes one"];
+  return ["  Remembers, for each session apart:", ...all.slice(0, MOST_SHOWN), ...(all.length > MOST_SHOWN ? [`    and ${all.length - MOST_SHOWN} more`] : [])];
+}
+
 export function openPage(): DocsPage {
   try {
     return new DocsPage();
@@ -135,7 +148,7 @@ function explain(err: unknown, cwd: string): string {
   return `  ${err instanceof Error ? err.message : String(err)}`;
 }
 
-async function loadApis(command: MockCommand, inputs: Inputs, cwd: string, drops: Drops): Promise<{ readonly apis: LoadedApi[]; readonly notes: string[] }> {
+async function loadApis(command: MockCommand, inputs: Inputs, cwd: string, drops: Drops, sessions: Sessions | undefined): Promise<{ readonly apis: LoadedApi[]; readonly notes: string[] }> {
   const host = inputs.noting(disk);
   const notes: string[] = [];
   if (command.config !== undefined) inputs.addFile(pathToFileURL(command.config).href);
@@ -162,7 +175,7 @@ async function loadApis(command: MockCommand, inputs: Inputs, cwd: string, drops
     let source = named;
     for (let i = 2; ids.has(source.id); i++) source = { ...named, id: `${named.id}-${i}` };
     ids.add(source.id);
-    const api = await loadApi(source, host, { ...command, drops: drops.of(source.id) }, cwd);
+    const api = await loadApi(source, host, { ...command, drops: drops.of(source.id), ...(sessions !== undefined ? { sessions: (name: string) => sessions.of(source.id, name) } : {}) }, cwd);
     if (typeof api !== "string") apis.push(api);
     else if (files.length > 0) throw new MockProblem(api);
     else notes.push(`${api}, so it is left out`);

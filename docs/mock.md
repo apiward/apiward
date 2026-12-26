@@ -90,6 +90,56 @@ POST /orders 201 1 ms, Idempotency-Key: 7f2c
 
 Requests that break the contract or have no credentials are refused as always, and don't count. Neither do those that ask for an error, or that the mock can't answer. Without a number, it is one request. The mock counts again from the start when you restart it, not when a file changes. Some HTTP clients and browsers send a request again by themselves.
 
+## Flows: a mock that remembers
+
+A mock normally forgets each request, so a `GET` doesn't find what a `POST` made. With `--state`, it does:
+
+```bash
+npx apiward mock openapi.yaml --state
+```
+
+```
+POST /orders             201  {"id": "2669e7f1", "product": "lamp", "status": "OPEN"}
+GET /orders/2669e7f1     200  {"id": "2669e7f1", "product": "lamp", "status": "OPEN"}
+PATCH /orders/2669e7f1   200  {"id": "2669e7f1", "product": "lamp", "status": "PAID"}
+DELETE /orders/2669e7f1  204
+GET /orders/2669e7f1     404
+```
+
+When it starts, it says which operations make something. It finds them in the contract:
+
+1. **[Links](https://spec.openapis.org/oas/v3.1.1.html#link-object)** of a `POST` to an operation at the path of what it made, such as `parameters: { orderId: "$response.body#/id" }`.
+2. **Paths**, if there is no such link: `POST /orders` makes what `GET /orders/{orderId}` shows. The answer has to have `orderId`, `order_id` or `id`.
+3. **`PUT`** makes a resource if the operation has a `201`, or if no `POST` makes one at this path.
+
+If a value of a link isn't in the request or the answer, the resource isn't remembered, and the log says which value.
+
+- **What isn't there** gets the contract's own `404`, or a problem if it has none. That goes for every id that the session didn't make.
+- **`PUT`** replaces a resource. What it leaves out is gone, except what the client can't send (`readOnly`) and what the resource needs. **`PATCH`** changes what it has, and `null` removes something (JSON Merge Patch). JSON Patch isn't supported, and the log says so.
+- **The same `POST` again** makes another resource with an id of its own, also if the contract has an example. If the client chose the id, it gets the contract's `409`, or the new resource replaces the old one.
+- **Lists** don't know what was made: `GET /orders` answers as without `--state`. Neither do other operations, such as `POST /orders/{orderId}/cancel`.
+- Requests with `Prefer: code=…`, `example=…`, `dynamic=…` or `seed=…` get what they ask for, and nothing is remembered.
+
+### Sessions
+
+Tests that run at the same time each take a session, with a name of 1 to 64 letters, digits, `.`, `-` and `_`:
+
+| Header | In the query | |
+|---|---|---|
+| `Prefer: session=test-1` | `?__session=test-1` | Only what this session made is there. Without a name, it is `default` |
+
+The same requests in the same order get the same answers in each new session, ids included.
+
+| Request | |
+|---|---|
+| `DELETE /__sessions/test-1` | Forget this session. It is no mistake if there is none |
+| `DELETE /__sessions` | Forget all of them |
+| `GET /__sessions` | Their names, and how many resources each has |
+
+They are described in [`contracts/sessions.json`](../contracts/sessions.json). A session isn't a secret: whoever can reach the mock can use all of them.
+
+Everything is in memory, and gone when the mock stops, but not when a description changes. A session can have 10,000 resources and 20 million characters; after that, a `POST` gets `507`. With more than 1,000 sessions or 100 million characters, the mock forgets the session that wasn't used for the longest time, and the log says so. `--state` doesn't work with `--uploads` yet.
+
 ## When something breaks the contract
 
 - **A request** that doesn't match gets [the contract's own error](#errors-in-the-contracts-own-format), or a problem if it has none. Path, query, header and cookie parameters are checked, and bodies in JSON, plain text and URL-encoded forms.
