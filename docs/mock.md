@@ -199,7 +199,7 @@ curl -T openapi.yaml -H "Authorization: Bearer $APIWARD_TOKEN" http://mocks.exam
 
 | Option | |
 |---|---|
-| `--port <number>` | Default: 4010 |
+| `--port <number>` | Default: `APIWARD_PORT`, or 4010 |
 | `--host <address>` | Default: `127.0.0.1`, which only this computer can reach. In a container, use `0.0.0.0` |
 | `--seed <number>` | Default: 1 |
 | `--invalid-status <400-499>` | Default: 422. An operation that documents only `400` gets [that one](#errors-in-the-contracts-own-format) |

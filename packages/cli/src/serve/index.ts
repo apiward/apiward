@@ -262,7 +262,7 @@ export async function serve(options: ServeOptions): Promise<number> {
     });
     await new Promise<void>((resolve, reject) => {
       server.once("error", (err: NodeJS.ErrnoException) =>
-        reject(new ServeProblem(err.code === "EADDRINUSE" ? `port ${options.port} is in use; choose another one with --port` : `can't listen on ${options.host}:${options.port} (${err.code ?? err.message})`)),
+        reject(new ServeProblem(err.code === "EADDRINUSE" ? `port ${options.port} is in use; choose another one with --port or APIWARD_PORT` : `can't listen on ${options.host}:${options.port} (${err.code ?? err.message})`)),
       );
       server.listen(options.port, options.host, resolve);
     });
