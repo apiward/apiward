@@ -295,6 +295,8 @@ If you need nothing else, send the file as it is:
 curl -sS -H 'Content-Type: application/yaml' --data-binary @openapi.yaml 'http://localhost:8080/v1/check?api=orders'
 ```
 
+Fields in the address count next to a JSON body too. If both have the same field with different values, the service answers `400`.
+
 References to files that aren't in the request, and to other servers, are never followed.
 
 ## Your rules

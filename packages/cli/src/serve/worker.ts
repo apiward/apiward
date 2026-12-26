@@ -5,7 +5,7 @@ import { ConfigProblem, prepareProject } from "../project.ts";
 import { packs } from "../runner.ts";
 import { onProcess } from "../sandbox/index.ts";
 import { precheckBatch, type BatchItem, type BatchStart } from "./batch.ts";
-import { perform, type Operation } from "./operations.ts";
+import { isRecord, perform, type Operation } from "./operations.ts";
 import { problemBody, problemOf, RequestProblem, type Code } from "./problem.ts";
 import { testRules } from "./rules-test.ts";
 import { serviceOf, type RuleInfo, type Service, type View } from "./rules.ts";
@@ -61,6 +61,17 @@ async function load(): Promise<View[]> {
   );
 }
 
+/** "?api=…" must not be ignored without a word. */
+function withFields(request: Readonly<Record<string, unknown>>, fields: Job["fields"]): Record<string, unknown> {
+  const out = { ...request };
+  for (const [name, value] of Object.entries(fields)) {
+    const own = Object.hasOwn(request, name) ? request[name] : undefined;
+    if (own !== undefined && own !== null && own !== value) throw new RequestProblem(400, "INVALID_FIELD", `"${name}" is in the address and in the body, with different values; send it once`);
+    Object.defineProperty(out, name, { value, enumerable: true, configurable: true, writable: true });
+  }
+  return out;
+}
+
 async function answer(job: Job, service: Service): Promise<Answer | undefined> {
   try {
     let text: string;
@@ -74,11 +85,10 @@ async function answer(job: Job, service: Service): Promise<Answer | undefined> {
     else {
       try {
         request = JSON.parse(text);
-        // "?api=…" must not be ignored without a word
-        if (typeof request === "object" && request !== null && !Array.isArray(request)) request = { ...job.fields, ...request };
       } catch (err) {
         throw new RequestProblem(400, "INVALID_REQUEST", `the request is not valid JSON: ${(err as Error).message}. To send a description as it is, use Content-Type: application/yaml`);
       }
+      if (isRecord(request)) request = withFields(request, job.fields);
     }
     if (job.operation === "precheck/batch") {
       await precheckBatch(request, service, { revision: snapshot.revision, mostItems: job.mostItems, mostText: job.mostText }, send);

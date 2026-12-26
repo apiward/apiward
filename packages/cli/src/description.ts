@@ -9,6 +9,9 @@ export const object = (properties: Json, optional: readonly string[] = [], descr
   properties,
 });
 export const string = (description: string, extra: Json = {}): Json => ({ type: "string", description, ...extra });
+/** For optional fields of requests: many clients write `null` for what they don't have. */
+export const orNull = (schema: Json): Json => ({ anyOf: [schema, { type: "null" }] });
+export const textOrNull = (description: string, extra: Json = {}): Json => ({ type: ["string", "null"], description, ...extra });
 export const integer = (description: string): Json => ({ type: "integer", minimum: 0, description });
 export const boolean = (description: string): Json => ({ type: "boolean", description });
 export const list = (items: Json, description: string): Json => ({ type: "array", description, items });
