@@ -61,6 +61,9 @@ start serve apiward:dev serve --host 0.0.0.0 --port 9000
 start env -e APIWARD_PORT=9001 --init apiward:dev
 start mock apiward:dev mock openapi.yaml --host 0.0.0.0
 start uploads apiward:dev mock --uploads /tmp/mocks --port 9002
+start any -e APIWARD_PORT=0 apiward:dev
+start six --sysctl net.ipv6.conf.all.disable_ipv6=1 apiward:dev serve --host ::
+start script --entrypoint sh apiward:dev -c "apiward serve --port 6000; true"
 start proxy apiward:dev verify --proxy http://127.0.0.1:1 --spec openapi.yaml
 for s in "${servers[@]}"; do
   for _ in $(seq 30); do state="$(docker inspect -f '{{.State.Health.Status}}' "$s")"; [ "$state" = healthy ] && break; sleep 1; done

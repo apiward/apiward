@@ -25,7 +25,7 @@ Apiward has three servers. Each is a process of its own with a port of its own, 
 | `apiward mock` | `4010` | [Mocks](mock.md) |
 | `apiward verify --proxy` | `4020` | [Checks requests](verify.md) on their way to an API |
 
-`--port` changes the port, and so does the variable `APIWARD_PORT`, which counts if there is no `--port`. With `0`, the server takes one that is free and prints it. Two servers of the same kind need different ports. `--host 0.0.0.0` makes a server answer to other computers too.
+`--port` changes the port, and so does the variable `APIWARD_PORT`, which counts if there is no `--port`. With `0`, the server takes one that is free and prints it. (Kubernetes sets a variable with this name for a service called `apiward`, to a text that starts with `tcp://`. That one is ignored.) Two servers of the same kind need different ports. `--host 0.0.0.0` makes a server answer to other computers too.
 
 With Docker Compose:
 
@@ -48,7 +48,7 @@ services:
     ports: ["4020:4020"]
 ```
 
-The image has a health check for each of them. It asks the server that runs in the container, at the port that it has: `/health` for this service and for mocks with `--uploads`. The paths of the other mocks and of the proxy belong to your API, so there it is enough that they take connections.
+The image has a health check for each of them. It finds the server that runs in the container and where it listens, and asks there: `/health` for this service and for mocks with `--uploads`. The paths of the other mocks and of the proxy belong to your API, so there it is enough that they take connections.
 
 ## Check before a deployment
 
@@ -412,7 +412,7 @@ curl -sS -H "Authorization: Bearer $token" -H "Content-Type: application/yaml" \
 
 | Option | Default | |
 |---|---|---|
-| `--port` | 8080 | |
+| `--port` | `APIWARD_PORT`, or 8080 | |
 | `--host` | 127.0.0.1 | Only this computer can reach it. `0.0.0.0` lets others in |
 | `APIWARD_TOKEN` (variable) | none | The shared token: see [Who can use it](#who-can-use-it) |
 | `--config` | the closest `.apiward.yaml` | A file, or the folder it is in |

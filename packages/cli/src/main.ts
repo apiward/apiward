@@ -43,6 +43,7 @@ import { diffWithBase } from "./diff-base.ts";
 import { diffFiles, formatDiffJunit, formatDiffMarkdown, formatDiffText, GitRevisionHost, type ApiDiff, type BaseApi } from "./diff.ts";
 import { explainRule } from "./explain.ts";
 import { commandIn, COMMANDS, helpFor, helpForAll } from "./help.ts";
+import { FLAGS } from "./flags.ts";
 import { PORTS } from "./ports.ts";
 import { writeFixed } from "./fix.ts";
 import { canMove, formatUpgrade } from "./upgrade.ts";
@@ -57,57 +58,7 @@ async function main(argv: string[]): Promise<number> {
     parsed = parseArgs({
       args: argv,
       allowPositionals: true,
-      options: {
-        format: { type: "string", default: "text" },
-        output: { type: "string" },
-        context: { type: "string" },
-        api: { type: "string", multiple: true },
-        config: { type: "string" },
-        recommended: { type: "boolean" }, // the default for files since 0.27
-        "no-recommended": { type: "boolean" },
-        fix: { type: "boolean" },
-        watch: { type: "boolean", short: "w" },
-        "dry-run": { type: "boolean" },
-        all: { type: "boolean" },
-        "show-suppressed": { type: "boolean" },
-        "strict-config": { type: "boolean" },
-        force: { type: "boolean" },
-        namespace: { type: "string" },
-        base: { type: "string" },
-        compare: { type: "string" },
-        "max-characters": { type: "string" },
-        spec: { type: "string", multiple: true },
-        server: { type: "string" },
-        proxy: { type: "string" },
-        operation: { type: "string", multiple: true },
-        "write-baseline": { type: "boolean" },
-        to: { type: "string" },
-        port: { type: "string" },
-        host: { type: "string" },
-        timeout: { type: "string" },
-        "max-body": { type: "string" },
-        "max-batch": { type: "string" },
-        workers: { type: "string" },
-        seed: { type: "string" },
-        "invalid-status": { type: "string" },
-        strict: { type: "boolean" },
-        drop: { type: "string", multiple: true },
-        uploads: { type: "string" },
-        docs: { type: "boolean" },
-        metrics: { type: "boolean" },
-        policy: { type: "boolean" },
-        keep: { type: "string" },
-        successor: { type: "boolean" },
-        "show-safe": { type: "boolean" },
-        descriptions: { type: "boolean" },
-        trace: { type: "boolean" },
-        traffic: { type: "string", multiple: true },
-        color: { type: "boolean" },
-        "no-color": { type: "boolean" },
-        help: { type: "boolean", short: "h" },
-        version: { type: "boolean", short: "v" },
-        stdio: { type: "boolean" }, // what editors pass to a language server; it is the only way
-      },
+      options: FLAGS,
     });
   } catch (err) {
     throw new UsageError((err as Error).message);
@@ -259,7 +210,8 @@ const numbers = (opts: CheckFlags) => (name: "port" | "timeout" | "max-body" | "
 /** `--port`, or the variable, which is how containers and hosting platforms say it. */
 function portOf(opts: CheckFlags, fallback: number): number {
   const given = process.env["APIWARD_PORT"];
-  if (opts.port !== undefined || given === undefined || given === "") return numbers(opts)("port", fallback, 0, 65535);
+  // Kubernetes sets this name for a service called "apiward", to something else
+  if (opts.port !== undefined || given === undefined || given === "" || given.startsWith("tcp://")) return numbers(opts)("port", fallback, 0, 65535);
   if (!/^\d{1,5}$/.test(given) || Number(given) > 65535) throw new UsageError("APIWARD_PORT must be a whole number from 0 to 65535");
   return Number(given);
 }

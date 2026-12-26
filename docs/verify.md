@@ -155,7 +155,7 @@ This writes `.apiward/baselines/<api>.traffic.json`, next to the [baseline](conf
 | `--api <id>` | Only this API from `.apiward.yaml`. Can be repeated |
 | `--server <url>` | Where the API was called |
 | `--proxy <url>` | Forward requests to this address, instead of reading a recording |
-| `--port`, `--host`, `--max-body <MB>` | With `--proxy`: 4020, `127.0.0.1` and 10. Larger bodies are forwarded, but not looked into |
+| `--port`, `--host`, `--max-body <MB>` | With `--proxy`: `APIWARD_PORT` or 4020, `127.0.0.1` and 10. Larger bodies are forwarded, but not looked into |
 | `--write-baseline` | Accept what is wrong now |
 | `--format <text\|json\|sarif\|junit>` | `json` also has how much was covered, as `traffic` |
 | `--output <file>` | Write the report to a file |
