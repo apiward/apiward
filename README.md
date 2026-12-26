@@ -69,6 +69,7 @@ npx apiward verify traffic.har --spec openapi.yaml   # does the real API do what
 npx apiward retirement traffic.har        # who still calls the APIs that you deprecated?
 npx apiward attest --base v1.4.0 --output apiward-manifest.json  # write down exactly what passed, for a release
 npx apiward cases openapi.yaml            # requests at the limits of the description, to test the API with
+npx apiward access openapi.yaml           # which operations are public, and which credentials the others need
 npx apiward mcp                           # MCP server that an AI agent starts: check, diff and explain
 npx apiward check --format sarif          # for GitHub code scanning (also: json, junit)
 npx apiward check --fix                   # correct misspelled fields and other clear mistakes

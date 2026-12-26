@@ -89,6 +89,8 @@ async function main(argv: string[]): Promise<number> {
       return runDiff(rest, values);
     case "tools":
       return runTools(rest, values);
+    case "access":
+      return runAccess(rest, values);
     case "cases":
       return runCases(rest, values);
     case "verify":
@@ -681,6 +683,23 @@ async function runTools(files: string[], opts: CheckFlags): Promise<number> {
   if (opts.output !== undefined) await writeFile(resolve(cwd, opts.output), out);
   else process.stdout.write(out);
   return sizes.some((s) => s.failed) ? 3 : sizes.some((s) => s.overLimit) ? 1 : 0;
+}
+
+/** Which credentials each operation asks for. */
+async function runAccess(files: string[], opts: CheckFlags): Promise<number> {
+  const format = opts.format ?? "text";
+  if (!["text", "json"].includes(format)) throw new UsageError(`unknown format for access: ${format}`);
+  if (files.length > 0 && opts.api !== undefined) throw new UsageError("--api selects APIs from .apiward.yaml; don't combine it with file arguments");
+  if (files.length > 0 && opts.base !== undefined) throw new UsageError("--base compares the APIs from .apiward.yaml; don't combine it with file arguments");
+  const cwd = process.cwd();
+  const apis = await namedApis(files, opts);
+  const config = opts.base === undefined ? undefined : await loadProject(opts);
+  const { accessText, readAccess } = await import("./access.ts");
+  const reports = await readAccess(apis, packs, host, opts.base === undefined || config === undefined ? undefined : { config, base: revision(opts.base) });
+  const out = format === "json" ? `${JSON.stringify({ version: 1, apis: reports }, null, 2)}\n` : accessText(reports, opts.base);
+  if (opts.output !== undefined) await writeFile(resolve(cwd, opts.output), out);
+  else process.stdout.write(out);
+  return reports.some((r) => r.failed) ? 3 : 0;
 }
 
 /** Requests at the limits of a contract. They go to stdout alone, so that they can be piped. */

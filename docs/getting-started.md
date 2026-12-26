@@ -194,6 +194,7 @@ It runs both checks and writes one comment, as on this [example pull request](ht
 - Let clients start before the API exists, with [a mock](mock.md): `npx apiward mock openapi.yaml`
 - Check that the real API does what the contract says, with [the traffic of your tests](verify.md): `npx apiward verify traffic.har`
 - Test the API at the limits of its contract, with [generated requests](cases.md): `npx apiward cases openapi.yaml`
+- See which operations are public and [what the others need](access.md): `npx apiward access openapi.yaml`
 - Show the API to its readers, with [documentation in your own pages](embed.md)
 - Turn your API style guide into [rules](rules.md)
 - [Use or convert a Spectral ruleset](from-spectral.md)

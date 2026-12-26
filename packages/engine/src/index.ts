@@ -1,4 +1,5 @@
 export * from "./model.ts";
+export * from "./access.ts";
 export * from "./issue.ts";
 export * from "./host.ts";
 export * from "./format.ts";

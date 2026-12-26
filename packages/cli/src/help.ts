@@ -174,6 +174,21 @@ export const COMMANDS: Readonly<Record<string, CommandHelp>> = {
     exit: "0 the files are the same · 1 they are not · 3 tool or input error, or not a manifest",
     guide: "attest.md",
   },
+  access: {
+    takes: "[files...]",
+    short: "Which operations are public, and what the others need",
+    about: "Lists the security schemes and scopes that each operation of an OpenAPI description asks for, with what it\ninherits from the whole API. With --base, it also says what changed. Public isn't wrong: it is for you to compare\nwith what you intended.",
+    options: [
+      API,
+      ["--base <git-ref>", "Also what changed since this revision (e.g. origin/main); needs .apiward.yaml"],
+      ["--format <text|json>", "Output format (default: text)"],
+      TO_FILE,
+      CONFIG,
+    ],
+    examples: [["apiward access openapi.yaml", "One file"], ["apiward access --base origin/main", "The project's APIs, before a merge"]],
+    exit: "0 listed · 3 tool, input or config error",
+    guide: "access.md",
+  },
   cases: {
     takes: "[files...]",
     short: "Requests to test an API with, made from its contract",
