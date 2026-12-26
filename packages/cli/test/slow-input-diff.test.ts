@@ -106,4 +106,13 @@ describe("text made to be slow: changes", () => {
     const { changes, toolErrors } = quick("variants", () => diffApis(b, a, openapiPack), 3000);
     assert.deepEqual([toolErrors, changes], [[], []]);
   });
+
+  it("thousands of levels that aren't components", async () => {
+    const N = 64_000;
+    const load = (own: object) => openapiPack.assemble("mem:///a.json", new MemoryHost({ "mem:///a.json": JSON.stringify({ openapi: "3.1.0", info: { title: "A", version: "1" }, paths: { "/a": { get: { responses: { 200: { description: "", content: { "application/json": { schema: { $ref: "#/x-s/S0" } } } } } } } }, "x-s": Object.fromEntries(Array.from({ length: N }, (_, i) => [`S${i}`, { ...own, ...(i < N - 1 ? { properties: { next: { $ref: `#/x-s/S${i + 1}` } } } : {}) }])) }) }));
+    const [a, b, c, d] = [await load({ description: "a" }), await load({ description: "b" }), await load({ maxLength: 1 }), await load({ maxLength: 2 })];
+    assert.deepEqual(quick("descriptions", () => diffApis(a, b, openapiPack), 4000).changes, []);
+    // Each change has the whole way to it, which would be billions of names
+    assert.match(quick("changes", () => diffApis(c, d, openapiPack), 4000).toolErrors[0] ?? "", /too many/);
+  });
 });
