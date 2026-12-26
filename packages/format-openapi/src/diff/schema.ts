@@ -738,11 +738,15 @@ interface Edge {
   readonly ignore?: ReadonlySet<string>;
 }
 
+/** A change that is only one if something changed in these pairs, such as those in `not`. Comparing them at once could be too deep for the stack. */
+type LocalChange = SchemaChange & { readonly when?: readonly Edge[] };
+
 /** What comparing one pair of schemas finds: its own changes, and the sub-schema pairs to compare. */
 interface PairResult {
   readonly b: Located;
   readonly a: Located;
-  readonly local: SchemaChange[];
+  /** Read by `localOf`, which knows whether something changed in the conditions. */
+  local: LocalChange[];
   readonly children: Edge[];
   /** Pairs that only count together, such as those in `not`: what can't be followed there has to be said too. */
   readonly inside: Edge[];
@@ -752,6 +756,18 @@ interface PairResult {
   lost?: { readonly before: Located; readonly after: Located };
   /** False while the pair is being compared: a recursive schema can get back to it. */
   done: boolean;
+}
+
+type Verdicts = PairMemo<{ readonly changed: boolean }>;
+
+/** A pair on the way to a change, with the one that led to it. */
+interface Item {
+  readonly b: Located;
+  readonly a: Located;
+  readonly from: Item | undefined;
+  /** Kinds of changes to leave out in this pair and below it, and those only in the pair itself. */
+  readonly everywhere: ReadonlySet<string> | undefined;
+  readonly ignore?: ReadonlySet<string> | undefined;
 }
 
 /**
@@ -854,45 +870,57 @@ export class SchemaDiffer {
 
   /** True if anything below this pair changed. */
   hasChanges(b0: Located, a0: Located, dir: Dir, ignore?: ReadonlySet<string>): boolean {
-    let known = this.verdicts.get(ignore);
-    if (known === undefined) this.verdicts.set(ignore, (known = new PairMemo()));
-    /** The pairs on the way, each with the one that led to it. */
-    interface Item { readonly b: Located; readonly a: Located; readonly from: Item | undefined; readonly ignore?: ReadonlySet<string> | undefined }
-    const items: Item[] = [{ b: b0, a: a0, from: undefined }];
-    const same: PairResult[] = [];
+    const items: Item[] = [{ b: b0, a: a0, from: undefined, everywhere: ignore }];
+    const same: { readonly r: PairResult; readonly known: Verdicts }[] = [];
     const seen = new PairGuard();
     let complete = true;
     for (const item of items) {
       this.step(CHEAP_STEP);
       const r = this.pair(item.b, item.a, dir);
+      const known = this.verdictsFor(item.everywhere);
       const verdict = known.get(r.b.node, r.a.node, dir);
       if (verdict?.changed === false) continue;
       if (verdict?.changed === true && item.ignore === undefined) {
-        this.markChanged(known, item.from, dir);
-        known.set(derefPure(this.before, b0).node, derefPure(this.after, a0).node, dir, { changed: true });
+        this.markChanged(item.from, dir);
         return true;
       }
       // Two addresses that can't be followed: nothing says that they are the same
       const otherPlace = r.lost !== undefined && toValue(r.lost.before.node) !== toValue(r.lost.after.node);
-      if (otherPlace || r.local.some((c) => ignore?.has(c.kind) !== true && item.ignore?.has(c.kind) !== true)) {
-        this.markChanged(known, item, dir);
+      if (otherPlace || r.local.some((c) => c.when === undefined && item.everywhere?.has(c.kind) !== true && item.ignore?.has(c.kind) !== true)) {
+        this.markChanged(item, dir);
         return true;
       }
-      if (!seen.enter(r.b.node, r.a.node)) continue;
+      if (!seen.enter(r.b.node, r.a.node, item.everywhere === undefined ? "" : "ignoring")) continue;
       // It is being compared at the moment: what it is made of isn't all known
       if (!r.done) complete = false;
-      if (item.ignore === undefined) same.push(r);
-      for (const e of r.children) items.push({ b: e.b, a: e.a, from: item, ignore: e.ignore });
+      if (item.ignore === undefined) same.push({ r, known });
+      for (const e of r.children) items.push({ b: e.b, a: e.a, from: item, everywhere: item.everywhere, ignore: e.ignore });
+      // In a condition, each change counts
+      for (const c of r.local) for (const e of c.when ?? []) items.push({ b: e.b, a: e.a, from: item, everywhere: undefined });
     }
-    if (complete) for (const r of same) known.set(r.b.node, r.a.node, dir, { changed: false });
+    if (complete) for (const { r, known } of same) known.set(r.b.node, r.a.node, dir, { changed: false });
     return false;
   }
 
   /** What `hasChanges` found, by the kinds that it ignored. Many schemas can lead to the same ones. */
-  private readonly verdicts = new Map<ReadonlySet<string> | undefined, PairMemo<{ readonly changed: boolean }>>();
+  private readonly verdicts = new Map<ReadonlySet<string> | undefined, Verdicts>();
 
-  private markChanged(known: PairMemo<{ readonly changed: boolean }>, last: { readonly b: Located; readonly a: Located; readonly from: unknown } | undefined, dir: Dir): void {
-    for (let i = last; i !== undefined; i = i.from as typeof last) known.set(derefPure(this.before, i.b).node, derefPure(this.after, i.a).node, dir, { changed: true });
+  private verdictsFor(ignored: ReadonlySet<string> | undefined): Verdicts {
+    let known = this.verdicts.get(ignored);
+    if (known === undefined) this.verdicts.set(ignored, (known = new PairMemo()));
+    return known;
+  }
+
+  /** The changes of a pair itself. */
+  private localOf(r: PairResult, dir: Dir): readonly SchemaChange[] {
+    if (r.local.some((c) => c.when !== undefined)) {
+      r.local = r.local.flatMap(({ when, ...c }) => (when === undefined || when.some((e) => this.hasChanges(e.b, e.a, dir)) ? [c] : []));
+    }
+    return r.local;
+  }
+
+  private markChanged(last: Item | undefined, dir: Dir): void {
+    for (let i = last; i !== undefined; i = i.from) this.verdictsFor(i.everywhere).set(derefPure(this.before, i.b).node, derefPure(this.after, i.a).node, dir, { changed: true });
   }
 
   private step(cost: number): void {
@@ -938,7 +966,8 @@ export class SchemaDiffer {
           anchor = name;
         }
         const ignore = item.ignore;
-        const local = ignore === undefined ? r.local : r.local.filter((c) => !ignore.has(c.kind));
+        const all = this.localOf(r, dir);
+        const local = ignore === undefined ? all : all.filter((c) => !ignore.has(c.kind));
         if (anchoring) visited.push(r);
         if (!visit(local, prefix, anchor)) return;
         for (const e of anchoring ? (r.changed ?? r.children) : r.children) {
@@ -1412,7 +1441,7 @@ export class SchemaDiffer {
         if (pairs === undefined) {
           if (json(toValue(x.node)) !== json(toValue(y.node))) changed(`${kw} changed`);
         } else if (holds === "condition" || holds === "conditions") {
-          if (pairs.some((e) => this.hasChanges(e.b, e.a, dir))) changed(`changed its \`${kw}\` condition`);
+          out.push({ kind: "constraint-changed", path: [], detail: `changed its \`${kw}\` condition`, before: x.layer, after: y.layer, when: pairs });
           inside.push(...pairs);
         } else children.push(...pairs);
       }

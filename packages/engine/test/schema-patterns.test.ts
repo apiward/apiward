@@ -105,15 +105,43 @@ describe("a value that a schema meets again and again", () => {
     const [error, ...others] = all({ $ref: "#/$defs/A" }, 1, { A: { $ref: "#/$defs/B" }, B: { $ref: "#/$defs/A" } });
     assert.match(error ?? "", /infinite loop/);
     assert.deepEqual(others, []);
-    // Four references for each level: too many to look at all of them, but the rest is still checked
+    // Four references for each level: more than the stack has room for at once
     const T = { allOf: [{ $ref: "#/$defs/U" }] };
     const U = { $ref: "#/$defs/V" };
-    const V = { properties: { a: { $ref: "#/$defs/W" } } };
-    let value: object = {};
-    for (let i = 0; i < 200; i++) value = { a: value };
+    const V = { properties: { a: { $ref: "#/$defs/W" }, n: { type: "integer" } } };
+    let value: object = { n: "bad" };
+    for (let i = 0; i < 400; i++) value = { a: value };
     const errors = all({ allOf: [{ $ref: "#/$defs/T" }], properties: { z: { type: "string" } }, unevaluatedProperties: false }, { ...value, z: 1, other: 1 }, { T, U, V, W: { $ref: "#/$defs/T" } });
     assert.equal(errors.length, 3, errors.join("\n"));
-    assert.match(errors.join("\n"), /z[^]*must be string[^]*other[^]*can't be checked completely, because it is nested too deeply/);
+    assert.match(errors.join("\n"), /z[^]*must be string[^]*other[^]*n must be integer/);
+    // Whether one of several fits has to be known at once, so there it can't be told
+    const guessed = all({ anyOf: [{ $ref: "#/$defs/T" }, { required: ["b"] }] }, value, { T, U, V, W: { $ref: "#/$defs/T" } });
+    assert.deepEqual([guessed.length, /can't be checked completely, because it is nested too deeply/.test(guessed[0] ?? "")], [1, true]);
+    // A circle far inside is still one
+    assert.match(all({ $ref: "#/$defs/T" }, value, { T, U, V: { properties: { ...V.properties, n: { $ref: "#/$defs/X" } } }, W: { $ref: "#/$defs/T" }, X: { $ref: "#/$defs/X" } }).join("\n"), /infinite loop/);
+  });
+
+  it("says that a name is wrong, and not its value, at any depth", () => {
+    const $defs = { T: { allOf: [{ $ref: "#/$defs/U" }] }, U: { propertyNames: { $ref: "#/$defs/N" }, properties: { a: { $ref: "#/$defs/T" } } }, N: { pattern: "^[a-z]+$" } };
+    let value: object = { B1: 1 };
+    for (let i = 0; i < 260; i++) {
+      const errors = all({ $ref: "#/$defs/T" }, value, $defs);
+      assert.deepEqual([errors.length, /property name "B1" must match pattern/.test(errors[0] ?? "")], [1, true], `${i} levels: ${errors.join()}`);
+      value = { a: value };
+    }
+  });
+
+  it("keeps little of what is wide and nested deeply", () => {
+    const T = { allOf: [{ $ref: "#/$defs/U" }] };
+    const U = { additionalProperties: { $ref: "#/$defs/V" } };
+    let value: object = Object.fromEntries(Array.from({ length: 100_000 }, (_, i) => [`p${i}`, i % 50_000 === 7 ? { n: 1 } : {}]));
+    for (let i = 0; i < 190; i++) value = { a: value };
+    const node = fromValue(value);
+    const compiled = compileSchema({ $ref: "#/$defs/T", $defs: { T, U, V: { $ref: "#/$defs/T", properties: { n: { type: "string" } } } } }, { dialect: "2020-12", baseUri: "mem:///a.json" });
+    const before = process.memoryUsage().heapUsed;
+    const errors = compiled.validate(node);
+    assert.ok(process.memoryUsage().heapUsed - before < 150_000_000);
+    assert.deepEqual(errors.map((e) => [e.instancePointer.length, e.instancePointer.at(-2), e.message]), ["p7", "p50007"].map((p) => [192, p, "must be string (got integer)"]));
   });
 
   it("is still checked where it is nested deeply", () => {
