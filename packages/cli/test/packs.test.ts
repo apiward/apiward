@@ -64,8 +64,9 @@ describe("rule packs (extends: local paths and npm, apiward.lock)", () => {
   it("pins the folders and rulesets that an npm pack extends, also what those extend", () => {
     const rules = (severity: string) => `rules:\n  a/x: { given: "$.info", severity: ${severity}, message: x, then: { field: title, function: truthy } }\n`;
     const npm = "node_modules/nested";
+    const runsModules = Number(process.versions.node.split(".")[0]) >= 26;
     write(`${npm}/package.json`, '{ "name": "nested", "version": "1.0.0" }');
-    write(`${npm}/apiward-pack.yaml`, "name: nested\nversion: 1.0.0\nextends: [./a, ./style.yaml]\nrules:\n  nested/m: { module: './own/m%201.js#v1' }\n");
+    write(`${npm}/apiward-pack.yaml`, "name: nested\nversion: 1.0.0\nextends: [./a, ./style.yaml]\n" + (runsModules ? "rules:\n  nested/m: { module: './own/m%201.js#v1' }\n" : ""));
     const module = (body: string) => `export default { id: "nested/m", why: "x", message: "x", given: { type: "Info" }, check: () => { ${body} } };\n`;
     write(`${npm}/own/m 1.js`, module(""));
     write(`${npm}/a/apiward-pack.yaml`, "name: a\nversion: 1.0.0\nextends: [../b/apiward-pack.yaml]\n");
@@ -77,7 +78,7 @@ describe("rule packs (extends: local paths and npm, apiward.lock)", () => {
     const check = () => run("check", "--config", "nested");
     assert.match(check().stderr, /wrote apiward\.lock/);
     assert.equal(check().status, 0);
-    for (const [file, was, now] of [["b/apiward-pack.yaml", rules("warn"), rules("off")], ["style.yaml", style("warn"), style("off")], ["own/m 1.js", module(""), module("return;")]] as const) {
+    for (const [file, was, now] of [["b/apiward-pack.yaml", rules("warn"), rules("off")], ["style.yaml", style("warn"), style("off")], ...(runsModules ? [["own/m 1.js", module(""), module("return;")] as const] : [])] as const) {
       const text = file !== "b/apiward-pack.yaml" ? [was, now] : [was, now].map((r) => `name: b\nversion: 1.0.0\n${r}`);
       write(`${npm}/${file}`, text[1] as string);
       const r = check();
