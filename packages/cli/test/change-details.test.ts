@@ -147,7 +147,7 @@ describe("the old and new value of a change", () => {
   it("none where there is no single value, or it can't be given as it is", async () => {
     const without = async (before: Json, after: Json, kind: string) => assert.deepEqual(await schemas(before, after), [[kind, undefined]]);
     await without({ type: "string", allOf: [{ pattern: "a" }, { pattern: "b" }] }, { type: "string", pattern: "a" }, "pattern-changed");
-    await without({ type: "integer", allOf: [{ multipleOf: 2 }, { multipleOf: 3 }] }, { type: "integer", multipleOf: 4 }, "constraint-tightened");
+    await without({ type: "integer", allOf: [{ multipleOf: 2 }, { multipleOf: 3 }] }, { type: "integer", multipleOf: 4 }, "constraint-changed");
     await without({ default: "a" }, { default: "a".repeat(10_001) }, "default-changed");
     await without({ enum: ["a"] }, { enum: ["a", "b".repeat(10_001)] }, "enum-value-added");
     await without({ type: "integer" }, { type: "integer", maximum: 2 ** 60 }, "constraint-tightened");

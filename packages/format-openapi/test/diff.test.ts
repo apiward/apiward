@@ -723,6 +723,10 @@ describe("openapi diff: the same, written in another way", () => {
   table([
     ["minLength 0", small(request(string)), small(request({ type: "string", minLength: 0 })), []],
     ["minItems 0", small(request(list({}))), small(request(list({ minItems: 0 }))), []],
+    ["several multipleOf are one", small(request({ type: "integer", allOf: [{ multipleOf: 2 }, { multipleOf: 3 }] })), small(request({ type: "integer", multipleOf: 6 })), []],
+    ["the second multipleOf counts", small(request({ type: "integer", allOf: [{ multipleOf: 2 }, { multipleOf: 3 }] })), small(request({ type: "integer", allOf: [{ multipleOf: 2 }, { multipleOf: 9 }] })), ["breaking constraint-tightened POST /p request application/json"]],
+    ["neither multipleOf divides the other", small(request({ type: "integer", allOf: [{ multipleOf: 2 }, { multipleOf: 3 }] })), small(request({ type: "integer", multipleOf: 4 })), ["breaking constraint-changed POST /p request application/json"]],
+    ["multipleOf with decimals", small(request({ type: "number", allOf: [{ multipleOf: 0.25 }, { multipleOf: 0.1 }] })), small(request({ type: "number", multipleOf: 0.5 })), []],
     ["minLength 1 is a limit", small(request(string)), small(request({ type: "string", minLength: 1 })), ["breaking constraint-tightened POST /p request application/json"]],
     ["minContains 1 is what contains means", small(request(list({ contains: string }))), small(request(list({ contains: string, minContains: 1 }))), []],
     ["minContains 0 allows more", small(request(list({ contains: string }))), small(request(list({ contains: string, minContains: 0 }))), ["safe constraint-loosened POST /p request application/json"]],
