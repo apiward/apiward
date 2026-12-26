@@ -106,4 +106,20 @@ describe("text made to be slow: changes", () => {
     const { changes, toolErrors } = quick("variants", () => diffApis(b, a, openapiPack), 3000);
     assert.deepEqual([toolErrors, changes], [[], []]);
   });
+
+  it("many changes in the inline schemas of many operations are all listed", async () => {
+    const schema = (n: number) => Array.from({ length: 8 }, (_, i) => i).reduce<object>((inner, i) => ({ type: "object", properties: { [`l${i}`]: inner } }), { type: "object", properties: Object.fromEntries(Array.from({ length: 60 }, (_, i) => [`p${i}`, { type: "string", maxLength: n, minLength: 10 - n, pattern: `^${n}` }])) });
+    const load = (n: number) => openapiPack.assemble("mem:///a.json", new MemoryHost({ "mem:///a.json": JSON.stringify({ openapi: "3.1.0", info: { title: "A", version: "1" }, paths: Object.fromEntries(Array.from({ length: 200 }, (_, i) => [`/a${i}`, { get: { responses: { 200: { description: "", content: { "application/json": { schema: schema(n) } } } } } }])) }) }));
+    const { changes, toolErrors } = diffApis(await load(8), await load(9), openapiPack);
+    assert.deepEqual([toolErrors, changes.length], [[], 200 * 60 * 3]);
+  });
+
+  it("thousands of levels that aren't components", async () => {
+    const N = 64_000;
+    const load = (own: object) => openapiPack.assemble("mem:///a.json", new MemoryHost({ "mem:///a.json": JSON.stringify({ openapi: "3.1.0", info: { title: "A", version: "1" }, paths: { "/a": { get: { responses: { 200: { description: "", content: { "application/json": { schema: { $ref: "#/x-s/S0" } } } } } } } }, "x-s": Object.fromEntries(Array.from({ length: N }, (_, i) => [`S${i}`, { ...own, ...(i < N - 1 ? { properties: { next: { $ref: `#/x-s/S${i + 1}` } } } : {}) }])) }) }));
+    const [a, b, c, d] = [await load({ description: "a" }), await load({ description: "b" }), await load({ maxLength: 1 }), await load({ maxLength: 2 })];
+    assert.deepEqual(quick("descriptions", () => diffApis(a, b, openapiPack), 4000).changes, []);
+    // Each change has the whole way to it, which would be billions of names
+    assert.match(quick("changes", () => diffApis(c, d, openapiPack), 4000).toolErrors[0] ?? "", /too many/);
+  });
 });

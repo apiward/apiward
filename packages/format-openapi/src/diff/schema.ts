@@ -40,6 +40,8 @@ const SPARE_LAYERS = 2_000_000;
  * More for a large description: Microsoft Graph (26 MB) needs 300,000. */
 const MIN_STEPS = 400_000;
 const STEPS_PER_CHARACTER = 0.1;
+/** Names on the ways to all changes together, which need memory. */
+const MOST_NAMES = 10_000_000;
 /** A pair that was compared before. */
 const CHEAP_STEP = 0.02;
 /** The same, on the way through all parts of a schema to report their changes. */
@@ -741,6 +743,18 @@ interface Edge {
 /** A change that is only one if something changed in these pairs, such as those in `not`. Comparing them at once could be too deep for the stack. */
 type LocalChange = SchemaChange & { readonly when?: readonly Edge[] };
 
+/** The names that lead to a schema. Only written out for a change, as there can be thousands of levels. */
+interface Way {
+  readonly up: Way | undefined;
+  readonly names: readonly string[];
+}
+
+function namesOf(way: Way | undefined): readonly string[] {
+  const parts: (readonly string[])[] = [];
+  for (let w = way; w !== undefined; w = w.up) parts.push(w.names);
+  return parts.reverse().flat();
+}
+
 /** What comparing one pair of schemas finds: its own changes, and the sub-schema pairs to compare. */
 interface PairResult {
   readonly b: Located;
@@ -783,6 +797,7 @@ export class SchemaDiffer {
   /** Nested shared components already reported, per direction, across all operations. */
   private readonly anchored = new PairGuard();
   private spareSteps = MIN_STEPS;
+  private spareNames = MOST_NAMES;
   /** Compared components with a `discriminator`: a value can be any schema that extends them with `allOf`. */
   private readonly parents: { readonly b: Located; readonly a: Located; readonly dir: Dir }[] = [];
   /** References that lead nowhere in either version, so that what is behind them wasn't compared. */
@@ -804,7 +819,11 @@ export class SchemaDiffer {
     const name = this.componentName(derefPure(this.after, a0), this.after);
     // Switching from one component to another is a change of this use only
     const component = name !== undefined && name === this.componentName(derefPure(this.before, b0), this.before) ? { component: name } : {};
-    this.walk(b0, a0, dir, true, (local, prefix, anchor) => {
+    this.walk(b0, a0, dir, true, (local, way, anchor) => {
+      if (local.length === 0) return true;
+      const prefix = namesOf(way);
+      this.spareNames -= prefix.length * local.length;
+      if (this.spareNames < 0) throw new DiffProblem("too many schemas changed that are nested very deeply, so that there is no room for the ways to all of them");
       this.step(local.length * CHANGE_STEP);
       for (const c of local) {
         const path = prefix.length === 0 ? c.path : [...prefix, ...c.path];
@@ -933,14 +952,14 @@ export class SchemaDiffer {
     a0: Located,
     dir: Dir,
     anchoring: boolean,
-    visit: (local: readonly SchemaChange[], prefix: readonly string[], anchor: string | undefined) => boolean,
+    visit: (local: readonly SchemaChange[], way: Way | undefined, anchor: string | undefined) => boolean,
   ): void {
     const seen = new PairGuard();
     const visited: PairResult[] = [];
     /** Which pairs lead to one, also when it was seen before. */
     const from = new Map<PairResult, PairResult[]>();
-    type Item = { parent?: PairResult; b: Located; a: Located; prefix: readonly string[]; anchor: string | undefined; depth: number; ignore?: ReadonlySet<string> };
-    let queue: Item[] = [{ b: b0, a: a0, prefix: [], anchor: undefined, depth: 0 }];
+    type Item = { parent?: PairResult; b: Located; a: Located; way: Way | undefined; anchor: string | undefined; depth: number; ignore?: ReadonlySet<string> };
+    let queue: Item[] = [{ b: b0, a: a0, way: undefined, anchor: undefined, depth: 0 }];
     while (queue.length > 0) {
       const next: Item[] = [];
       for (const item of queue) {
@@ -958,20 +977,20 @@ export class SchemaDiffer {
         }
         this.note(r, dir);
         if (anchoring && get(r.b.node, "discriminator") !== undefined) this.parents.push({ b: r.b, a: r.a, dir });
-        let { prefix, anchor } = item;
+        let { way, anchor } = item;
         const name = anchoring && item.depth > 0 ? this.componentName(r.a, this.after) : undefined;
         if (name !== undefined) {
           if (!this.anchored.enter(r.b.node, r.a.node, dir)) continue; // reported from an earlier operation
-          prefix = [];
+          way = undefined;
           anchor = name;
         }
         const ignore = item.ignore;
         const all = this.localOf(r, dir);
         const local = ignore === undefined ? all : all.filter((c) => !ignore.has(c.kind));
         if (anchoring) visited.push(r);
-        if (!visit(local, prefix, anchor)) return;
+        if (!visit(local, way, anchor)) return;
         for (const e of anchoring ? (r.changed ?? r.children) : r.children) {
-          next.push({ ...(anchoring ? { parent: r } : {}), b: e.b, a: e.a, prefix: [...prefix, ...e.prefix], anchor, depth: item.depth + 1, ...(e.ignore ? { ignore: e.ignore } : {}) });
+          next.push({ ...(anchoring ? { parent: r } : {}), b: e.b, a: e.a, way: e.prefix.length === 0 ? way : { up: way, names: e.prefix }, anchor, depth: item.depth + 1, ...(e.ignore ? { ignore: e.ignore } : {}) });
         }
       }
       queue = next;
