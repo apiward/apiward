@@ -521,3 +521,85 @@ describe("mock with state: other contracts", () => {
     assert.equal(found.answer({ path: "/me", query: "__session=a%40b", headers: { prefer: "session=user@example.com" }, body: "" }).status, 200);
   });
 });
+
+describe("mock with state: what a contract can look like", () => {
+  const param = (name: string) => ({ name, in: "path", required: true, schema: { type: "string" } });
+  const one = (schema: object, { body = { type: "object" }, put = { 200: { description: "OK", ...json(ref("T")) } } }: Json = {}) => ({ schemas: { T: schema }, item: { parameters: [param("name")], get: { responses: { 200: { description: "OK", ...json(ref("T")) } } }, put: { requestBody: json(body), responses: put }, patch: { requestBody: json({ type: "object" }), responses: { 200: { description: "OK", ...json(ref("T")) } } } } });
+  const at = (schema: object, more: object = {}) => {
+    const { schemas, item } = one(schema, more);
+    return mockOf({ "/secrets/{name}": item }, { schemas });
+  };
+
+  it("`data` isn't always a wrapper", async () => {
+    for (const [type, value] of [[{ type: "string" }, "hunter2"], [{ type: "array", items: { type: "integer" } }, [1, 2, 3]]] as const) {
+      const { call } = await at({ type: "object", required: ["data"], properties: { data: type, version: { type: "integer" } } });
+      call("PUT", "/secrets/a", { data: value, version: 3 });
+      assert.deepEqual(call("GET", "/secrets/a").json, { data: value, version: 3 });
+      assert.deepEqual(call("PUT", "/secrets/a", { data: value }).json, { data: value });
+    }
+  });
+
+  it("the parent can have the name of the id", async () => {
+    const T = { type: "object", properties: { id: { type: "string" }, name: { type: "string" } } };
+    const { item } = one(T);
+    const { call } = await mockOf({ "/orders/{id}/items/{itemId}": { ...item, parameters: [param("id"), param("itemId")] } }, { schemas: { T } });
+    for (const body of [{ id: "i1", name: "n" }, { name: "n" }, { id: "i1", name: "n" }]) {
+      const put = call("PUT", "/orders/o1/items/i1", body);
+      assert.deepEqual([put.json, told(put)], [{ id: "i1", name: "n" }, []]);
+    }
+  });
+
+  it("a PUT takes away what has no name in the contract, too", async () => {
+    for (const schema of [{ type: "object", additionalProperties: { type: "string" } }, { type: "object", properties: { created: { type: "string", readOnly: true }, x: { type: "string" } } }]) {
+      const { call } = await at(schema);
+      call("PUT", "/secrets/a", { x: "1", y: "2" });
+      call("PUT", "/secrets/a", { x: "3" });
+      assert.deepEqual(call("GET", "/secrets/a").json, { x: "3" });
+    }
+  });
+
+  it("a PUT takes away all that isn't needed of very many", async () => {
+    const names = Array.from({ length: 60 }, (_, i) => `p${i}`);
+    const properties = Object.fromEntries(names.map((n) => [n, { type: "integer" }]));
+    const { call } = await at({ type: "object", required: names.filter((_, i) => i % 4 === 0), properties }, { body: { type: "object", properties } });
+    call("PUT", "/secrets/a", Object.fromEntries(names.map((n, i) => [n, i])));
+    call("PUT", "/secrets/a", {});
+    assert.deepEqual(call("GET", "/secrets/a").json, Object.fromEntries(names.flatMap((n, i) => (i % 4 === 0 ? [[n, i]] : []))));
+  });
+
+  it("only the GET wraps it", async () => {
+    const T = { type: "object", required: ["id", "name"], properties: { id: { type: "string" }, name: { type: "string" } } };
+    const links = { l: { operationId: "getJob", parameters: { id: "$response.body#/id" } } };
+    const { call } = await mockOf({ "/jobs": { post: { responses: { 202: { description: "Started", links, ...json(ref("T")) } } } }, "/jobs/{id}": { parameters: [param("id")], get: { operationId: "getJob", responses: { 200: { description: "OK", ...json({ type: "object", required: ["data"], properties: { data: ref("T") } }) } } } } }, { schemas: { T } });
+    for (let i = 0; i < 3; i++) {
+      const made = call("POST", "/jobs").json;
+      assert.deepEqual(call("GET", `/jobs/${made.id}`).json, { data: made });
+    }
+  });
+
+  it("null in a PATCH doesn't break one of several shapes, and works next to a wrapper", async () => {
+    const pet = (kind: string, own: string, type: string) => ({ type: "object", required: ["kind", own], additionalProperties: false, properties: { kind: { const: kind }, [own]: { type }, note: { type: "string" } } });
+    const { call } = await at({ oneOf: [pet("cat", "claws", "integer"), pet("dog", "bark", "string")] });
+    call("PUT", "/secrets/a", { kind: "dog", bark: "woof", note: "n" });
+    assert.deepEqual(call("PATCH", "/secrets/a", { bark: null, note: null }).json, { kind: "dog", bark: "woof" });
+    assert.deepEqual(call("GET", "/secrets/a").json, { kind: "dog", bark: "woof" });
+
+    const wrapped = await at({ type: "object", required: ["data"], properties: { data: { type: "object", properties: { title: { type: "string" } } }, meta: { type: "object", required: ["a"], properties: { a: { type: "integer" }, b: { type: "integer" } } } } });
+    wrapped.call("PUT", "/secrets/a", { data: { title: "n" }, meta: { a: 1, b: 2 } });
+    assert.deepEqual(wrapped.call("PATCH", "/secrets/a", { data: { title: "m" }, meta: { a: 5 } }).json, { data: { title: "m" }, meta: { a: 5, b: 2 } });
+    assert.deepEqual(wrapped.call("PATCH", "/secrets/a", { data: { title: "k" }, meta: null }).json, { data: { title: "k" } });
+  });
+
+  it("a value that the resource can't have is said", async () => {
+    const { call } = await at({ type: "object", properties: { n: { type: "integer", minimum: 1 }, lines: { type: "array", items: { type: "object", required: ["id"], properties: { id: { type: "string" } } } } } });
+    assert.deepEqual(told(call("PUT", "/secrets/a", { n: 5, lines: [{}] })), []);
+    const patched = call("PATCH", "/secrets/a", { n: 0 });
+    assert.deepEqual([told(patched), patched.json.n >= 1], [['What was sent for "n" doesn\'t fit the schema of the resource, so the mock changed it'], true]);
+  });
+
+  it("201 is only for a new one, also next to 2XX", async () => {
+    const ok = { description: "OK", ...json(ref("T")) };
+    const { call } = await at({ type: "object", properties: { x: { type: "string" } } }, { put: { 201: ok, "2XX": ok } });
+    assert.deepEqual([call("PUT", "/secrets/a", { x: "1" }).status, call("PUT", "/secrets/a", { x: "2" }).status], [201, 200]);
+  });
+});

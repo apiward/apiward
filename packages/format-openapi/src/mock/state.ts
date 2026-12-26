@@ -133,6 +133,9 @@ export function rolesOf(operations: readonly Stateful[], places: Places): Map<St
     return byPathOnly !== undefined && hasId(byPathOnly.at, own) ? byPathOnly : (first ?? other ?? byPathOnly);
   };
 
+  /** The properties of a schema, and whether each is an object with properties itself. */
+  const propertiesOf = (schema: Place) => new Map([...descriptionsOf(places).of(schema).names].map(([name, all]) => [name, () => all.some((s) => descriptionsOf(places).of(s).names.size > 0)]));
+
   const roles = new Map<Stateful, Role>();
   const creations = [...byPath.values()].flatMap((methods) => {
     const post = methods.get("POST");
@@ -143,7 +146,7 @@ export function rolesOf(operations: readonly Stateful[], places: Places): Map<St
   const shownAt = (path: string): Pick<Role, "shown" | "wrapper"> => {
     const schema = resultOf(byPath.get(path)?.get("GET"));
     if (schema === undefined) return {};
-    const wrapper = wrapperIn(path, [...descriptionsOf(places).of(schema).names.keys()], made.get(path));
+    const wrapper = wrapperIn(path, propertiesOf(schema), made.get(path));
     return { shown: schema, ...(wrapper !== undefined ? { wrapper } : {}) };
   };
   for (const { post, creates } of creations) roles.set(post, { creates, ...shownAt(creates.at) });
@@ -193,13 +196,14 @@ const slotsIn = (written: unknown): Slot[] =>
 const WRAPPER = /^(?:data|result|item|payload)$/i;
 
 /** An order without an id can have a customer with one, but `data` or `order` at "/orders/{id}" is the order. */
-function wrapperIn(path: string, names: readonly string[], creation: Creation | undefined): string | undefined {
+function wrapperIn(path: string, properties: ReadonlyMap<string, () => boolean>, creation: Creation | undefined): string | undefined {
+  const names = [...properties.keys()];
   const [slot] = creation === undefined ? [] : slotsOf(creation, undefined);
   if (slot !== undefined && "path" in slot && names.includes(slot.path[0] as string)) return slot.path.length === 2 ? slot.path[0] : undefined;
   if (idAmong(path, names) !== undefined) return undefined;
   const collection = plainly(bare(path).split("/").at(-2) ?? "");
   // "companies" and `company` differ at the end
-  return names.find((name) => WRAPPER.test(name) || (name.length > 3 && collection.startsWith(plainly(name).slice(0, -1))));
+  return names.find((name) => (WRAPPER.test(name) || (name.length > 3 && collection.startsWith(plainly(name).slice(0, -1)))) && properties.get(name)?.() === true);
 }
 
 const plainly = (s: string) => s.replace(/[_\-.]/g, "").toLowerCase();

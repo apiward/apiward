@@ -21,6 +21,12 @@ export interface Situation {
   readonly label: string;
 }
 
+/** The resource itself, and what is around it, such as `meta` next to `data`. */
+interface Parts {
+  readonly core: Obj;
+  readonly around: Obj;
+}
+
 /** An answer to a POST, before it is sent. */
 interface Draft {
   readonly value: unknown;
@@ -29,8 +35,8 @@ interface Draft {
 
 /** Other data for a resource whose place is taken, before the mock counts: a schema can have only a few words or numbers. */
 const MOST_TRIES = 3;
-/** More than a session can have. */
-const MOST_COUNTED = 20_000;
+/** As many as a session can have. */
+const MOST_TAKEN = 10_000;
 /** Places where `null` was sent, each a question to the schema. */
 const MOST_NULLS = 30;
 
@@ -103,7 +109,9 @@ export class Memory {
       answer = warned(answer, "The session had this resource already, and now has the new one");
     }
     if (request.body !== "" && sent === undefined) answer = warned(answer, UNREAD, "body");
-    if (!session.set(keyOf(creation.at, values), JSON.stringify(this.completed(creation.at, values, this.resourceOf(answer.status, sent, draft.value))))) return full();
+    const { value, lost } = this.completed(creation.at, values, this.resourceOf(answer.status, sent, draft.value));
+    if (!session.set(keyOf(creation.at, values), JSON.stringify(value))) return full();
+    answer = this.told(answer, lost, sent);
     answer = { ...answer, headers: draft.headers, ...(draft.value !== undefined ? { body: `${JSON.stringify(draft.value, null, 2)}\n` } : {}) };
     const isSaid = headerOf(answer.headers, "location") !== undefined && !slots.some((s) => "header" in s && s.header === "location");
     return isSaid ? this.located(answer, request, `${this.base(request)}${creation.address(values)}`) : answer;
@@ -125,11 +133,24 @@ export class Memory {
     }
     const slot = slots.at(-1);
     if (slot === undefined) return;
-    for (const count of countedFrom(get(last, slot))) {
+    // Thousands can be taken, so each is only written into a copy to see whether it is free
+    const probe = { value: last.value === undefined ? undefined : (JSON.parse(JSON.stringify(last.value)) as unknown), headers: { ...last.headers } };
+    const write = (id: unknown) => {
+      if ("header" in slot) probe.headers[slot.header] = String(id);
+      else (at(probe.value, slot.path.slice(0, -1)) as Record<string, unknown>)[slot.path.at(-1) as string] = id;
+    };
+    let taken = 0;
+    for (const { make, most } of countedFrom(get(last, slot))) {
       let wrong = 0;
-      for (let n = Math.max(1, number); n < number + MOST_COUNTED && wrong < MOST_TRIES; n++) {
-        const next = put(last, slot, count(n));
-        if (!isFree(next)) continue;
+      const first = Math.max(1, number);
+      for (let n = first; n < first + most && taken < MOST_TAKEN && wrong < MOST_TRIES; n++) {
+        const id = make(n);
+        write(id);
+        if (!isFree(probe)) {
+          taken++;
+          continue;
+        }
+        const next = put(last, slot, id);
         if (isValid(next)) yield next;
         else wrong++;
       }
@@ -184,9 +205,10 @@ export class Memory {
     if (request.body !== "" && like?.value === undefined) return warned(usual, UNREAD, "body");
     const said = isObj(like?.value) ? this.placed({}, like.value) : (like?.value ?? {});
     const core = this.core(said);
-    const value = this.completed(where, values, isObj(said) && isObj(core) ? this.wrapped(said, this.placedAt(where, values, core, true)) : said);
-    const answer = this.show(request, like, value, code);
-    if (!isGood(answer)) return answer;
+    const { value, lost } = this.completed(where, values, isObj(said) && isObj(core) ? this.wrapped(said, this.placedAt(where, values, core, true)) : said);
+    const shown = this.show(request, like, value, code);
+    if (!isGood(shown)) return shown;
+    const answer = this.told(shown, lost, like?.value);
     if (!session.set(key, JSON.stringify(value))) return full();
     return answer.status === 201 && headerOf(answer.headers, "location") !== undefined ? this.located(answer, request, request.path) : answer;
   }
@@ -195,18 +217,19 @@ export class Memory {
     const { session, method, responses } = this.s;
     const type = mediaType(request.headers["content-type"]) ?? "";
     const old = this.core(before);
-    const sent = isObj(like?.value) ? this.sentParts(like.value) : undefined;
+    const sent = isObj(like?.value) ? this.partsOf(like.value) : undefined;
     if (sent === undefined || !isObj(before) || !isObj(old) || /json-patch/.test(type)) {
       return warned(this.show(request, like, before, responses.notNew()), "The mock can't use this body to change the resource, so it stays as it was", "body");
     }
-    const whole = (value: unknown) => this.wrapped({ ...before, ...sent.around }, value);
-    const changed = method === "PATCH" ? this.patched(old, sent.core, whole) : this.replaced(old, sent.core, whole, type);
+    const whole = method === "PATCH" ? this.patched(before, this.wrapped(sent.around, sent.core)) : this.replaced(before, old, sent, type);
     // It stays at its address
     const id = idAmong(where, Object.keys(old));
+    const changed = this.core(whole);
     const isMoved = id !== undefined && isObj(changed) && changed[id] !== old[id];
-    const next = this.completed(where, values, whole(isMoved ? { ...changed, [id]: old[id] } : changed));
-    const answer = this.show(request, like, next, responses.notNew());
-    if (!isGood(answer)) return answer;
+    const { value: next, lost } = this.completed(where, values, isMoved && isObj(whole) ? this.wrapped(whole, { ...changed, [id]: old[id] }) : whole);
+    const shown = this.show(request, like, next, responses.notNew());
+    if (!isGood(shown)) return shown;
+    const answer = this.told(shown, lost, like?.value);
     if (!session.set(key, JSON.stringify(next))) return full();
     return isMoved && Object.hasOwn(sent.core, id) ? warned(answer, `The mock keeps "${id}" as it was, as the resource stays at its address`, "body") : answer;
   }
@@ -229,14 +252,25 @@ export class Memory {
   }
 
   /** With everything that the resource needs, so that each request shows the same. What must not be shown stays in it. */
-  private completed(where: string, values: readonly string[], value: unknown): unknown {
+  private completed(where: string, values: readonly string[], value: unknown): { readonly value: unknown; readonly lost: readonly string[] } {
     const { places, role, wanted } = this.s;
     const { shown } = role;
-    if (shown === undefined) return value;
+    if (shown === undefined) return { value, lost: [] };
     const core = this.core(value);
     const own = isObj(value) && isObj(core) ? this.wrapped(value, this.placedAt(where, values, core)) : value;
     const check = (v: unknown) => this.errors(v).filter((e) => e.keyword !== "writeOnly");
-    return mend(own, check, () => places.schemas.generate(shown, { seed: wanted.seed, direction: "output", prefer: "generated", like: { value: own } }).value)?.value ?? own;
+    const mended = mend(own, check, () => places.schemas.generate(shown, { seed: wanted.seed, direction: "output", prefer: "generated", like: { value: own } }).value);
+    if (mended === undefined) return { value: own, lost: [] };
+    const [was, is] = [this.core(own), this.core(mended.value)];
+    return { value: mended.value, lost: isObj(was) && isObj(is) ? Object.keys(was).filter((key) => !isWithin(was[key], is[key])) : [] };
+  }
+
+  /** Says which values of the client didn't fit the resource. */
+  private told(answer: MockAnswer, lost: readonly string[], value: unknown): MockAnswer {
+    const sent = isObj(value) ? this.partsOf(value)?.core : undefined;
+    const names = lost.filter((name) => sent !== undefined && Object.hasOwn(sent, name));
+    if (names.length === 0) return answer;
+    return warned(answer, `What was sent for ${names.slice(0, 5).map((n) => JSON.stringify(n)).join(", ")}${names.length > 5 ? " and others" : ""} doesn't fit the schema of the resource, so the mock changed it`, "body");
   }
 
   /** With what its address says, where it says nothing itself: its id, and what it belongs to. */
@@ -245,9 +279,11 @@ export class Memory {
     if (schema === undefined) return core;
     const names = this.namesOf(schema);
     const parts = namesIn(where);
+    const id = idAmong(where, [...names.keys()]);
     const out = new Map(Object.entries(core));
     for (const [i, name] of parts.entries()) {
-      const own = i === parts.length - 1 ? idAmong(where, [...names.keys()]) : name;
+      // The `id` of "/orders/{id}/items/{itemId}" is that of the order, and not of the item
+      const own = i === parts.length - 1 ? id : name === id ? undefined : name;
       const [property] = (own !== undefined && names.get(own)) || [];
       if (own === undefined || property === undefined || (Object.hasOwn(core, own) && (!isForced || String(core[own]) === values[i]))) continue;
       const written = this.asIn(property, values[i] ?? "");
@@ -261,31 +297,39 @@ export class Memory {
     return [value, ...(/^-?(?:0|[1-9]\d{0,14})$/.test(value) ? [Number(value)] : [])].find((v) => this.s.places.schemas.validate(schema, v, "output").length === 0);
   }
 
-  private patched(old: Obj, sent: Obj, whole: (value: unknown) => unknown): unknown {
-    const { wrapper } = this.s.role;
+  private patched(before: Obj, patch: unknown): unknown {
     const gone: PointerSegment[][] = [];
-    let next = mergePatch(old, sent, gone);
-    if (gone.length === 0) return next;
-    const top = wrapper === undefined ? [] : [wrapper];
-    const needed = this.missing(whole(next));
+    let next = mergePatch(before, patch, gone);
+    let wrong = gone.length === 0 ? 0 : this.wrongIn(next);
     for (const path of gone.slice(0, MOST_NULLS)) {
-      if (!needed.has(nameAt([...top, ...path]))) continue;
+      if (wrong === 0) break;
       // `null` is a value of its own there, or else the property can't go
       const above = at(next, path.slice(0, -1));
-      const put = (value: unknown) => withAt(next, path.slice(0, -1), { ...(above as Obj), [path.at(-1) as string]: value });
-      const isAllowed = !this.errors(whole(put(null))).some((e) => nameAt(e.instancePointer) === nameAt([...top, ...path]));
-      next = put(isAllowed ? null : at(old, path));
+      const [first, second] = [null, at(before, path)].map((value) => {
+        const other = withAt(next, path.slice(0, -1), { ...(above as Obj), [path.at(-1) as string]: value });
+        return { other, left: this.wrongIn(other) };
+      }) as [{ other: unknown; left: number }, { other: unknown; left: number }];
+      const best = second.left < first.left ? second : first;
+      if (best.left < wrong) [next, wrong] = [best.other, best.left];
     }
     return next;
   }
 
   /** What a PUT leaves out is gone, unless the client can't send it, or the resource needs it. */
-  private replaced(old: Obj, sent: Obj, whole: (value: unknown) => unknown, type: string): unknown {
+  private replaced(before: Obj, old: Obj, sent: Parts, type: string): unknown {
+    const { wrapper } = this.s.role;
+    const whole = (core: unknown) => this.wrapped({ ...before, ...sent.around }, core);
     const canSend = this.sendable(type);
-    const all: Obj = { ...old, ...sent };
-    // Something else can be missing, too, that the client can't send
-    const before = this.missing(whole(all));
-    return leaveOut(all, Object.keys(old).filter((key) => !Object.hasOwn(sent, key) && canSend(key)), (less) => [...this.missing(whole(less))].every((m) => before.has(m)));
+    const all: Obj = { ...old, ...sent.core };
+    const free = Object.keys(old).filter((key) => !Object.hasOwn(sent.core, key) && canSend(key));
+    if (free.length === 0) return whole(all);
+    // Something can be missing or wrong, too, that the client can't change
+    const [missing, wrong] = [this.missing(whole(all)), this.wrongIn(whole(all))];
+    const isFine = (core: Obj) => this.wrongIn(whole(core)) <= wrong && [...this.missing(whole(core))].every((m) => missing.has(m));
+    const none = new Set(free);
+    const needed = this.missing(whole(Object.fromEntries(Object.entries(all).filter(([key]) => !none.has(key)))));
+    const top = wrapper === undefined ? [] : [wrapper];
+    return whole(leaveOut(all, free.filter((key) => !needed.has(nameAt([...top, key]))), isFine));
   }
 
   /** Which properties of the resource can be in a request. */
@@ -297,8 +341,16 @@ export class Memory {
     const schema = media && places.at(media.place, "schema");
     const names = schema && this.namesOf(schema);
     const [inner] = (role.wrapper !== undefined && names?.get(role.wrapper)) || [];
-    const own = inner === undefined ? names : this.namesOf(inner);
-    return (name) => fields.has(name) || (own?.has(name) === true && !(own.get(name) ?? []).some((p) => flag(places.at(p), "readOnly")));
+    const own = inner ?? schema;
+    const { names: named, open } = own === undefined ? { names: undefined, open: false } : descriptionsOf(places).of(own);
+    const shown = this.coreSchema && this.namesOf(this.coreSchema);
+    const isReadOnly = (all: readonly Place[] | undefined) => (all ?? []).some((p) => flag(places.at(p), "readOnly"));
+    return (name) => fields.has(name) || (named?.has(name) === true ? !isReadOnly(named.get(name)) : open && !isReadOnly(shown?.get(name)));
+  }
+
+  /** How much of a value isn't as the resource has to be. */
+  private wrongIn(value: unknown): number {
+    return this.errors(value).filter((e) => e.unchecked !== true).length;
   }
 
   private errors(value: unknown) {
@@ -340,27 +392,25 @@ export class Memory {
   /** What was made: the answer, or if that only says something about it, such as its id, also what was sent. */
   private resourceOf(status: number, sent: unknown, answer: unknown): unknown {
     if (answer !== undefined && this.isSame(status)) return answer;
-    if (!isObj(sent)) return answer ?? sent ?? {};
-    return isObj(answer) || answer === undefined ? this.placed(answer ?? {}, sent) : answer;
+    if ((answer !== undefined && !isObj(answer)) || (answer === undefined && sent !== undefined && !isObj(sent))) return answer ?? sent;
+    return this.placed(answer ?? {}, isObj(sent) ? sent : {});
   }
 
   /** What was sent, where the resource has it, and with what the answer says. */
-  private placed(answer: Obj, value: Obj): Obj {
-    const { shown, wrapper } = this.s.role;
-    const said = this.knownIn(shown, answer);
-    const sent = this.sentParts(value) ?? { core: {}, around: {} };
-    if (wrapper === undefined) return { ...sent.core, ...said };
-    const inner = said[wrapper];
-    return { ...sent.around, ...said, [wrapper]: { ...sent.core, ...(isObj(inner) ? inner : {}) } };
+  private placed(answer: Obj, sent: Obj): unknown {
+    const [said, given] = [answer, sent].map((value) => this.partsOf(value) ?? { core: {}, around: {} }) as [Parts, Parts];
+    return this.wrapped({ ...given.around, ...said.around }, { ...given.core, ...said.core });
   }
 
   /** What a body says of the resource, which can be wrapped there or not. A real service passes over names that it doesn't know. Undefined if it knows none. */
-  private sentParts(sent: Obj): { readonly core: Obj; readonly around: Obj } | undefined {
+  private partsOf(value: Obj): Parts | undefined {
     const { shown, wrapper } = this.s.role;
-    const inner = wrapper === undefined ? undefined : sent[wrapper];
-    if (isObj(inner)) return { core: this.knownIn(this.coreSchema, inner), around: this.knownIn(shown, sent) };
-    const core = this.knownIn(this.coreSchema, sent);
-    return Object.keys(core).length === 0 && Object.keys(sent).length > 0 ? undefined : { core, around: {} };
+    if (wrapper === undefined || !isObj(value[wrapper])) {
+      const core = this.knownIn(this.coreSchema, value);
+      return Object.keys(core).length === 0 && Object.keys(value).length > 0 ? undefined : { core, around: {} };
+    }
+    const { [wrapper]: inner, ...around } = this.knownIn(shown, value);
+    return { core: this.knownIn(this.coreSchema, inner as Obj), around };
   }
 
   private knownIn(schema: Place | undefined, value: Obj): Obj {
@@ -372,21 +422,30 @@ export class Memory {
 
 const nameAt = (path: readonly PointerSegment[]) => JSON.stringify(path.map(String));
 
+/** Whether something is still there: more can have been added to it. */
+function isWithin(value: unknown, other: unknown): boolean {
+  if (typeof value !== "object" || value === null) return value === other;
+  if (typeof other !== "object" || other === null) return false;
+  return Object.entries(value).every(([key, v]) => Object.hasOwn(other, key) && isWithin(v, (other as Obj)[key]));
+}
+
 /** Ways to make other ids from one, as its schema can have a limit or a pattern. */
-function countedFrom(id: unknown): ((n: number) => unknown)[] {
-  if (typeof id === "number") return [(n) => id + n, (n) => n, (n) => id - n];
+function countedFrom(id: unknown): { readonly make: (n: number) => unknown; readonly most: number }[] {
+  const endless = (make: (n: number) => unknown) => ({ make, most: Infinity });
+  if (typeof id === "number") return [endless((n) => id + n), endless((n) => n), endless((n) => id - n)];
   if (typeof id !== "string") return [];
   let end = id.length;
   while (end > 0 && !isDigit(id[end - 1])) end--;
   let start = end;
   while (start > 0 && isDigit(id[start - 1])) start--;
   const digits = id.slice(start, end);
+  const most = 10 ** digits.length;
   return [
-    (n) => (id.includes("@") ? id.replace("@", () => `-${n}@`) : `${id}-${n}`),
+    endless((n) => (id.includes("@") ? id.replace("@", () => `-${n}@`) : `${id}-${n}`)),
     // "ORD-0017" goes on with "ORD-0018"
-    ...(digits.length > 0 && digits.length < 16 ? [(n: number) => `${id.slice(0, start)}${String((Number(digits) + n) % 10 ** digits.length).padStart(digits.length, "0")}${id.slice(end)}`] : []),
-    (n) => `${id.slice(0, Math.max(0, id.length - String(n).length))}${n}`,
-    (n) => letters(n).padStart(id.length, "a"),
+    ...(digits.length > 0 && digits.length < 16 ? [{ make: (n: number) => `${id.slice(0, start)}${String((Number(digits) + n) % most).padStart(digits.length, "0")}${id.slice(end)}`, most }] : []),
+    endless((n) => `${id.slice(0, Math.max(0, id.length - String(n).length))}${n}`),
+    endless((n) => letters(n).padStart(id.length, "a")),
   ];
 }
 

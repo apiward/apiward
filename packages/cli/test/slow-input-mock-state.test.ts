@@ -30,9 +30,11 @@ describe("contracts made to be slow: mocks that remember", () => {
       ...Object.fromEntries(each(1000, (i) => [`/shared${i}`, { post: { responses: { 201: { $ref: "#/components/responses/shared" } } } }])),
       "/strict": { post: { responses: { 201: { description: "Made", ...json({ type: "object", required: ["id"], properties: { id: { type: "string" } } }) } } } },
       "/strict/{id}": { parameters, get: { responses: { 200: { description: "OK", ...json({ $ref: "#/components/schemas/strict" }) } } } },
+      "/few": { post: { requestBody: json({ type: "object" }), responses: { 201: { description: "Made", ...json({ $ref: "#/components/schemas/few" }) } } } },
+      "/few/{id}": { parameters, get: { responses: { 200: { description: "OK", ...json({ $ref: "#/components/schemas/few" }) } } } },
       "/last/{id}": { parameters, get: { ...one.get, operationId: "last" } },
     };
-    const graph = await openapiPack.assemble("mem:///a.json", new MemoryHost({ "mem:///a.json": JSON.stringify({ openapi: "3.1.0", info: { title: "A", version: "1" }, paths, components: { schemas: { wide, strict }, responses: { shared: { description: "OK", links: links((i) => i, 5000) } } } }) }));
+    const graph = await openapiPack.assemble("mem:///a.json", new MemoryHost({ "mem:///a.json": JSON.stringify({ openapi: "3.1.0", info: { title: "A", version: "1" }, paths, components: { schemas: { wide, strict, few: { ...wide, properties: { ...wide.properties, id: { type: "string", pattern: "^\\d{2}$" } } } }, responses: { shared: { description: "OK", links: links((i) => i, 5000) } } } }) }));
     const kept = new Map<string, string>();
     let count = 0;
     const session: MockSession = { get: (k) => kept.get(k), set: (k, v) => (kept.set(k, v), true), delete: (k) => void kept.delete(k), next: () => count++ };
@@ -45,6 +47,9 @@ describe("contracts made to be slow: mocks that remember", () => {
     const large = { id: "x", ...Object.fromEntries(each(5000, (i) => [`p${i}`, i])) };
     for (const path of ["/a1", "/links", "/text", "/deep"]) quick(`POST ${path}`, () => call("POST", path, large));
     quick("POST with much to add", () => call("POST", "/strict"));
+    for (let i = 0; i < 100; i++) kept.set(JSON.stringify(["/few/{id}", String(i).padStart(2, "0")]), "{}");
+    const { id: _, ...rest } = large;
+    quick("POST without an id left", () => call("POST", "/few", rest));
     // The id is taken over from the request, so each try gives the same
     quick("POST again", () => call("POST", "/a1", large));
     assert.equal(quick("GET", () => call("GET", "/a1/x")).status, 200);

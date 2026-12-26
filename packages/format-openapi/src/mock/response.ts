@@ -136,7 +136,7 @@ export class Responses {
   /** The status for a resource that was there before: 201 is only for new ones. */
   notNew(): number | undefined {
     const code = [...this.all.keys()].filter((k) => /^2\d\d$/.test(k) && k !== "201").sort()[0];
-    return code === undefined ? undefined : Number(code);
+    return code !== undefined ? Number(code) : this.all.has("2XX") ? 200 : undefined;
   }
 
   /** What can be asked for. */
