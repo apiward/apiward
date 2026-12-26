@@ -23,7 +23,7 @@ async function mockOf(paths: object = PATHS, { schemas = { Order: ORDER }, ...op
   const sessions = (name: string): MockSession => {
     const s = all.get(name) ?? { kept: new Map(), counts: new Map() };
     all.set(name, s);
-    return { get: (k) => s.kept.get(k), set: (k, v) => options.full !== true && (s.kept.set(k, v), true), delete: (k) => void s.kept.delete(k), next: (k) => (s.counts.set(k, (s.counts.get(k) ?? 0) + 1), (s.counts.get(k) as number) - 1) };
+    return { get: (k) => s.kept.get(k), set: (k, v) => options.full !== true && (s.kept.set(k, v), true), delete: (k) => void s.kept.delete(k), list: (start) => [...s.kept].flatMap(([k, v]) => (k.startsWith(start) ? [v] : [])), next: (k) => (s.counts.set(k, (s.counts.get(k) ?? 0) + 1), (s.counts.get(k) as number) - 1) };
   };
   const host = new MemoryHost({ "mem:///a.json": JSON.stringify(options.doc ?? { openapi: "3.1.0", info: { title: "A", version: "1" }, paths, components: { schemas } }) });
   const graph = await openapiPack.assemble("mem:///a.json", host);
@@ -42,7 +42,7 @@ const told = (a: MockAnswer) => (a.warnings ?? []).filter((w) => w.ruleId === "m
 describe("mock with state", () => {
   it("finds, changes and deletes what a POST made", async () => {
     const { mock, call } = await mockOf();
-    assert.deepEqual(mock.remembers, [{ by: "POST /orders", at: "/orders/{orderId}" }]);
+    assert.deepEqual(mock.remembers, [{ by: "POST /orders", at: "/orders/{orderId}", lists: "GET /orders" }]);
     const made = call("POST", "/orders", { product: "lamp", count: 7, note: "n", address: { city: "Bonn", zip: "1" }, password: "p" });
     const at = `/orders/${made.json.id}`;
     assert.deepEqual([made.status, made.json.product, made.json.count, "password" in made.json], [201, "lamp", 7, false]);
@@ -81,7 +81,7 @@ describe("mock with state", () => {
     assert.equal(off.mock.remembers, undefined);
     assert.equal(off.call("GET", "/orders/x").status, 200);
     const { call, all } = await mockOf();
-    assert.deepEqual(call("GET", "/orders").json, off.call("GET", "/orders").json);
+    assert.deepEqual([call("GET", "/orders").json, off.call("GET", "/orders").json.length > 0], [[], true]);
     for (const prefer of ["code=200", "code=200, dynamic=true"]) assert.equal(call("GET", "/orders/x", undefined, { prefer }).status, 200, prefer);
     call("POST", "/orders", { product: "lamp" }, { prefer: "code=201" });
     assert.equal(call("POST", "/orders", { product: 1 }).status, 422);
@@ -725,5 +725,97 @@ describe("mock with state: what is made", () => {
     const { call } = await mockOf({ "/t/{id}": { ...item(), get: { responses: { 200: { description: "OK", content: { "text/plain": { example: "other" }, "application/json": { schema: ref("T") } } } } } } }, { schemas: { T } });
     call("PUT", "/t/a", { product: "lamp" });
     assert.deepEqual(call("GET", "/t/a", undefined, { accept: "text/plain, application/json;q=0.9" }).json, { id: "a", product: "lamp" });
+  });
+});
+
+describe("mock with state: lists", () => {
+  const T = { type: "object", required: ["id"], properties: { id: { type: "string" }, product: { type: "string" }, secret: { type: "string", writeOnly: true } } };
+  const param = (name: string) => ({ name, in: "path", required: true, schema: { type: "string" } });
+  const ok = (schema: object, more: object = {}, headers: object = {}) => ({ 200: { description: "OK", headers, ...json(schema, more) } });
+  const pathsOf = (list: object, more: object = {}) => ({
+    "/t": { get: { responses: list, ...more }, post: { requestBody: json({ type: "object" }), responses: { 201: { description: "Made", ...json(ref("T")) } } } },
+    "/t/{id}": { parameters: [param("id")], get: { responses: ok(ref("T")) }, put: { requestBody: json({ type: "object" }), responses: ok(ref("T")) }, delete: { responses: { 204: { description: "Gone" } } } },
+  });
+  const array = { type: "array", items: ref("T") };
+  const object = (properties: object, required: string[] = []) => ({ type: "object", required, properties });
+
+  it("have what was made, in this order, as it is now", async () => {
+    const { call } = await mockOf(pathsOf(ok(array, { example: [{ id: "ex" }] })), { schemas: { T } });
+    assert.deepEqual(call("GET", "/t").json, []);
+    const [a, b, c] = ["a", "b", "c"].map((product) => call("POST", "/t", { product, secret: "s" }).json);
+    assert.deepEqual(call("GET", "/t").json, [a, b, c]);
+    call("PUT", `/t/${a.id}`, { product: "z" });
+    call("DELETE", `/t/${b.id}`);
+    assert.deepEqual(call("GET", "/t").json, [{ id: a.id, product: "z" }, c]);
+    assert.deepEqual(call("GET", "/t", undefined, { prefer: "session=other" }).json, []);
+    assert.deepEqual(call("GET", "/t", undefined, { prefer: "code=200" }).json, [{ id: "ex" }]);
+  });
+
+  it("are found in an object, and say that there is no next page", async () => {
+    const page = object({ errors: { type: "array", items: object({ id: { type: "string" } }) }, items: array, total: { type: "integer" }, next: { type: "string" }, meta: object({ has_more: { type: "boolean" }, total_count: { type: "integer" }, next_cursor: { type: ["string", "null"] } }, ["next_cursor"]), limit: { type: "integer" } }, ["items", "errors"]);
+    const example = { errors: [], items: [{ id: "ex" }], total: 57, next: "/t?page=2", meta: { has_more: true, total_count: 57, next_cursor: "abc" }, limit: 20 };
+    const headers = { "X-Total-Count": { schema: { type: "integer" }, example: 57 }, Link: { schema: { type: "string" }, example: '</t?page=2>; rel="next"' } };
+    const { call } = await mockOf(pathsOf(ok(page, { example }, headers)), { schemas: { T } });
+    const made = call("POST", "/t", { product: "a" }).json;
+    const list = call("GET", "/t");
+    assert.deepEqual(list.json, { errors: [], items: [made], total: 1, meta: { has_more: false, total_count: 1, next_cursor: null }, limit: 20 });
+    assert.deepEqual([list.headers["x-total-count"], list.headers["link"]], ["1", undefined]);
+    // Without an example, all of it is made up
+    const other = await mockOf(pathsOf(ok(page)), { schemas: { T } });
+    const { items, total, next, meta } = other.call("GET", "/t").json;
+    assert.deepEqual([items, total, next, meta?.has_more ?? false, meta?.next_cursor ?? null], [[], 0, undefined, false, null]);
+  });
+
+  it("are found deeper, and with items that are wrapped or shorter", async () => {
+    const short = object({ id: { type: "string" } });
+    for (const [schema, expected] of [
+      [object({ data: object({ items: array }) }), (t: Json) => ({ data: { items: [t] } })],
+      [{ type: "array", items: { ...short, additionalProperties: false } }, ({ id }: Json) => [{ id }]],
+      [{ allOf: [object({ data: { type: "array" } }), object({ data: array })] }, (t: Json) => ({ data: [t] })],
+    ] as const) {
+      const { call } = await mockOf(pathsOf(ok(schema)), { schemas: { T } });
+      const made = call("POST", "/t", { product: "a" }).json;
+      assert.deepEqual(call("GET", "/t").json, expected(made), JSON.stringify(schema));
+    }
+    const wrapped = object({ data: ref("T") }, ["data"]);
+    const item = { parameters: [param("id")], get: { responses: ok(wrapped) }, put: { requestBody: json({ type: "object" }), responses: ok(wrapped) } };
+    for (const [items, expected] of [[ref("T"), { id: "a", product: "p" }], [wrapped, { data: { id: "a", product: "p" } }]] as const) {
+      const { mock, call } = await mockOf({ "/t": { get: { responses: ok({ type: "array", items }) } }, "/t/{id}": item }, { schemas: { T } });
+      assert.deepEqual(mock.remembers, [{ by: "PUT /t/{id}", at: "/t/{id}", lists: "GET /t" }]);
+      call("PUT", "/t/a", { product: "p" });
+      assert.deepEqual(call("GET", "/t").json, [expected]);
+    }
+  });
+
+  it("have only what is below the same address", async () => {
+    const { parameters: _, ...rest } = pathsOf(ok(array))["/t/{id}"];
+    const { call } = await mockOf({ "/shops/{shop}/t": { parameters: [param("shop")], ...pathsOf(ok(array))["/t"] }, "/shops/{shopId}/t/{id}": { parameters: [param("shopId"), param("id")], ...rest } }, { schemas: { T } });
+    const [a, b] = ["s", "s1"].map((shop) => call("POST", `/shops/${shop}/t`, { product: shop }).json);
+    assert.deepEqual(["s", "s1", "s2"].map((shop) => call("GET", `/shops/${shop}/t`).json), [[a], [b], []]);
+  });
+
+  it("say what they can't do", async () => {
+    const parameters = [{ name: "product", in: "query", schema: { type: "string" } }];
+    const { call } = await mockOf(pathsOf(ok(array), { parameters }), { schemas: { T } });
+    const made = ["a", "b"].map((product) => call("POST", "/t", { product }).json);
+    const list = call("GET", "/t?product=a");
+    assert.deepEqual([list.json, told(list)], [made, ["The mock lists all that the session made: it doesn't filter, sort or page"]]);
+    assert.deepEqual(told(call("GET", "/t")), []);
+    const strict = await mockOf(pathsOf(ok({ type: "array", items: { ...T, properties: { ...T.properties, product: { const: "a" } } } })), { schemas: { T } });
+    strict.call("POST", "/t", { product: "b" });
+    assert.equal(strict.call("GET", "/t").status, 200);
+    const never = await mockOf(pathsOf(ok({ type: "array", items: { allOf: [ref("T"), { maxProperties: 0 }] } })), { schemas: { T } });
+    never.call("POST", "/t", {});
+    assert.equal(never.call("GET", "/t").status, 500);
+    // Not a list of these
+    const names = await mockOf(pathsOf(ok({ type: "array", items: { type: "string" } })), { schemas: { T } });
+    assert.deepEqual(names.mock.remembers, [{ by: "POST /t", at: "/t/{id}" }]);
+  });
+
+  it("have a limit", async () => {
+    const { call } = await mockOf(pathsOf(ok(object({ items: array, total: { type: "integer" } }), { example: { items: [], total: 9 } })), { schemas: { T } });
+    for (let i = 0; i < 1005; i++) call("POST", "/t", {});
+    const list = call("GET", "/t");
+    assert.deepEqual([list.json.items.length, list.json.total, told(list)], [1000, 1005, ["The session has 1005 resources there, and the mock lists the first 1000"]]);
   });
 });

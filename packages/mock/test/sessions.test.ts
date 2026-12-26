@@ -38,4 +38,13 @@ describe("sessions of a mock", () => {
     assert.equal(c!.set("1", "x".repeat(80)), true);
     assert.deepEqual(s.list().map((x) => x.name), ["c"]);
   });
+
+  it("lists what starts alike in the order it was made, for one API and session", () => {
+    const all = new Sessions(() => undefined);
+    const [a, b, other] = [all.of("a", "s"), all.of("b", "s"), all.of("a", "t")];
+    for (const key of ["x/1", "y/1", "x/2"]) a.set(key, `"${key}"`);
+    b.set("x/3", "3");
+    a.set("x/1", "1");
+    assert.deepEqual([a.list("x/"), b.list("x/"), other.list("x/")], [["1", '"x/2"'], ["3"], []]);
+  });
 });

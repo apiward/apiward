@@ -34,6 +34,17 @@ export interface Creation {
   readonly address: (values: readonly string[]) => string;
 }
 
+/** An answer with all that was made at a path. */
+export interface Listing {
+  /** The path of each, such as "/orders/{id}". */
+  readonly of: string;
+  /** Where the list is in the answer: nothing for `[…]`, and `["items"]` for `{ "items": […] }`. */
+  readonly in: readonly string[];
+  readonly items: readonly Place[];
+  /** Each is wrapped there too, such as `[{ "data": { … } }]`. */
+  readonly isWrapped: boolean;
+}
+
 /** What an operation does with resources. */
 export interface Role {
   /** Makes something at a path that is remembered, but nobody can tell its id. */
@@ -45,6 +56,8 @@ export interface Role {
   readonly puts?: true;
   /** The schema that the resource is shown with. */
   readonly shown?: Place;
+  /** The resources that a GET lists. */
+  readonly lists?: Listing;
   /** The property that has the resource, such as `data` of `{ "data": { … } }`. */
   readonly wrapper?: string;
 }
@@ -59,6 +72,9 @@ const isAt = (a: Place, b: Place | undefined) => b !== undefined && a.uri === b.
 
 /** Links and responses of all operations together. One of them can stand in many places. */
 const MOST_PARTS = 200_000;
+/** Lists in one answer that are looked at, and properties of all answers together. */
+const MOST_LISTS = 50;
+const MOST_NAMES = 300_000;
 
 export function rolesOf(operations: readonly Stateful[], places: Places): Map<Stateful, Role> {
   const byPath = new Map<string, Map<string, Stateful>>();
@@ -145,6 +161,43 @@ export function rolesOf(operations: readonly Stateful[], places: Places): Map<St
   /** The properties of a schema, and whether each is an object with properties itself. */
   const propertiesOf = (schema: Place) => new Map([...descriptionsOf(places).of(schema).names].map(([name, all]) => [name, () => all.some((s) => descriptionsOf(places).of(s).names.size > 0)]));
 
+  let looked = 0;
+  /** The list in an answer whose items are like the resource. */
+  const listingIn = (schema: Place | undefined, of: string, { shown, wrapper }: Pick<Role, "shown" | "wrapper">): Listing | undefined => {
+    if (schema === undefined || looked > MOST_NAMES) return undefined;
+    const described = descriptionsOf(places);
+    const names = (all: readonly Place[]) => {
+      // Many lists can have items of the same schema, which is only described once
+      const found = new Set(all.flatMap((s) => [...described.of(places.at(s) ?? s).names.keys()]));
+      looked += found.size;
+      return found;
+    };
+    const core = shown === undefined ? [] : wrapper === undefined ? [shown] : (described.of(shown).names.get(wrapper) ?? []);
+    const [own, id] = [names(core), idAmong(of, [...names(core)])];
+    const likeIt = (path: readonly string[], items: readonly Place[]): Listing | undefined => {
+      const has = names(items);
+      if (id !== undefined ? has.has(id) : has.size > 0 && [...has].every((name) => own.has(name))) return { of, in: path, items, isWrapped: false };
+      return wrapper !== undefined && has.has(wrapper) ? { of, in: path, items, isWrapped: true } : undefined;
+    };
+    /** Of several, the one with the most that the resource has: `errors` can have ids too. */
+    const best = (found: readonly Listing[]) => {
+      const score = ({ items }: Listing) => [...names(items)].filter((name) => own.has(name)).length;
+      return found.reduce<Listing | undefined>((a, b) => (a !== undefined && score(a) >= score(b) ? a : b), undefined);
+    };
+    const { items, names: top } = described.of(schema);
+    if (items.length > 0) return likeIt([], items);
+    const inside = (all: ReadonlyMap<string, readonly Place[]>, above: readonly string[]) => {
+      looked += all.size;
+      const lists = [...all].flatMap(([name, own]) => {
+        const found = own.flatMap((s) => described.of(places.at(s) ?? s).items);
+        return found.length > 0 ? [{ name, found }] : [];
+      });
+      return lists.slice(0, MOST_LISTS).flatMap(({ name, found }) => likeIt([...above, name], found) ?? []);
+    };
+    // `{ "items": […] }`, or `{ "data": { "items": […] } }`
+    return best(inside(top, [])) ?? best([...top].filter(([name]) => WRAPPER.test(name) || name === "_embedded").flatMap(([name, own]) => own.flatMap((s) => inside(described.of(s).names, [name]))));
+  };
+
   const roles = new Map<Stateful, Role>();
   const posts = operations.filter((o) => o.method === "POST");
   const creations = posts.flatMap((post) => {
@@ -168,6 +221,22 @@ export function rolesOf(operations: readonly Stateful[], places: Places): Map<St
     const shown = shownAt(path);
     for (const method of ["GET", "HEAD", "PUT", "PATCH", "DELETE"]) for (const o of all.get(`${method} ${path}`) ?? []) roles.set(o, { at: path, ...shown, ...(method === "PUT" && puts ? { puts } : {}) });
   }
+  // What was made can be in a list, too
+  const listsOf = new Map<string, string>();
+  for (const [o, { creates, at, puts }] of roles) {
+    const path = creates?.at ?? (puts === true ? at : undefined);
+    const above = path === undefined ? undefined : /^(.*)\/\{\}$/s.exec(shape(path))?.[1];
+    if (path !== undefined && above !== undefined && (!listsOf.has(above) || o.method === "POST")) listsOf.set(above, path);
+  }
+  const listings = new Map<string, Listing | undefined>();
+  for (const o of operations) {
+    const of = o.method === "GET" || o.method === "HEAD" ? listsOf.get(shape(clean(o.path))) : undefined;
+    if (of === undefined || roles.has(o)) continue;
+    const from = clean(o.path);
+    if (!listings.has(from)) listings.set(from, listingIn(resultOf(byPath.get(from)?.get("GET") ?? o), of, shownAt(of)));
+    const lists = listings.get(from);
+    if (lists !== undefined) roles.set(o, { lists, ...shownAt(of) });
+  }
   for (const post of posts) {
     const at = below.get(shape(clean(post.path)));
     const get = at === undefined ? undefined : byPath.get(at)?.get("GET");
@@ -178,6 +247,9 @@ export function rolesOf(operations: readonly Stateful[], places: Places): Map<St
 
 /** Where a resource is, in a session. */
 export const keyOf = (path: string, values: readonly string[]): string => JSON.stringify([path, ...values]);
+
+/** How the keys of all resources start that are below the same ones. */
+export const startOf = (path: string, values: readonly string[]): string => `${keyOf(path, values).slice(0, -1)},`;
 
 export interface Made {
   readonly request: MockRequest;

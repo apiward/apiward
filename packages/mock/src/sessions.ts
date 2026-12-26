@@ -36,6 +36,11 @@ export class Sessions {
       get: (key) => this.use(name)?.resources.get(at(key)),
       set: (key, json) => this.set(name, at(key), json),
       delete: (key) => this.remove(name, at(key)),
+      list: (start) => {
+        const out: string[] = [];
+        for (const [key, json] of this.use(name)?.resources ?? []) if (key.startsWith(at(start))) out.push(json);
+        return out;
+      },
       next: (key) => {
         const { counts } = this.use(name) ?? this.add(name);
         const count = counts.get(at(key)) ?? 0;
