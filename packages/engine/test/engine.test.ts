@@ -1,3 +1,4 @@
+import { fingerprint, Fingerprints } from "../src/issue.ts";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
@@ -154,5 +155,14 @@ describe("engine walk", () => {
     const a = await run({ toy: "1", items: [{}] });
     const b = await run({ toy: "1", items: [{}], extra: "moves nothing that matters" });
     assert.equal(a.issues[0]?.fingerprint, b.issues[0]?.fingerprint);
+  });
+
+  it("has the same fingerprints when it reads long pointers in parts", () => {
+    const all = new Fingerprints();
+    const long = "/abc".repeat(5000);
+    const pointers = ["", "/a", long, `${long}/x`, `${long}/y`, `/z${long}`, long.slice(0, 8192), long.slice(0, 12_288), `${long.slice(0, 9000)}/b${long}`, long];
+    for (const rule of ["a", "b"]) for (const pointer of pointers) for (const message of ["", "m"]) assert.equal(all.of([rule, "api", "f.yaml"], pointer, message), fingerprint([rule, "api", "f.yaml", pointer, message]), `${pointer.length}`);
+    // As it always was, as baselines have them
+    assert.equal(fingerprint(["r", "a", "f", "/p", "m"]), "e7297d19100d0943");
   });
 });

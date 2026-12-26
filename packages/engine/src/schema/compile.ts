@@ -494,12 +494,22 @@ function overflows(run: () => void): boolean {
   }
 }
 
+const LONG_NAME = 200;
+
 function dedupe(errs: SchemaError[]): SchemaError[] {
   if (errs.length < 2) return errs;
   const seen = new Set<string>();
   const out: SchemaError[] = [];
+  // A name can be very long, and lead to thousands of errors
+  const long = new Map<string, string>();
+  const short = (part: PointerSegment) => {
+    if (typeof part === "number" || part.length < LONG_NAME) return part;
+    let known = long.get(part);
+    if (known === undefined) long.set(part, (known = `\u0002${long.size}`));
+    return known;
+  };
   for (const e of errs) {
-    const key = e.instancePointer.join("\u0000") + "\u0001" + e.message;
+    const key = e.instancePointer.map(short).join("\u0000") + "\u0001" + e.message;
     if (seen.has(key)) continue;
     seen.add(key);
     out.push(e);

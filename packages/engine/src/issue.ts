@@ -76,21 +76,56 @@ function cmp(a: string, b: string): number {
  * FNV-1a, 64-bit, hex: deterministic and dependency-free.
  */
 export function fingerprint(parts: readonly string[]): string {
+  return hex(parts.reduce(add, START));
+}
+
+/** For many places in one API: what long pointers start with is only read once. */
+export class Fingerprints {
+  /** By rule and file, the last long pointer with the hash after each block of it. */
+  private readonly last = new Map<string, { readonly pointer: string; readonly after: readonly Hash[] }>();
+
+  of(before: readonly string[], pointer: string, message: string): string {
+    if (pointer.length < 2 * BLOCK) return fingerprint([...before, pointer, message]);
+    const key = JSON.stringify(before);
+    const last = this.last.get(key);
+    const after: Hash[] = [];
+    let at = 0;
+    // Comparing a block is many times as fast as hashing it
+    while (last !== undefined && after.length < last.after.length && pointer.slice(at, at + BLOCK) === last.pointer.slice(at, at + BLOCK)) {
+      after.push(last.after[after.length] as Hash);
+      at += BLOCK;
+    }
+    let hash = after.at(-1) ?? before.reduce(add, START);
+    for (; at + BLOCK <= pointer.length; at += BLOCK) after.push((hash = read(hash, pointer, at, at + BLOCK)));
+    this.last.set(key, { pointer, after });
+    return hex(add(separate(read(hash, pointer, at, pointer.length)), message));
+  }
+}
+
+const BLOCK = 4096;
+
+/** Both halves of 64 bits, as 32-bit integers. */
+interface Hash {
+  readonly hi: number;
+  readonly lo: number;
+}
+
+const START: Hash = { hi: 0xcbf29ce4 | 0, lo: 0x84222325 | 0 };
+const add = (hash: Hash, part: string): Hash => separate(read(hash, part, 0, part.length));
+const separate = (hash: Hash): Hash => read(hash, "\u001f", 0, 1);
+const hex = ({ hi, lo }: Hash) => [hi, lo].map((half) => (half >>> 0).toString(16).padStart(8, "0")).join("");
+
+function read({ hi, lo }: Hash, text: string, from: number, to: number): Hash {
   // 64-bit FNV-1a in two 32-bit halves (hi:lo); same output as the BigInt version, no BigInt allocation.
   // prime = 2^40 + 0x1b3, so x * prime mod 2^64 = x * 0x1b3 + ((lo << 8) << 32).
   // In one loop, with both halves as 32-bit integers: a pointer can be long, and each finding has one.
-  let hi = 0xcbf29ce4 | 0;
-  let lo = 0x84222325 | 0;
-  for (const part of parts) {
-    for (let i = 0; i <= part.length; i++) {
-      lo ^= i < part.length ? part.charCodeAt(i) : 0x1f; // separator
-      const t = (lo >>> 0) * 0x1b3;
-      hi = (Math.imul(hi, 0x1b3) + Math.floor(t / 4294967296) + (lo << 8)) | 0;
-      lo = t | 0;
-    }
+  for (let i = from; i < to; i++) {
+    lo ^= text.charCodeAt(i);
+    const t = (lo >>> 0) * 0x1b3;
+    hi = (Math.imul(hi, 0x1b3) + Math.floor(t / 4294967296) + (lo << 8)) | 0;
+    lo = t | 0;
   }
-  const hex = (half: number) => (half >>> 0).toString(16).padStart(8, "0");
-  return hex(hi) + hex(lo);
+  return { hi, lo };
 }
 
 export interface Advice {

@@ -1,7 +1,7 @@
 import { CONCEPTS, conceptKey, type ApiGraph, type Concept, type Diagnostic, type FormatPack, type Target, type TypeDef, type VersionProblem } from "./format.ts";
 import { HostError, type Host } from "./host.ts";
 import { setFixes, type Fix } from "./fix.ts";
-import { compareIssues, fingerprint, SEVERITY_ORDER, type Category, type Issue, type Severity } from "./issue.ts";
+import { compareIssues, Fingerprints, SEVERITY_ORDER, type Category, type Issue, type Severity } from "./issue.ts";
 import { decodePointer, encodePointer, getEntry, positionAt, type ArrayNode, type Document, type ObjectNode, type Node, type PointerSegment } from "./model.ts";
 import { applyBaseline, applyWaivers, inlineWaivers, versionless, type Baseline, type BaselineEntry, type Waiver, type WaiverProblem } from "./project/suppress.ts";
 import { toolsLimit } from "./tools-limit.ts";
@@ -762,6 +762,8 @@ class Reporter {
     return [...this.byFingerprint.values()].sort(compareIssues);
   }
 
+  private readonly fingerprints = new Fingerprints();
+
   private add(f: {
     ruleId: string;
     severity: Severity;
@@ -778,7 +780,7 @@ class Reporter {
     detail?: string;
   }): void {
     const relative = this.root !== undefined && f.doc.uri.startsWith(this.root) ? f.doc.uri.slice(this.root.length) : f.doc.uri;
-    const fp = fingerprint([f.ruleId, this.api, relative, f.pointer, f.message]);
+    const fp = this.fingerprints.of([f.ruleId, this.api, relative], f.pointer, f.message);
     if (this.byFingerprint.has(fp)) return;
     const issue: Issue = {
       ruleId: f.ruleId,
