@@ -47,4 +47,17 @@ describe("sessions of a mock", () => {
     a.set("x/1", "1");
     assert.deepEqual([a.list("x/"), b.list("x/"), other.list("x/")], [["1", '"x/2"'], ["3"], []]);
   });
+
+  it("forget the oldest answers first, and never a resource for them", () => {
+    const all = new Sessions(() => undefined, { resources: 2, each: 100 });
+    const s = all.of("a", "s");
+    s.set("k", "x".repeat(40));
+    for (const key of ["1", "2", "3"]) s.remember(key, "y".repeat(10));
+    assert.deepEqual(["1", "2", "3"].map((key) => s.answered(key)?.length), [undefined, 10, 10]);
+    assert.deepEqual(all.list(), [{ name: "s", resources: 1 }]);
+    assert.equal(s.set("l", "x".repeat(40)), true);
+    assert.deepEqual([s.answered("2"), s.answered("3")?.length], [undefined, 10]);
+    s.remember("4", "y".repeat(90));
+    assert.deepEqual([s.answered("4"), s.get("k")?.length, all.of("b", "s").answered("3")], [undefined, 40, undefined]);
+  });
 });

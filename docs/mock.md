@@ -88,6 +88,8 @@ POST /orders no answer 3 ms, Idempotency-Key: 7f2c
 POST /orders 201 1 ms, Idempotency-Key: 7f2c
 ```
 
+With [`--state`](#flows-a-mock-that-remembers), the mock also does what a service with such a key does: the second request makes nothing new.
+
 Requests that break the contract or have no credentials are refused as always, and don't count. Neither do those that ask for an error, or that the mock can't answer. Without a number, it is one request. The mock counts again from the start when you restart it, not when a file changes. Some HTTP clients and browsers send a request again by themselves.
 
 ## Flows: a mock that remembers
@@ -118,6 +120,7 @@ If a value of a link isn't in the request or the answer, the resource isn't reme
 - **What isn't there** gets the contract's own `404`, or a problem if it has none. That goes for every id that the session didn't make.
 - **`PUT`** replaces a resource. What it leaves out is gone, except what the client can't send (`readOnly`) and what the resource needs. **`PATCH`** changes what it has, and `null` removes something (JSON Merge Patch). JSON Patch isn't supported, and the log says so. If the contract wraps the resource, such as in `{ "data": { … } }`, the mock changes the part that the body is about.
 - **The same `POST` again** makes another resource with an id of its own, also if the contract has an example. What the client sent takes the place of what the example has. If the client chose the id, it gets the contract's `409`, or the new resource replaces the old one.
+- **The same `POST` with the same `Idempotency-Key`** gets the first answer again, with the header `Idempotent-Replayed: true`, and makes nothing. The contract has to describe the key: as a header or a query parameter, or in the body, such as `clientToken`. Another request with a key that was used gets `422`. Together with `--drop`, this [tests retries](#test-retries): there must be one order, and not two.
 - **Lists** have what the session made: `GET /orders` starts empty, and then has each order at `/orders/{orderId}`, in the order they were made. The list can be the answer itself, or in an object such as `{ "items": […], "total": 2 }`. The mock doesn't filter, sort or page, and the log says so if a request asks for it: totals count all, and there is never a next page. A list has at most 1,000 resources.
 - **Other operations** don't know what was made, such as `POST /orders/{orderId}/cancel`.
 - Requests with `Prefer: code=…` or `example=…` get what they ask for, and nothing is remembered. `dynamic` and `seed` only choose how new data is made.

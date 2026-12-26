@@ -21,6 +21,9 @@ export interface MockSession {
   delete(key: string): void;
   /** All whose keys start like this, in the order they were made. */
   list(start: string): readonly string[];
+  /** The answer to a request that can be sent again, as JSON. Undefined if there was none, or if it is forgotten. */
+  answered(key: string): string | undefined;
+  remember(key: string, answer: string): void;
   /** How often it was asked with this key before. */
   next(key: string): number;
 }

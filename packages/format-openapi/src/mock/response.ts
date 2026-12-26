@@ -106,8 +106,8 @@ export class Responses {
     return this.has(status) || this.all.has("4XX") || (this.all.has("default") && [...this.all.keys()].some((k) => /^[23]/.test(k)));
   }
 
-  /** The contract's own 404 or 409 about a resource, or a problem. */
-  error(request: MockRequest, status: 404 | 409, title: string, reason: string): MockAnswer {
+  /** The contract's own error about a resource or a key, or a problem. */
+  error(request: MockRequest, status: 404 | 409 | 422, title: string, reason: string): MockAnswer {
     const own = this.hasError(status) ? this.answer(request, { code: status, dynamic: false }, { anyType: true }) : undefined;
     if (own?.status !== status || own.reason !== undefined) return problem(status, title, reason);
     const { source: _, ...rest } = own;

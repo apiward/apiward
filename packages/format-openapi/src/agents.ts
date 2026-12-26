@@ -3,6 +3,7 @@ import { FACTOR, FACTORS, get, isArray, isCurrencyName, isMoneyName, isObject, i
 import { child, entries, follow, text, type Place } from "./kong/api.ts";
 import { perSecond } from "./retry.ts";
 import { operationsOf, type Family } from "./types.ts";
+import { isRepeatKey } from "./repeat-key.ts";
 
 const DOCS = "https://github.com/rahuljhs/apiward/blob/main/docs/agents.md";
 const LONGEST = 64;
@@ -269,9 +270,6 @@ const operationIdIsToolName = rule(
     }
   },
 );
-
-/** Names of a key that makes a request safe to repeat: `Idempotency-Key`, `Repeatability-Request-ID`, `clientToken`. */
-const isRepeatKey = (name: string) => /idempoten|repeatabilityrequestid|^client(?:request)?token$/.test(simple(name));
 
 const createIsRepeatable = rule(
   "create-is-repeatable",

@@ -217,7 +217,7 @@ function cors(req: IncomingMessage): Record<string, string> {
   return {
     "access-control-allow-origin": origin,
     "access-control-allow-credentials": "true",
-    "access-control-expose-headers": "Deprecation, Sunset, Location, Link, ETag, Retry-After, WWW-Authenticate, X-Mock-Issues",
+    "access-control-expose-headers": "Deprecation, Sunset, Location, Link, ETag, Idempotent-Replayed, Retry-After, WWW-Authenticate, X-Mock-Issues",
     vary: "Origin",
     ...(method !== undefined ? { "access-control-allow-methods": method } : {}),
     ...(asked !== undefined ? { "access-control-allow-headers": asked } : {}),
