@@ -105,13 +105,15 @@ describe("a value that a schema meets again and again", () => {
     const [error, ...others] = all({ $ref: "#/$defs/A" }, 1, { A: { $ref: "#/$defs/B" }, B: { $ref: "#/$defs/A" } });
     assert.match(error ?? "", /infinite loop/);
     assert.deepEqual(others, []);
-    // Four references for each level
+    // Four references for each level: too many to look at all of them, but the rest is still checked
     const T = { allOf: [{ $ref: "#/$defs/U" }] };
     const U = { $ref: "#/$defs/V" };
     const V = { properties: { a: { $ref: "#/$defs/W" } } };
     let value: object = {};
     for (let i = 0; i < 200; i++) value = { a: value };
-    assert.deepEqual(all({ $ref: "#/$defs/T" }, value, { T, U, V, W: { $ref: "#/$defs/T" } }), []);
+    const errors = all({ allOf: [{ $ref: "#/$defs/T" }], properties: { z: { type: "string" } }, unevaluatedProperties: false }, { ...value, z: 1, other: 1 }, { T, U, V, W: { $ref: "#/$defs/T" } });
+    assert.equal(errors.length, 3, errors.join("\n"));
+    assert.match(errors.join("\n"), /z[^]*must be string[^]*other[^]*can't be checked completely, because it is nested too deeply/);
   });
 
   it("is still checked where it is nested deeply", () => {
