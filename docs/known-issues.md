@@ -16,24 +16,19 @@ the fix probably goes.
 - **Impact:** low. The issue says that the pattern takes too long to check, although this text wouldn't. The same goes for the regular expressions of rule files. None of the 728 patterns of the public descriptions that we test with refers to a group.
 - **Fix:** a better estimate of the steps in `packages/engine/src/schema/match.ts`: count the ways through this text instead of any with its length.
 
-### A very long chain of schemas takes `diff` more than twice as long when it is twice as long
+### `check --format json` and `sarif` can't write more than 512 MB
 
-- **Found by:** measuring a hostile input test for #131.
-- **Repro:** 64,000 schemas under `x-s`, each with a property `next` that refers to the next one, and a changed `description` in the second version. `apiward diff` takes about 5 seconds, and 1 second for 32,000. Measured on a busy computer, so the exact times can differ.
-- **Impact:** a file of several megabytes that is made for this keeps `diff` or `serve` busy for seconds. Real descriptions don't have such chains.
-- **Fix:** not looked into yet. It is in the normal comparison (`packages/format-openapi/src/diff/schema.ts`), as it is the same without `--descriptions`.
-
-### Thousands of findings below a very long name take minutes
-
-- **Found by:** a hostile input test for #226.
-- **Repro:** an OpenAPI 3.1 schema whose name has 100,000 characters, with 5,000 properties of `type: nope`. The file has less than a megabyte, and `check` takes about a minute. With a name of 10 characters it takes a tenth of a second.
-- **Impact:** a file that is made for this keeps `check` busy, and `serve` until its time limit. Real descriptions don't have such names.
-- **Fix:** each finding has the whole pointer, which is written and read again for its fingerprint (`Reporter` in `packages/engine/src/engine.ts`). A limit on the length of all pointers together would stop it, or a fingerprint that goes on from the one of the parent.
+- **Found by:** the fix for #260.
+- **Repro:** an OpenAPI 3.1 schema whose name has 100,000 characters, with 5,000 properties of `type: nope`, and `apiward check --format json`. It ends with "Invalid string length" and exit code 3. As text, it works.
+- **Impact:** low. Each finding has the whole pointer, and Node has no longer strings. No real description comes near that.
+- **Fix:** write the report in parts.
 
 ## Fixed
 
 | Fixed in | Issue | Found by |
 |---|---|---|
+| 0.58.0 | `apiward diff` took several times as long for a chain of schemas that was twice as long, and ran out of memory if each had a change | [#260](https://github.com/rahuljhs/apiward/issues/260) |
+| 0.58.0 | `apiward check` took a minute for 5,000 findings below a name with 100,000 characters | [#260](https://github.com/rahuljhs/apiward/issues/260) |
 | 0.58.0 | `apiward diff` stopped with "Maximum call stack size exceeded" for a chain of 1,000 schemas under `not` or another condition | [#258](https://github.com/rahuljhs/apiward/issues/258) |
 | 0.58.0 | A valid OpenAPI 3.1 schema with 200 levels got a `schema-valid` error, because it wasn't checked to its end | [#257](https://github.com/rahuljhs/apiward/issues/257) |
 | 0.57.0 | `apiward.lock` didn't notice changes in modules, folders and rulesets that a pack from npm refers to, so a changed package could turn rules off | [#264](https://github.com/rahuljhs/apiward/issues/264) |
