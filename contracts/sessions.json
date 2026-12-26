@@ -94,6 +94,9 @@
           "204": {
             "description": "The mock remembers nothing of this session"
           },
+          "400": {
+            "$ref": "#/components/responses/Problem400"
+          },
           "403": {
             "$ref": "#/components/responses/Problem403"
           }
@@ -182,8 +185,9 @@
           },
           "code": {
             "type": "string",
-            "description": "The reason, for programs. Later versions can have more:\n- `LOCAL_ONLY`: Without a token, the service only answers to localhost",
+            "description": "The reason, for programs. Later versions can have more:\n- `INVALID_NAME`: This can't be the name of a mock or a session\n- `LOCAL_ONLY`: Without a token, the service only answers to localhost",
             "enum": [
+              "INVALID_NAME",
               "LOCAL_ONLY"
             ]
           },
@@ -203,6 +207,16 @@
       }
     },
     "responses": {
+      "Problem400": {
+        "description": "This can't be the name of a session",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
       "Problem403": {
         "description": "The mock only answers to localhost, unless `--host` says otherwise",
         "content": {

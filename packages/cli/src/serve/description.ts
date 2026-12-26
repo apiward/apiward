@@ -1,7 +1,7 @@
 /** The service described in OpenAPI 3.1. Tests check it with Apiward, and real answers against it. */
 import { EXAMPLES } from "./examples.ts";
 import { CODES } from "./problem.ts";
-import { body, boolean, HEALTH, integer, list, object, problemResponses, problemWith, problems, ref, string, withExamples, type Json } from "../description.ts";
+import { body, boolean, HEALTH, integer, list, object, problemResponses, problemWith, problems, ref, string, withExamples, type Json, orNull, textOrNull } from "../description.ts";
 
 const SPEC = "openapi: 3.1.0\ninfo: { title: Orders, version: 1.0.0 }\npaths: {}\n";
 const place = { file: string("The file, by its name in the request"), line: integer("Line, from 1"), column: integer("Column, from 1"), pointer: string("JSON pointer to the place") };
@@ -326,10 +326,11 @@ export function describeService(version: string, auth: boolean | OAuthInfo, most
       : { type: "http", scheme: "bearer", ...(oauth2 !== undefined ? { bearerFormat: "JWT", description: "An access token from the identity provider" } : { description: "The value of APIWARD_TOKEN" }) };
   const open: Json = needsToken ? {} : { security: [] };
   const spec = { spec: ref("Source") };
-  const base = { base: { ...ref("Source"), description: "An earlier version of the same description, such as the last release. Not the one of a gateway: POST /v1/compare is for that" } };
-  const api = { api: ref("ApiName"), ruleset: ref("RulesetName") };
-  const kong = { kong: ref("PluginFiles") };
-  const precheck = { ...spec, ...base, ...api, ...kong, acceptBreaking: string("The reason for intended breaking changes. They then don't fail the check, if the config has `acceptBreaking: true` in its gate", { minLength: 1 }) };
+  const earlier = { ...ref("Source"), description: "An earlier version of the same description, such as the last release. Not the one of a gateway: POST /v1/compare is for that" };
+  const base = { base: orNull(earlier) };
+  const api = { api: orNull(ref("ApiName")), ruleset: orNull(ref("RulesetName")) };
+  const kong = { kong: orNull(ref("PluginFiles")) };
+  const precheck = { ...spec, ...base, ...api, ...kong, acceptBreaking: textOrNull("The reason for intended breaking changes. They then don't fail the check, if the config has `acceptBreaking: true` in its gate", { minLength: 1 }) };
   const query = (name: string, schema: Json, description: string): Json => ({ name, in: "query", required: false, description, schema });
   const apiQuery = query("api", ref("ApiName"), "Name of the API, when the body is the description itself");
   const rulesetQuery = query("ruleset", ref("RulesetName"), "Name of a rule set");
@@ -369,7 +370,7 @@ export function describeService(version: string, auth: boolean | OAuthInfo, most
         parameters: [apiQuery, rulesetQuery],
         content: { "application/sarif+json": { schema: { type: "object", description: "A SARIF 2.1.0 log" } } },
       }),
-      "/v1/diff": operation(open, "diff", "Find breaking changes", "Compares two versions of an API.", { ...spec, ...base, ...api }, ["spec", "base"], "DiffResult", { spec: SPEC, base: SPEC }),
+      "/v1/diff": operation(open, "diff", "Find breaking changes", "Compares two versions of an API.", { ...spec, base: earlier, ...api }, ["spec", "base"], "DiffResult", { spec: SPEC, base: SPEC }),
       "/v1/compare": operation(
         open,
         "compare",
@@ -378,14 +379,14 @@ export function describeService(version: string, auth: boolean | OAuthInfo, most
         {
           backend: { ...ref("Source"), description: "The description of the backend" },
           gateway: { ...ref("Source"), description: "The description that the gateway publishes" },
-          gatewayPrefix: string("What the gateway puts in front of the paths, such as `/shop`. Found by comparing them, if left out. Other paths are then left out"),
-          backendPrefix: string("What only the backend has in front of the paths, such as `/api/v1`. Found by comparing them, if left out"),
+          gatewayPrefix: textOrNull("What the gateway puts in front of the paths, such as `/shop`. Found by comparing them, if left out. Other paths are then left out"),
+          backendPrefix: textOrNull("What only the backend has in front of the paths, such as `/api/v1`. Found by comparing them, if left out"),
         },
         ["backend", "gateway"],
         "GatewayResult",
         { backend: SPEC, gateway: SPEC, gatewayPrefix: "/shop" },
       ),
-      "/v1/upgrade": operation(open, "upgrade", "Write it in a later version", "Writes a Swagger 2.0 or OpenAPI description in a later version, with its comments.", { ...spec, to: { type: "string", enum: ["3.0", "3.1", "3.2"], description: "The next version, if left out" } }, ["spec"], "UpgradeResult", { spec: SPEC, to: "3.2" }, {
+      "/v1/upgrade": operation(open, "upgrade", "Write it in a later version", "Writes a Swagger 2.0 or OpenAPI description in a later version, with its comments.", { ...spec, to: { type: ["string", "null"], enum: ["3.0", "3.1", "3.2", null], description: "The next version, if left out" } }, ["spec"], "UpgradeResult", { spec: SPEC, to: "3.2" }, {
         parameters: [query("to", { type: "string", enum: ["3.0", "3.1", "3.2"] }, "The version, when the body is the description itself")],
       }),
       "/v1/rules/test": operation(

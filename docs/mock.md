@@ -224,7 +224,7 @@ curl -T openapi.yaml -H "Authorization: Bearer $APIWARD_TOKEN" http://mocks.exam
   | `code` | Status | |
   |---|---|---|
   | `NOTHING_SENT` | `400` | The request has no body |
-  | `INVALID_NAME` | `400` | This can't be the name of a mock |
+  | `INVALID_NAME` | `400` | This can't be the name of a mock or a session |
   | `TOKEN_REQUIRED` | `401` | There is no token, or not the right one |
   | `LOCAL_ONLY` | `403` | Without a token, the service only answers to localhost |
   | `NOT_FOUND` | `404` | There is nothing at this path, or no mock with this name |
