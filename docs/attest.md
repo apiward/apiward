@@ -48,7 +48,7 @@ npx apiward attest verify apiward-manifest.json release/
 | `source` | The commit. `modified` is there if some of the files weren't as in that commit |
 | `base` | The commit that `--base` was. Without it, nothing was compared |
 | `policy` | The rules: the hashes of the config, `apiward.lock`, waivers, baselines and your own rules, the packs with their checksums, and the `--context`. `absent` has those of the files that aren't there, such as the waivers of a project without any. `digest` is one hash for all of it, so the same rules have the same one |
-| `apis` | For each API: its ID and version, the hashes of the entry file and of every local file that it refers to, and what was found |
+| `apis` | For each API: its ID and version, the hashes of the entry file and of every local file that it refers to, and what was found. That includes the files of `externalValue` and of code samples in extensions, which no rule looks at. Links in texts don't count |
 | `apis[].check` | How many errors, warnings and infos there are, and how many a baseline or waiver `accepted`. With a gate, an API can pass with errors |
 | `apis[].diff` | How many changes there are, and how many of the breaking ones a waiver `accepted`. Or `"new"` for an API that the base doesn't have |
 | `apis[].notChecked` | Mandatory rules that nothing looked at: `traffic/…`, which is for [`apiward verify`](verify.md), and `breaking-changes` if there is no `--base` |
@@ -77,5 +77,5 @@ It has no part of the descriptions, no reasons of waivers and no credentials, on
 - The files with the rules don't have to be in the release. With `--policy`, they are compared as well. To accept only certain rules, compare `policy.digest` with the one you expect.
 - Commit before you attest, or `source` says `modified`.
 - With `requireBase: true` in the [gate](service.md), `attest` needs `--base`.
-- Patterns of a GraphQL API can have `*`, `**`, `?`, `[…]` and `{a,b}`. Others, such as `+(a|b)`, can't be written into a manifest.
+- Patterns of a GraphQL API can have `*`, `**`, `?`, `[…]` and `{a,b}`, and upper and lower case count on every system. Others, such as `+(a|b)`, can't be written into a manifest.
 - `--api <id>` attests or verifies only one API.

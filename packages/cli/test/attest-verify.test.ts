@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { cpSync, rmSync } from "node:fs";
+import { chmodSync, cpSync, mkdirSync, rmSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { ManifestProblem, parseManifest, type Manifest } from "../src/attest/manifest.ts";
@@ -38,6 +38,21 @@ describe("apiward attest verify", () => {
     assert.deepEqual(result.apis[0]?.added, ["schema/b.graphql"]);
   });
 
+  it("has no other files after attesting: a link to nothing, a folder that can't be read, another case", { skip: process.platform === "win32" || process.getuid?.() === 0 }, () => {
+    const p = new Project({ ".apiward.yaml": "extends: []\napis:\n  shop: { files: ['**/*.graphql'] }\n", "schema/a.graphql": "type Query { a: Int }\n" });
+    symlinkSync("gone.graphql", join(p.dir, "schema/b.graphql"));
+    mkdirSync(join(p.dir, "data"), { mode: 0 });
+    const [baseline, m] = [p.run(["baseline"]).status, p.attest()];
+    p.put("schema/Old.GRAPHQL", "x");
+    const { status, result, err } = p.verify(m);
+    chmodSync(join(p.dir, "data"), 0o700);
+    assert.equal(baseline, 0);
+    assert.deepEqual([m.apis[0]?.files.map((f) => f.path), m.apis[0]?.absent], [["schema/a.graphql"], ["schema/b.graphql"]]);
+    assert.equal(status, 0, JSON.stringify(result) + err);
+    p.put("schema/gone.graphql", "type A { a: Int }\n");
+    assert.deepEqual(p.verify(m).result.apis[0]?.added, ["schema/b.graphql", "schema/gone.graphql"]);
+  });
+
   it("finds a file that was missing when it was attested and a baseline accepted that", () => {
     const p = new Project();
     rmSync(join(p.dir, "schemas/order.yaml"));
@@ -65,7 +80,7 @@ describe("apiward attest verify", () => {
     refuse({ ...m, apis: [{ ...api, entry: "other.yaml" }] }, /which file orders starts with/);
     refuse({ ...m, apis: [{ ...api, id: "a\u001b[31m" }] }, /not a manifest/);
     for (const path of ["../x", "/etc/passwd", "C:/x", "a\\..\\x", "a//x", "a/../../x", ".", ""]) refuse({ ...m, apis: [{ ...api, files: [...api.files, { path, sha256: "0".repeat(64) }] }] }, /leads out|not a manifest/);
-    for (const pattern of ["/**", "C:/x", "a/*/../../../**", "{a,../..}/*", "a\\*", "{a,b}".repeat(12), "{1..99999999}", "*a*a*a*a*b", "**/a/".repeat(6), "+(a|b)"]) refuse({ ...m, apis: [{ ...api, entry: undefined, patterns: [pattern] }] }, /pattern that can't be used/);
+    for (const pattern of ["/**", "C:/x", "a/*/../../../**", "{a,../..}/*", "a\\*", "{a,b}".repeat(12), "{1..99999999}", "+(a|b)", "{a", "a}", "a/{.,x}{.,x}/*", "{a,.}./x{.,}/b", "[[:alpha:]]"]) refuse({ ...m, apis: [{ ...api, entry: undefined, patterns: [pattern] }] }, /pattern that can't be used/);
     const twice = JSON.stringify(m).replace('{"manifestVersion"', '{"\\u001b[2J":1,"\\u001b[2J":1,"manifestVersion"');
     assert.throws(() => parseManifest(twice, "m.json"), (err: Error) => !err.message.includes("\u001b"));
     const p = new Project();
@@ -73,7 +88,7 @@ describe("apiward attest verify", () => {
     assert.equal(status, 3);
     assert.match(err, /leads out of the folder/);
     // Patterns are only compared with what is in the folder, whatever their braces make of them
-    const { result } = p.verify({ ...m, apis: [{ ...api, entry: undefined, patterns: ["{/etc,x}/*", "a/{.,x}{.,x}/*"] }] } as unknown as Manifest);
+    const { result } = p.verify({ ...m, apis: [{ ...api, entry: undefined, patterns: ["{/etc,x}/*"] }] } as unknown as Manifest);
     assert.deepEqual(result.apis[0]?.added, []);
   });
 

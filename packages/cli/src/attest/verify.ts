@@ -65,11 +65,9 @@ async function nowThere(absent: readonly string[], root: string): Promise<string
 async function addedTo(api: AttestedApi, root: string, configFolder: string): Promise<string[]> {
   const added = await nowThere(api.absent ?? [], root);
   if (api.patterns === undefined) return added;
-  const found = await filesMatching(root, configFolder, api.patterns).catch((err: NodeJS.ErrnoException) => {
-    throw new ManifestProblem(`${err.path ?? root} can't be read (${err.code})`);
-  });
+  const found = await filesMatching(root, configFolder, api.patterns);
   if (found === undefined) throw new ManifestProblem(`a pattern of ${api.id} leads out of the folder: ${api.patterns.join(", ")}`);
-  const known = new Set(api.files.map((f) => f.path));
+  const known = new Set([...api.files.map((f) => f.path), ...(api.absent ?? [])]);
   return [...added, ...found.filter((path) => !known.has(path))];
 }
 

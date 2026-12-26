@@ -1,5 +1,5 @@
 import { execFile, execFileSync, spawnSync } from "node:child_process";
-import { matchesGlob, relative, resolve, sep } from "node:path";
+import { join, matchesGlob, posix, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import {
@@ -40,6 +40,8 @@ export class GitRevisionHost implements Host {
   readonly commit: string;
   readonly repoRoot: string;
   private readonly files: GitFiles;
+  /** Links and submodules, by path. Most descriptions never need them. */
+  private special: ReadonlyMap<string, { readonly isLink: boolean; readonly hash: string }> | undefined;
   constructor(rev: string, cwd: string) {
     this.rev = rev;
     try {
@@ -63,6 +65,11 @@ export class GitRevisionHost implements Host {
     if (rel === undefined) throw new HostError("denied", uri, `outside the git repository: ${uri}`);
     try {
       const text = await this.files.read(`${this.commit}:${rel}`);
+      // Git has the target of a link as its text, and nothing behind a link to a folder or in a submodule
+      if (text === undefined || (text.length < 4096 && !/[\n{]/.test(text))) {
+        const behind = await this.behindLinks(rel);
+        if (behind !== undefined) return behind;
+      }
       if (text === undefined) throw new HostError("not-found", uri);
       return text;
     } catch (err) {
@@ -73,6 +80,33 @@ export class GitRevisionHost implements Host {
     } catch {
       throw new HostError("not-found", uri);
     }
+  }
+
+  /** Undefined if there is no link and no submodule on the way, or nothing where they lead. */
+  private async behindLinks(path: string): Promise<string | undefined> {
+    this.special ??= new Map(
+      execFileSync("git", ["ls-tree", "-r", "-z", this.commit], { cwd: this.repoRoot, encoding: "utf8", maxBuffer: 256 * 1024 * 1024 })
+        .split("\0")
+        .flatMap((line) => (/^1[26]0000 /.test(line) ? [[line.slice(line.indexOf("\t") + 1), { isLink: line.startsWith("12"), hash: line.split(/[ \t]/)[2] as string }] as const] : [])),
+    );
+    let left = path.split("/");
+    let here = "";
+    for (let links = 0; left.length > 0; ) {
+      const [name, ...rest] = left as [string, ...string[]];
+      const place = posix.join(here, name);
+      const found = this.special.get(place);
+      if (found === undefined) [here, left] = [place, rest];
+      else if (!found.isLink) {
+        // Only if it has been fetched here
+        const { stdout } = await execFileAsync("git", ["show", `${found.hash}:${rest.join("/")}`], { cwd: join(this.repoRoot, place), encoding: "utf8", maxBuffer: 512 * 1024 * 1024 }).catch(() => ({ stdout: undefined }));
+        return stdout;
+      } else {
+        const to = posix.join(here, (await this.files.read(found.hash)) ?? "");
+        if (++links > 40 || to === ".." || to.startsWith("../") || to.startsWith("/")) return undefined;
+        [here, left] = ["", [...to.split("/"), ...rest]];
+      }
+    }
+    return here === path ? undefined : this.files.read(`${this.commit}:${here}`);
   }
 
   /** Files at the revision matching globs relative to `rootUri`. The files of rule packs are found in `every` folder. */
@@ -198,10 +232,27 @@ export async function diffProject(
 
   // Which request is for which API can only be told with all of them, also those that aren't compared. Without a recording, one after the other is loaded and forgotten
   const observed = new Map<string, BaseApi>();
+  /** Files that the old version refers to, and that git ignores: they were there, but nobody can say what they had. */
+  const ignored = new Map<ApiGraph, readonly string[]>();
+  const loadBefore = async (pack: FormatPack, entry: string | undefined, files: readonly string[] | undefined): Promise<ApiGraph> => {
+    const missing = new Set<string>();
+    const noting: Host = {
+      readText: (uri) =>
+        base.readText(uri).catch((err: unknown) => {
+          missing.add(uri);
+          throw err;
+        }),
+    };
+    const graph = await loadGraph(pack, noting, entry, files);
+    const here: string[] = [];
+    for (const uri of missing) if (await exists(head, uri)) here.push(uri);
+    ignored.set(graph, here.filter((uri) => base.ignoresAny([uri])));
+    return graph;
+  };
   if (observe !== undefined) {
     const add = async (source: ApiConfig, files: readonly string[] | undefined, pack: FormatPack | undefined) => {
       if (pack === undefined || observed.has(sourceKey(source))) return;
-      observed.set(sourceKey(source), { id: source.id, pack, graph: await loadGraph(pack, base, source.entry, files), ...(source.endpoint !== undefined ? { endpoint: source.endpoint } : {}), ...(source.status === "retired" ? { retired: true as const } : {}) });
+      observed.set(sourceKey(source), { id: source.id, pack, graph: await loadBefore(pack, source.entry, files), ...(source.endpoint !== undefined ? { endpoint: source.endpoint } : {}), ...(source.status === "retired" ? { retired: true as const } : {}) });
     };
     for (const w of work) if ("now" in w) await add(w.previous.source, w.previous.files, w.pack);
     for (const b of baseApis) {
@@ -218,7 +269,12 @@ export async function diffProject(
     }
     const { now: api, pack, headFiles, previous: { source, files, lineage } } = w;
     const known = observed.get(sourceKey(source));
-    const before = known?.graph ?? (await loadGraph(pack, base, source.entry, files));
+    const before = known?.graph ?? (await loadBefore(pack, source.entry, files));
+    const [lost] = ignored.get(before) ?? [];
+    if (lost !== undefined) {
+      out.push({ api: api.id, note: `git ignores ${lost.startsWith(config.root) ? lost.slice(config.root.length) : lost}, so ${base.rev} has no version to compare with; commit it, or compare two files with apiward diff <old> <new>`, failed: true });
+      continue;
+    }
     const after = await loadGraph(pack, head, api.entry, headFiles);
     const acks = acknowledgements.filter((a) => a.api === undefined || a.api === api.id);
     const seen = known && usage?.get(known);

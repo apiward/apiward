@@ -1,8 +1,9 @@
 /** `apiward attest`: a manifest of exactly what passed, for a release. */
+import { statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { dirname, relative, resolve, sep } from "node:path";
+import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { diffExitCode, get, getString, HostError, severityFor, type ApiSpec, type CheckResult, type DiffResult, type Host, type ProjectConfig, visible, type SeveritySetting } from "@apiward/engine";
+import { diffExitCode, get, getString, HostError, isString, resolveUri, severityFor, visible, type ApiGraph, type ApiSpec, type CheckResult, type DiffResult, type Host, type Node, type ProjectConfig, type Rule, type SeveritySetting } from "@apiward/engine";
 import { remoteRefUnchecked } from "@apiward/format-openapi";
 import { diffWithBase } from "../diff-base.ts";
 import type { ApiDiff, GitRevisionHost } from "../diff.ts";
@@ -10,8 +11,8 @@ import { BREAKING_CHANGES, comparesMandatory, gatedExitCode, gateFor, trafficRul
 import { NodeHost } from "../node-host.ts";
 import { LOCK_FILE } from "../packs.ts";
 import { startOf } from "../project.ts";
-import { checkViews, notesOf, packs, prepare, today, unusableWaivers, VERSION, type View } from "../runner.ts";
-import { filesMatching, portablePattern } from "./patterns.ts";
+import { checkViews, notesOf, prepare, today, unusableWaivers, VERSION, type View } from "../runner.ts";
+import { filesMatching, patternsFit, portablePattern } from "./patterns.ts";
 import { sourceOf } from "./source.ts";
 import { parseManifest, policyDigest, sha256, type AttestedApi, type ChangeSummary, type FileHash, type Manifest, type Policy } from "./manifest.ts";
 
@@ -28,7 +29,7 @@ export interface Attested {
 }
 
 /** What was read, by address. A file that changes in between would have a hash of something that nobody checked. */
-class Seen {
+export class Seen {
   private readonly hashes = new Map<string, string | undefined>();
   private problem: AttestProblem | undefined;
 
@@ -78,15 +79,18 @@ export async function attest(load: () => Promise<ProjectConfig>, options: { read
   const context = options.context ?? config.context;
   let exitCode = 0;
 
-  const checked: { readonly spec: ApiSpec; readonly result: CheckResult["apis"][number]; readonly remote: number; readonly files: ReadonlyMap<string, string | undefined> }[] = [];
+  const checked: { readonly spec: ApiSpec; readonly result: CheckResult["apis"][number]; readonly remote: number; readonly version?: string; readonly files: ReadonlyMap<string, string | undefined> }[] = [];
   for (const view of views) {
     for (const spec of view.run.apis) {
       const files = new Map<string, string | undefined>();
-      const { result, remote } = await checkOne(view, spec, { host: seen.hostFor(files), context });
+      const host = seen.hostFor(files);
+      const { result, remote, graph } = await checkOne(view, spec, { host, context });
+      if (graph !== undefined) await readOthers(graph, host, files);
       seen.verify();
       const [api] = result.apis;
       if (api === undefined) throw new Error(`${spec.id} was not checked`);
-      checked.push({ spec, result: api, remote, files });
+      const version = versionOf(graph);
+      checked.push({ spec, result: api, remote, files, ...(version !== undefined ? { version } : {}) });
       notes.push(...unusableWaivers(result));
       const code = gatedExitCode(result, config);
       exitCode = Math.max(exitCode, code);
@@ -118,20 +122,22 @@ export async function attest(load: () => Promise<ProjectConfig>, options: { read
   const patternsOf = (id: string) => config.apis.find((a) => a.id === id)?.files?.map((p) => portablePattern(configFolder, p));
   const root = commonFolder([
     configFolder,
-    ...[...policy.files.keys(), ...checked.flatMap((c) => [...c.files.keys()])].map((uri) => dirname(fileURLToPath(uri))),
+    ...[...policy.files.keys(), ...checked.flatMap((c) => [...c.files].flatMap(([uri, hash]) => (hash === undefined ? [] : [uri])))].map((uri) => dirname(fileURLToPath(uri))),
     ...checked.flatMap(({ spec }) => (patternsOf(spec.id) ?? []).map((p) => resolve(configFolder, startOf(p)))),
   ]);
   const pathOf = (uri: string) => relative(root, fileURLToPath(uri)).split(sep).join("/");
   // Two addresses can be one file, such as with a query
   const byPath = (files: ReadonlyMap<string, string | undefined>) => [...new Map([...files].map(([uri, hash]) => [pathOf(uri), hash]))].sort(([a], [b]) => (a < b ? -1 : 1));
   const hashed = (files: ReadonlyMap<string, string | undefined>): FileHash[] => byPath(files).flatMap(([path, hash]) => (hash === undefined ? [] : [{ path, sha256: hash }]));
+  const isInside = (path: string) => path !== ".." && !path.startsWith("../") && !isAbsolute(path);
   const absentIn = (files: ReadonlyMap<string, string | undefined>) => byPath(files).flatMap(([path, hash]) => (hash === undefined ? [path] : []));
 
   const apis: AttestedApi[] = [];
-  for (const { spec, result, remote, files } of checked) {
+  for (const { spec, result, remote, version, files } of checked) {
     const patterns = patternsOf(spec.id);
-    const version = spec.entry === undefined ? undefined : await versionOf(result.format, spec.entry, seen.hostFor(new Map()));
-    const absent = absentIn(files);
+    const absent = absentIn(files).filter(isInside);
+    const elsewhere = absentIn(files).length - absent.length;
+    if (elsewhere > 0) notes.push(`${spec.id}: ${elsewhere} file${elsewhere === 1 ? "" : "s"} that it looked for outside of ${root} ${elsewhere === 1 ? "isn't" : "aren't"} there, and the manifest can't say so`);
     const gate = gateFor(config, spec.id);
     const notChecked = [...(base === undefined && gate !== undefined && comparesMandatory(gate) ? [BREAKING_CHANGES] : []), ...trafficRulesIn(gate)];
     if (notChecked.length > 0) notes.push(`${spec.id}: nothing here checks ${notChecked.join(", ")}, although the gate asks for ${notChecked.length === 1 ? "it" : "them"}; the manifest says so (breaking changes need --base, traffic/… needs apiward verify)`);
@@ -161,8 +167,11 @@ export async function attest(load: () => Promise<ProjectConfig>, options: { read
     });
   }
 
-  const policyWithout = { context, config: pathOf(config.uri), files: hashed(policy.files), absent: absentIn(policy.files), packs: policy.packs };
-  const source = sourceOf(root, [...new Set([...policyWithout.files, ...apis.flatMap((a) => a.files)].map((f) => f.path))]);
+  const policyWithout = { context, config: pathOf(config.uri), files: hashed(policy.files), absent: absentIn(policy.files).filter(isInside), packs: policy.packs };
+  const absent = new Set([...policyWithout.absent, ...apis.flatMap((a) => a.absent ?? [])]);
+  const fit = apis.flatMap((a) => (a.patterns === undefined ? [] : [patternsFit(root, configFolder, a.patterns)]));
+  const isWanted = (path: string) => absent.has(path) || fit.some((f) => f(path));
+  const source = sourceOf(root, [...new Set([...policyWithout.files, ...apis.flatMap((a) => a.files)].map((f) => f.path))], isWanted);
   if (source?.modified === true) notes.push("some of the files aren't as in the current commit, and the manifest says so; commit first, then attest");
   const removed = (diffs ?? []).filter((d) => !checked.some((c) => c.spec.id === d.api)).flatMap((d) => (d.result !== undefined ? [{ id: d.api, ...summaryOf(d.result) }] : []));
   const manifest: Manifest = {
@@ -180,24 +189,55 @@ export async function attest(load: () => Promise<ProjectConfig>, options: { read
 }
 
 /** One API at a time, so that it is known which files are for which. */
-async function checkOne(view: View, spec: ApiSpec, options: { readonly host: Host; readonly context: string }): Promise<{ result: CheckResult; remote: number }> {
+async function checkOne(view: View, spec: ApiSpec, options: { readonly host: Host; readonly context: string }): Promise<{ result: CheckResult; remote: number; graph: ApiGraph | undefined }> {
   // References to other servers have to be known, also if the project doesn't want to hear about them
   const rule = remoteRefUnchecked.meta;
   const isOff = severityFor(spec.overrides?.get(rule.id) ?? view.run.overrides.get(rule.id) ?? rule.severity, options.context) === "off";
   const api: ApiSpec = isOff ? { ...spec, overrides: new Map<string, SeveritySetting>([...(spec.overrides ?? []), [rule.id, "info"]]) } : spec;
-  const one: View = { ...view, run: { ...view.run, apis: [api] } };
+  // A rule that finds nothing, and shows what the others looked at
+  let graph: ApiGraph | undefined;
+  const looks: Rule = { meta: { id: "attest/files", category: "compliance", severity: "info", why: "", docs: "" }, create: (ctx) => ((graph = ctx.graph), { visit: {} }) };
+  const one: View = { ...view, run: { ...view.run, apis: [{ ...api, rules: [...(api.rules ?? []), looks] }] } };
   const result = await checkViews([one], { ...options, order: [spec.id] }, (v, rules) => verifyGates(v.config, { ...v.run, apis: [spec] }, rules, { context: options.context, recommended: v.run.recommended }));
   const isRemote = (i: CheckResult["issues"][number]) => i.ruleId === rule.id;
   const remote = result.issues.filter(isRemote).length;
-  if (!isOff) return { result, remote };
-  return { result: { apis: result.apis.map((a) => ({ ...a, issues: a.issues.filter((i) => !isRemote(i)) })), issues: result.issues.filter((i) => !isRemote(i)) }, remote };
+  if (!isOff) return { result, remote, graph };
+  return { graph, result: { apis: result.apis.map((a) => ({ ...a, issues: a.issues.filter((i) => !isRemote(i)) })), issues: result.issues.filter((i) => !isRemote(i)) }, remote };
 }
 
 /** `info.version`: a format without one has no answer, and neither has one that can't be written on a line. */
-async function versionOf(format: string | undefined, entry: string, host: Host): Promise<string | undefined> {
-  const doc = packs.find((p) => p.id === format)?.parse(await host.readText(entry), entry).doc;
-  const version = getString(get(doc?.root, "info"), "version")?.trim() ?? "";
+function versionOf(graph: ApiGraph | undefined): string | undefined {
+  const version = getString(get(graph?.entry?.root, "info"), "version")?.trim() ?? "";
   return version === "" || version.length > 200 || visible(version) !== version ? undefined : version;
+}
+
+/** Files that a description names and no check reads: those of `externalValue`, and code samples in extensions. They are published with it all the same. */
+async function readOthers(graph: ApiGraph, host: Host, files: ReadonlyMap<string, string | undefined>): Promise<void> {
+  if (graph.entry === undefined) return; // GraphQL has none
+  const others = new Set<string>();
+  for (const doc of graph.documents.values()) {
+    const left: Node[] = [doc.root];
+    for (let n = left.pop(); n !== undefined; n = left.pop()) {
+      if (n.kind === "array") for (const item of n.items) left.push(item);
+      if (n.kind !== "object") continue;
+      for (const { key, value } of n.entries) {
+        if ((key === "externalValue" || key === "$ref") && isString(value)) others.add(resolveUri(doc.uri, value.value).replace(/[?#].*$/s, ""));
+        else left.push(value);
+      }
+    }
+  }
+  for (const uri of others) {
+    if (files.has(uri) || !uri.startsWith("file:") || !isFile(uri)) continue;
+    await host.readText(uri).catch(() => {}); // An image isn't text, and has a hash all the same
+  }
+}
+
+function isFile(uri: string): boolean {
+  try {
+    return statSync(fileURLToPath(uri), { throwIfNoEntry: false })?.isFile() === true;
+  } catch {
+    return false; // Not an address of a file here
+  }
 }
 
 /** Waivers can accept risky changes too. Those aren't counted, or it would look as if a breaking one was accepted. */

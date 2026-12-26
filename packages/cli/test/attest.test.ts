@@ -2,7 +2,12 @@ import assert from "node:assert/strict";
 import { chmodSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
+import { pathToFileURL } from "node:url";
+import { Seen } from "../src/attest/index.ts";
 import { policyDigest, sha256, type Manifest } from "../src/attest/manifest.ts";
+import { filesMatching, patternProblem } from "../src/attest/patterns.ts";
+import { GitRevisionHost } from "../src/diff.ts";
+import { expandGlobs } from "../src/project.ts";
 import { FILES, Project, SPEC } from "./attest-project.ts";
 
 describe("apiward attest", () => {
@@ -186,5 +191,107 @@ describe("apiward attest", () => {
     const m = JSON.parse(r.out) as Manifest;
     assert.deepEqual([m.policy.config, m.apis[0]?.entry, m.source?.modified], ["config/.apiward.yaml", "openapi.yaml", undefined]);
     assert.equal(p.verify(m, ".", "--policy").status, 0);
+  });
+
+  it("compares with what is behind links and in submodules at the base", { skip: process.platform === "win32" }, () => {
+    const changed = "type: object\nproperties: { id: { type: integer } }\n";
+    const p = new Project({ "common/order.yaml": FILES["schemas/order.yaml"] });
+    rmSync(join(p.dir, "schemas"), { recursive: true });
+    symlinkSync("common", join(p.dir, "schemas"));
+    p.commit();
+    p.put("common/order.yaml", changed);
+    assert.equal(p.run(["attest", "--base", "HEAD"]).status, 2, "a link to a folder");
+    rmSync(join(p.dir, "schemas"));
+    p.put("schemas/x", "");
+    symlinkSync("../common/order.yaml", join(p.dir, "schemas/order.yaml"));
+    p.commit();
+    p.put("common/order.yaml", FILES["schemas/order.yaml"]);
+    assert.equal(p.run(["attest", "--base", "HEAD"]).status, 2, "a link to a file");
+
+    const other = new Project({ "order.yaml": FILES["schemas/order.yaml"] });
+    other.commit();
+    const q = new Project({ "openapi.yaml": SPEC().replace("schemas/order.yaml", "sub/order.yaml") });
+    q.git("init", "-q");
+    q.git("-c", "protocol.file.allow=always", "submodule", "add", "-q", other.dir, "sub");
+    q.commit();
+    q.put("sub/order.yaml", changed);
+    assert.equal(q.run(["attest", "--base", "HEAD"]).status, 2, "a submodule");
+  });
+
+  it("stops if git ignores a file that the earlier version refers to", () => {
+    const p = new Project({ ".gitignore": "schemas\n" });
+    p.commit();
+    const r = p.run(["attest", "--base", "HEAD"]);
+    assert.equal(r.status, 3);
+    assert.match(r.err, /orders can't be compared: git ignores schemas\/order\.yaml/);
+  });
+
+  it("says modified for a file that was deleted and not committed", () => {
+    const p = new Project({ ".apiward.yaml": "extends: []\napis:\n  shop: { files: ['schema/*.graphql'] }\n", ".apiward/waivers.yaml": "[]\n", "schema/a.graphql": "type Query { a: Int }\n", "schema/b.graphql": "type B { b: Int }\n" });
+    p.commit();
+    assert.equal(p.attest().source?.modified, undefined);
+    for (const name of ["schema/b.graphql", ".apiward/waivers.yaml"]) {
+      rmSync(join(p.dir, name));
+      assert.equal(p.attest().source?.modified, true, name);
+      p.git("checkout", "--", name);
+    }
+  });
+
+  it("takes line ends as they were committed, whatever git would store now", () => {
+    const p = new Project({ "openapi.yaml": SPEC().replaceAll("\n", "\r\n") });
+    p.commit();
+    p.git("config", "core.autocrlf", "true");
+    assert.equal(p.attest().source?.modified, undefined);
+  });
+
+  it("has the files that no rule looks at: those of externalValue, and code samples", () => {
+    const p = new Project({ "openapi.yaml": SPEC("components: { examples: { big: { externalValue: examples/order.bin } } }\nx-codeSamples: [{ lang: js, source: { $ref: samples/create.js } }]\n"), "samples/create.js": "x()", "examples/order.bin": "" });
+    writeFileSync(join(p.dir, "examples/order.bin"), Uint8Array.of(0xff, 0xfe, 0));
+    assert.deepEqual(p.attest().apis[0]?.files.map((f) => f.path), ["examples/order.bin", "openapi.yaml", "samples/create.js", "schemas/order.yaml"]);
+  });
+
+  it("doesn't go to the folder of files that are only guessed", () => {
+    const p = new Project({ "openapi.yaml": `$self: https://example.com/a/b/c/d/e/openapi.yaml\n${SPEC("components: { schemas: { E: { $ref: 'https://example.com/errors.yaml#/E' } } }\n").replace("3.1.0", "3.2.0")}` });
+    assert.equal(p.attest().apis[0]?.entry, "openapi.yaml");
+  });
+});
+
+describe("what attest reads", () => {
+  it("has to stay the same until the end", async () => {
+    const p = new Project();
+    const uri = pathToFileURL(join(p.dir, "openapi.yaml")).href;
+    const seen = new Seen();
+    await seen.hostFor(new Map()).readText(uri);
+    await seen.hostFor(new Map()).readText(uri);
+    seen.verify();
+    p.put("openapi.yaml", "other");
+    await seen.hostFor(new Map()).readText(uri);
+    assert.throws(() => seen.verify(), /openapi\.yaml changed while it was checked; try again/);
+  });
+
+  it("is from one commit, also if the branch moves meanwhile", async () => {
+    const p = new Project();
+    const commit = p.commit();
+    const base = new GitRevisionHost("HEAD", p.dir);
+    try {
+      p.put("schemas/order.yaml", "type: string\n");
+      p.commit();
+      assert.equal(base.commit, commit);
+      assert.equal(await base.readText(pathToFileURL(join(p.dir, "schemas/order.yaml")).href), FILES["schemas/order.yaml"]);
+    } finally {
+      base.close();
+    }
+  });
+
+  it("fits the same patterns as the check", async () => {
+    const p = new Project();
+    for (const name of ["x.g", ".x.g", "X.G", "a/y.g", "a/.h/z.g", ".d/q.g", "b/c/w.g", "b/c/ab.h"]) p.put(name, "");
+    const root = `${pathToFileURL(p.dir).href}/`;
+    for (const pattern of ["*.g", "**/*.g", "**/*.*", "a/**", "a/**/*.g", "{x,a/y}.g", "[xy].g", "[!x].g", "[a-x].g", "**/c/*.{g,h}", ".*/*.g", "?.g", "./x.g", "**/w*.g", "b/*/*b*.h", "{a,b/{c,d}}/*.g", "a/.h/*.g"]) {
+      assert.equal(patternProblem(pattern), undefined, pattern);
+      const checked = (await expandGlobs(root, [pattern])).map((uri) => uri.slice(root.length)).filter((path) => path.includes(".")).sort();
+      // On a Mac and on Windows, the check doesn't care about upper and lower case
+      assert.deepEqual(await filesMatching(p.dir, p.dir, [pattern]), checked.filter((path) => path !== "X.G" || pattern === "**/*.*"), pattern);
+    }
   });
 });
