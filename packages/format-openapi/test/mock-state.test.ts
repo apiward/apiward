@@ -966,4 +966,39 @@ describe("mock with state: requests that are sent again", () => {
     assert.equal(call("POST", "/orders", { product: 1 }, { "idempotency-key": "a" }).status, 422);
     assert.deepEqual([1, 2].map(() => call("POST", "/orders", send, { "idempotency-key": "a" }).headers["idempotent-replayed"]), [undefined, "true"]);
   });
+
+  it("can be a form or large, and have other names that look like a key", async () => {
+    const form = { requestBody: { content: { "multipart/form-data": { schema: { type: "object" } } } } };
+    const uploads = await mockOf(paths([{ ...KEY, name: "Idempotency-Key-TTL", required: false }, KEY], form));
+    const found = uploads.mock.find("POST", "/orders");
+    assert.ok(found !== undefined && "answer" in found);
+    const upload = (boundary: string, value: string, key = "a") => found.answer({ path: "/orders", query: "", headers: { "content-type": `multipart/form-data; boundary=${boundary}`, "idempotency-key": key, "idempotency-key-ttl": "3600" }, body: `--${boundary}\r\nContent-Disposition: form-data; name="x"\r\n\r\n${value}\r\n--${boundary}--\r\n` });
+    assert.deepEqual([upload("one", "1"), upload("two", "1"), upload("three", "2"), upload("four", "2", "b")].map((a) => [a.status, a.headers["idempotent-replayed"]]), [[201, undefined], [201, "true"], [422, undefined], [201, undefined]]);
+
+    const token = { requestBody: json({ type: "object", properties: { clientToken: { type: "string" }, product: { type: "string" } } }) };
+    const large = await mockOf(paths([], token));
+    for (let i = 0; i < 2; i++) large.call("POST", "/orders", { idempotencyNote: "x", clientToken: "a", product: "p".repeat(100_001) });
+    assert.equal(large.call("GET", "/orders").json.length, 1);
+  });
+
+  it("can be a form of Swagger 2.0", async () => {
+    const T = { type: "object", properties: { id: { type: "string" } } };
+    const doc = { swagger: "2.0", info: { title: "A", version: "1" }, paths: { "/t": { post: { consumes: ["application/x-www-form-urlencoded"], parameters: ["clientToken", "product"].map((name) => ({ name, in: "formData", type: "string" })), responses: { 201: { description: "Made", schema: T } } } }, "/t/{id}": { parameters: [{ name: "id", in: "path", required: true, type: "string" }], get: { responses: { 200: { description: "OK", schema: T } } } } } };
+    const { mock } = await mockOf({}, { doc, version: "2.0" });
+    const found = mock.find("POST", "/t");
+    assert.ok(found !== undefined && "answer" in found);
+    const post = (body: string) => found.answer({ path: "/t", query: "", headers: { "content-type": "application/x-www-form-urlencoded" }, body });
+    assert.deepEqual(["clientToken=a&product=lamp", "clientToken=a&product=lamp", "product=lamp"].map((b) => post(b).headers["idempotent-replayed"]), [undefined, "true", undefined]);
+  });
+
+  it("count for every POST, and fit the contract as it is now", async () => {
+    const pay = (required: string[] = []) => ({ "/payments": { post: { parameters: [KEY], requestBody: json({ type: "object" }), responses: { 200: { description: "Paid", ...json({ type: "object", required, properties: { amount: { type: "integer" }, currency: { type: "string" } }, additionalProperties: false }, { example: Object.fromEntries([["amount", 5], ...required.map((name) => [name, "EUR"])]) }) } } } } });
+    const { call, all } = await mockOf(pay());
+    const post = (amount: number) => call("POST", "/payments", { amount }, { "idempotency-key": "a" });
+    assert.deepEqual([post(5), post(5), post(9)].map((a) => [a.status, a.headers["idempotent-replayed"]]), [[200, undefined], [200, "true"], [422, undefined]]);
+    const changed = await mockOf(pay(["currency"]));
+    changed.all.set("default", all.get("default")!);
+    const again = changed.call("POST", "/payments", { amount: 5 }, { "idempotency-key": "a" });
+    assert.deepEqual([again.json, again.headers["idempotent-replayed"]], [{ amount: 5, currency: "EUR" }, undefined]);
+  });
 });

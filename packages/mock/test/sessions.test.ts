@@ -60,4 +60,18 @@ describe("sessions of a mock", () => {
     s.remember("4", "y".repeat(90));
     assert.deepEqual([s.answered("4"), s.get("k")?.length, all.of("b", "s").answered("3")], [undefined, 40, undefined]);
   });
+
+  it("forget no answer for what doesn't fit anyway, and answers before other sessions", () => {
+    const all = new Sessions(() => undefined, { resources: 2, each: 100, all: 150 });
+    const [a, b] = [all.of("a", "s"), all.of("a", "t")];
+    a.set("k", "x".repeat(60));
+    a.remember("1", "first");
+    a.remember("1", "again");
+    assert.equal(a.set("l", "x".repeat(90)), false);
+    a.remember("2", "y".repeat(90));
+    assert.equal(a.answered("1"), "again");
+    b.set("k", "x".repeat(60));
+    b.remember("1", "y".repeat(30));
+    assert.deepEqual([a.get("k")?.length, b.get("k")?.length, a.answered("1")], [60, 60, undefined]);
+  });
 });
