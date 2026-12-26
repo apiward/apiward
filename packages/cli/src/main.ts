@@ -695,7 +695,7 @@ async function runAccess(files: string[], opts: CheckFlags): Promise<number> {
   const apis = await namedApis(files, opts);
   const config = opts.base === undefined ? undefined : await loadProject(opts);
   const { accessText, readAccess } = await import("./access.ts");
-  const reports = await readAccess(apis, packs, host, opts.base === undefined || config === undefined ? undefined : { config, base: revision(opts.base) });
+  const reports = await readAccess(apis, packs, host, opts.base === undefined || config === undefined ? undefined : { config, base: revision(opts.base), withGone: opts.api === undefined });
   const out = format === "json" ? `${JSON.stringify({ version: 1, apis: reports }, null, 2)}\n` : accessText(reports, opts.base);
   if (opts.output !== undefined) await writeFile(resolve(cwd, opts.output), out);
   else process.stdout.write(out);

@@ -20,8 +20,9 @@ const run = (...args: string[]) => {
   return { status: r.status, out: r.stdout, err: r.stderr };
 };
 
+const graphOf = (api: unknown) => openapiPack.assemble("mem:///a.json", new MemoryHost({ "mem:///a.json": JSON.stringify(api) }));
 const accessOf = async (api: unknown): Promise<ApiAccess> => {
-  const graph = await openapiPack.assemble("mem:///a.json", new MemoryHost({ "mem:///a.json": JSON.stringify(api) }));
+  const graph = await graphOf(api);
   return openapiPack.access!(graph, openapiPack.version(graph) as string);
 };
 const responses = { 200: { description: "OK" } };
@@ -38,8 +39,8 @@ describe("who can call what", () => {
     const found = await accessOf(api({ "/all": undefined, "/open": [], "/either": [{}, { key: [] }], "/both": [{ oauth: ["write", "admin"], key: [] }, { cert: [] }] }, [{ oauth: ["read"] }]));
     assert.deepEqual(kinds(found), { "/all": "protected", "/open": "public", "/either": "optional", "/both": "protected" });
     assert.deepEqual(found.operations.map((o) => o.inherited), [true, false, false, false]);
-    assert.deepEqual(found.operations[3]?.ways, [[{ scheme: "oauth", scopes: ["write", "admin"] }, { scheme: "key", scopes: [] }], [{ scheme: "cert", scopes: [] }]]);
-    assert.deepEqual({ ...found.schemes }, { oauth: "OAuth 2", key: 'API key in header "X-Key"', cert: "client certificate" });
+    assert.deepEqual(found.requirements[found.operations[3]!.requirement]?.ways, [[{ scheme: "oauth", scopes: ["write", "admin"] }, { scheme: "key", scopes: [] }], [{ scheme: "cert", scopes: [] }]]);
+    assert.deepEqual({ ...found.schemes }, { oauth: { about: "OAuth 2", addresses: [] }, key: { about: 'API key in header "X-Key"', addresses: [] }, cert: { about: "client certificate", addresses: [] } });
     assert.deepEqual(found.problems, []);
   });
 
@@ -51,15 +52,28 @@ describe("who can call what", () => {
   it("never takes a mistake for public", async () => {
     const found = await accessOf({ ...api({ "/a": ["key"], "/b": [{ gone: [] }], "/c": [{ odd: [] }] }, undefined, { odd: { type: "constructor" } }) });
     assert.deepEqual(kinds(found), { "/a": "unsaid", "/b": "protected", "/c": "protected" });
-    assert.deepEqual([found.schemes["gone"], found.schemes["odd"]], [null, "constructor"]);
-    assert.deepEqual(found.problems.map((p) => p.split(";")[0]), ["a security requirement isn't an object, so it isn't counted", 'there is no security scheme "gone"']);
+    assert.deepEqual([found.schemes["gone"], found.schemes["odd"]?.about], [null, "constructor"]);
+    assert.deepEqual(found.problems.map((p) => p.split(",")[0]), ["a security requirement isn't an object", 'there is no security scheme "gone"']);
     const lost = await accessOf({ ...api({}), paths: { "/lost": { $ref: "#/components/pathItems/gone" } } });
     assert.deepEqual([lost.operations, lost.problems], [[], ["the operations of /lost can't be read, so they aren't listed"]]);
   });
 
+  it("says what is written wrongly, or can't be listed", async () => {
+    const problems = async (doc: unknown) => (await accessOf(doc)).problems.map((p) => p.split(", so")[0]);
+    for (const own of [{ key: [] }, null]) {
+      const found = await accessOf(api({ "/a": own }, [{ key: [] }]));
+      assert.deepEqual([found.operations[0]?.access, found.operations[0]?.inherited], ["unsaid", false]);
+      assert.match(found.problems.join(), /a security isn't a list/);
+    }
+    for (const scopes of ["write", [1]]) assert.deepEqual(await problems(api({ "/a": [{ oauth: scopes }] })), ["the scopes of a security scheme aren't a list of texts"]);
+    assert.deepEqual(await problems({ ...api({}), paths: { orders: { get: { security: [], responses } }, "x-more": {} } }), ["the operations of orders can't be read"]);
+    const shared = { ...api({}), paths: { "/a": { $ref: "#/components/pathItems/a", delete: { security: [], responses } } }, components: { pathItems: { a: { get: { responses } } } } };
+    assert.deepEqual(await problems(shared), ["/a has a $ref and operations next to it, which aren't listed: DELETE"]);
+  });
+
   it("is read in Swagger 2.0 too", async () => {
     const found = await accessOf({ swagger: "2.0", info: { title: "A", version: "1" }, securityDefinitions: { login: { type: "basic" } }, security: [{ login: [] }], paths: { "/a": { get: { responses } } } });
-    assert.deepEqual([kinds(found), found.schemes["login"]], [{ "/a": "protected" }, "HTTP basic"]);
+    assert.deepEqual([kinds(found), found.schemes["login"]?.about], [{ "/a": "protected" }, "HTTP basic"]);
   });
 
   it("is listed for each of our own services: only these need no token", async () => {
@@ -88,6 +102,37 @@ describe("changed access", () => {
   });
 });
 
+describe("what is compared", () => {
+  const compared = async (before: unknown, now: unknown) => compareAccess(await accessOf(before), await accessOf(now));
+  const scopes = (n: number) => Array.from({ length: n }, (_, i) => `scope${i}`);
+
+  it("is everything, also of long lists", async () => {
+    const [change] = await compared(api({ "/a": [{ oauth: scopes(201) }] }), api({ "/a": [{ oauth: scopes(200) }] }));
+    assert.equal(change?.kind, "changed");
+    assert.ok(change.before?.endsWith("[oauth: scope200]"), change.before);
+    assert.deepEqual(await compared(api({ "/a": [{ oauth: scopes(200) }] }), api({ "/a": [{ oauth: scopes(200).reverse() }] })), []);
+  });
+
+  it("is who gives credentials, and not what a scheme is called", async () => {
+    const oidc = (url: string) => api({ "/a": [{ oidc: [] }] }, undefined, { oidc: { type: "openIdConnect", openIdConnectUrl: url } });
+    const [change] = await compared(oidc("https://a.example.com"), oidc("https://b.example.com"));
+    assert.deepEqual([change?.before, change?.after], ["oidc (OpenID Connect) [openIdConnectUrl https://a.example.com]", "oidc (OpenID Connect) [openIdConnectUrl https://b.example.com]"]);
+    assert.deepEqual(await compared(api({ "/a": [{ key: [] }] }), api({ "/a": [{ other: [] }] }, undefined, { other: SCHEMES.key })), []);
+  });
+
+  it("is the same through an upgrade from Swagger 2.0", async () => {
+    const urls = { authorizationUrl: "https://a.example.com/auth", tokenUrl: "https://a.example.com/token" };
+    const two = { swagger: "2.0", info: { title: "A", version: "1" }, securityDefinitions: { o: { type: "oauth2", flow: "accessCode", ...urls, scopes: {} } }, paths: { "/a": { get: { security: [{ o: ["x"] }], responses } } } };
+    assert.deepEqual(await compared(two, api({ "/a": [{ o: ["x"] }] }, undefined, { o: { type: "oauth2", flows: { authorizationCode: { ...urls, scopes: {} } } } })), []);
+  });
+
+  it("keeps paths apart that differ in the name of a parameter", async () => {
+    const before = api({ "/a/{x}": [{ key: [] }], "/a/{y}": [] });
+    assert.deepEqual(await compared(before, before), []);
+    assert.deepEqual((await compared(before, api({ "/a/{x}": [], "/a/{y}": [] }))).map((c) => [c.operation, c.kind]), [["GET /a/{x}", "opened"]]);
+  });
+});
+
 describe("apiward access", () => {
   it("lists operations by what they need, and what changed since a revision", () => {
     const git = (...args: string[]) => assert.equal(spawnSync("git", args, { cwd: dir }).status, 0, args.join(" "));
@@ -108,6 +153,28 @@ describe("apiward access", () => {
     assert.deepEqual([version, apis[0].api, apis[0].operations[0].access, apis[0].changes[0].kind], [1, "shop", "public", "opened"]);
   });
 
+  it("doesn't take what git can't know for new, and says which APIs are gone", () => {
+    const root = mkdtempSync(join(dir, "refs-"));
+    const at = (...args: string[]) => spawnSync(process.execPath, [MAIN, ...args], { cwd: root, encoding: "utf8", env: { ...process.env, NO_COLOR: "1" } });
+    const git = (...args: string[]) => assert.equal(spawnSync("git", args, { cwd: root }).status, 0, args.join(" "));
+    const orders = (security: unknown) => writeFileSync(join(root, "orders.json"), JSON.stringify({ get: { security, responses } }));
+    writeFileSync(join(root, ".apiward.yaml"), "apis:\n  shop: { entry: shop.json }\n  old: { entry: old.json }\n");
+    writeFileSync(join(root, "shop.json"), JSON.stringify({ ...api({}), paths: { "/orders": { $ref: "./orders.json" } } }));
+    writeFileSync(join(root, "old.json"), JSON.stringify(api({ "/a": [] })));
+    writeFileSync(join(root, ".gitignore"), "orders.json\n");
+    orders([{ key: [] }]);
+    git("init", "-q");
+    git("config", "user.email", "test@example.invalid");
+    git("config", "user.name", "test");
+    git("add", "-A");
+    git("commit", "-qm", "base");
+    orders([]);
+    writeFileSync(join(root, ".apiward.yaml"), "apis:\n  shop: { entry: shop.json }\n");
+    const { status, stdout } = at("access", "--base", "HEAD");
+    assert.equal(status, 3, stdout);
+    assert.match(stdout, /✖ can't be compared with HEAD: orders\.json is ignored by git, so nobody can say what it had\n\nold: was in HEAD, and isn't in the config any more\n$/);
+  });
+
   it("says what it can't read", () => {
     writeFileSync(join(dir, "s.graphql"), "type Query { a: Int }\n");
     const graphql = run("access", "s.graphql");
@@ -116,12 +183,16 @@ describe("apiward access", () => {
     assert.match(run("access", "shop.json", "--base", "HEAD").err, /--base compares the APIs from \.apiward\.yaml/);
   });
 
-  it("is fast when thousands of operations share long lists", async () => {
-    const security = Array.from({ length: 5000 }, (_, i) => ({ [`s${i}`]: Array.from({ length: 200 }, (_, k) => `scope${k}`) }));
-    const doc = api(Object.fromEntries(Array.from({ length: 10_000 }, (_, i) => [`/a${i}/${"{".repeat(20)}`, undefined])), security);
-    const graph = await openapiPack.assemble("mem:///a.json", new MemoryHost({ "mem:///a.json": JSON.stringify(doc) }));
-    const found = quick("access", () => openapiPack.access!(graph, "3.1.0"), 3000);
-    assert.match(found.problems.at(-1) ?? "", /the rest isn't listed/);
-    quick("its changes and text", () => accessText([{ api: "a", ...found, changes: compareAccess(found, found) }], "HEAD"), 3000);
+  it("is fast and small when thousands of operations share long lists", async () => {
+    const paths = Object.fromEntries(Array.from({ length: 10_000 }, (_, i) => [`/a${i}/${"{".repeat(20)}`, undefined]));
+    const long = (n: number) => Array.from({ length: 2000 }, (_, i) => ({ [`s${i}`]: Array.from({ length: n }, (_, k) => `scope${k}`) }));
+    const wrong = Array.from({ length: 300_000 }, () => 0);
+    for (const [what, before, now] of [["scopes", long(100), long(99)], ["wrong entries", wrong, []]] as const) {
+      const [old, found] = [await graphOf(api(paths, before)), await graphOf(api(paths, now))].map((graph) => quick(`access with many ${what}`, () => openapiPack.access!(graph, "3.1.0"), 3000)) as [ApiAccess, ApiAccess];
+      const report = quick(`changes with many ${what}`, () => ({ api: "a", ...found, changes: compareAccess(old, found) }), 3000);
+      const [text, json] = quick(`output with many ${what}`, () => [accessText([report], "HEAD"), JSON.stringify(report, null, 2)] as const, 3000);
+      assert.equal(report.changes.length, 10_000);
+      assert.ok(text.length + json.length < 60_000_000, `${text.length} ${json.length}`);
+    }
   });
 });

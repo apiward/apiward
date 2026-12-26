@@ -201,6 +201,24 @@ async function exists(host: Host, uri: string | undefined): Promise<boolean> {
   }
 }
 
+/** An API as it was. `lost` says why it can't be compared: it refers to a file of which nobody can say what it had. */
+export async function loadAtBase(pack: FormatPack, base: GitRevisionHost, head: Host, root: string, entry: string | undefined, files: readonly string[] | undefined): Promise<{ readonly graph: ApiGraph; readonly lost?: string }> {
+  const missing = new Set<string>();
+  const noting: Host = {
+    readText: (uri) =>
+      base.readText(uri).catch((err: unknown) => {
+        missing.add(uri);
+        throw err;
+      }),
+  };
+  const graph = await loadGraph(pack, noting, entry, files);
+  for (const uri of missing) {
+    const why = base.unknownAt(uri);
+    if (why !== undefined && (await exists(head, uri))) return { graph, lost: `${uri.startsWith(root) ? uri.slice(root.length) : fileURLToPath(uri)} ${why}` };
+  }
+  return { graph };
+}
+
 /**
  * Diff every selected API against the base revision (FR-BC-1, FR-BC-3).
  * An API that is new at HEAD but `supersedes` one that existed is compared
@@ -245,24 +263,11 @@ export async function diffProject(
 
   // Which request is for which API can only be told with all of them, also those that aren't compared. Without a recording, one after the other is loaded and forgotten
   const observed = new Map<string, BaseApi>();
-  /** Why an old version can't be compared: it refers to a file of which nobody can say what it had. */
+  /** Why an old version can't be compared. */
   const incomplete = new Map<ApiGraph, string>();
   const loadBefore = async (pack: FormatPack, entry: string | undefined, files: readonly string[] | undefined): Promise<ApiGraph> => {
-    const missing = new Set<string>();
-    const noting: Host = {
-      readText: (uri) =>
-        base.readText(uri).catch((err: unknown) => {
-          missing.add(uri);
-          throw err;
-        }),
-    };
-    const graph = await loadGraph(pack, noting, entry, files);
-    for (const uri of missing) {
-      const why = base.unknownAt(uri);
-      if (why === undefined || !(await exists(head, uri))) continue;
-      incomplete.set(graph, `${uri.startsWith(config.root) ? uri.slice(config.root.length) : fileURLToPath(uri)} ${why}`);
-      break;
-    }
+    const { graph, lost } = await loadAtBase(pack, base, head, config.root, entry, files);
+    if (lost !== undefined) incomplete.set(graph, lost);
     return graph;
   };
   if (observe !== undefined) {
@@ -348,6 +353,9 @@ export async function findPrevious(
 }
 
 /** APIs that the base revision has and the project doesn't any more. */
+export const goneApis = (config: Pick<ProjectConfig, "apis">, baseApis: readonly ApiConfig[]): ApiConfig[] => baseApis.filter((b) => !config.apis.some((a) => a.id === b.id) && !claimed(config.apis, b));
+
+/** What it means for clients that they are gone. */
 export function removedApis(
   config: Pick<ProjectConfig, "apis" | "root" | "uri">,
   baseApis: readonly ApiConfig[],
@@ -358,8 +366,7 @@ export function removedApis(
   usageOf: (api: ApiConfig) => ApiUsage | undefined = () => undefined,
 ): ApiDiff[] {
   const out: ApiDiff[] = [];
-  for (const b of baseApis.filter(selected)) {
-    if (config.apis.some((a) => a.id === b.id) || claimed(config.apis, b)) continue;
+  for (const b of goneApis(config, baseApis).filter(selected)) {
     const uri = b.entry ?? base.listFiles(config.root, b.files ?? [])[0];
     const relative = uri?.startsWith(config.root) ? uri.slice(config.root.length) : (uri ?? config.uri);
     const acks = acknowledgements.filter((a) => a.api === undefined || a.api === b.id);

@@ -42,10 +42,18 @@ Public isn't wrong, so the exit code doesn't depend on it. Compare the list with
 
 With `--base`, the APIs in `.apiward.yaml` are compared with that revision. `⚠` marks an operation that needed credentials and doesn't any more. It also finds changes that are easy to miss in a review, such as a changed default of the whole API, or a scheme that keeps its name and moves its key from a header into the address.
 
-An operation is the same if its method and path are, whatever its path parameters are called.
+An operation is the same if its method and path are, whatever its path parameters are called. A scheme that only gets another name isn't a change, but another address to get tokens from is: somebody else is trusted then. An API that is no longer in the config is named too.
+
+If the old version refers to a file that git doesn't have, the APIs can't be compared, and the exit code is 3.
 
 ## JSON
 
-Each API has `operations` (`method`, `path`, `id`, `access`, `ways`, and `inherited` if the operation has it from the whole API), `schemes` with what their names mean, and `problems`, such as a scheme that isn't described. With `--base`, `changes` has the operations with `kind`: `opened`, `closed`, `changed`, `added` or `removed`.
+| Each API has | |
+|---|---|
+| `operations` | `method`, `path`, `id` and `access` of each. `requirement` is the position in `requirements`. `inherited` says whether it comes from the whole API |
+| `requirements` | Each different one, once: `access` and `ways`. One of the `ways` is enough, and needs all its schemes with their `scopes` |
+| `schemes` | What the names mean: `about`, and the `addresses` that give credentials. `null` if the contract doesn't describe the scheme |
+| `problems` | Why the list can be wrong or lack something, such as scopes that aren't a list, or a path that can't be read. Look at these before a tool relies on the list |
+| `changes` | With `--base`: the `operation` and its `kind`, which is `opened`, `closed`, `changed`, `added` or `removed`. `before` and `after` are for people, so long ones are cut |
 
-At most 50 ways are listed for an operation, and 50 schemes or scopes for each. `problems` says so if there are more. Webhooks and callbacks aren't listed: the provider calls those.
+Webhooks and callbacks aren't listed: the provider calls those.
