@@ -20,11 +20,25 @@ async function replace(doc, from, to) {
   assert.ok(await vscode.workspace.applyEdit(edit));
 }
 
+/** VS Code can cancel a question while it is busy with something else, such as a document that has just changed. Asking changes nothing, so this asks again. */
+async function ask(command, ...args) {
+  const limit = Date.now() + 10_000;
+  for (;;) {
+    try {
+      return await vscode.commands.executeCommand(command, ...args);
+    } catch (err) {
+      if (err?.name !== "Canceled") throw err;
+      if (Date.now() > limit) throw new Error(`${command} was canceled again and again`);
+      await new Promise((r) => setTimeout(r, 200));
+    }
+  }
+}
+
 /** VS Code lists its own actions too ("Fix", with AI), sometimes first. While it is busy, it can leave out ours, so this asks again. */
 async function action(uri, range, title) {
   const limit = Date.now() + 10_000;
   for (;;) {
-    const actions = await vscode.commands.executeCommand("vscode.executeCodeActionProvider", uri, range, vscode.CodeActionKind.QuickFix.value);
+    const actions = await ask("vscode.executeCodeActionProvider", uri, range, vscode.CodeActionKind.QuickFix.value);
     const found = actions.find((a) => a.title === title);
     if (found) return found;
     assert.ok(Date.now() < limit, `"${title}" is offered, among: ${actions.map((a) => a.title).join(", ")}`);
@@ -48,10 +62,10 @@ exports.run = async () => {
   assert.match(doc.getText(), /^ {10}description: OK$/m);
   await until(() => ours(uri).length === 0, "the quick fix clears it");
 
-  const hovers = await vscode.commands.executeCommand("vscode.executeHoverProvider", uri, doc.positionAt(doc.getText().indexOf("schemas.yaml") + 2));
+  const hovers = await ask("vscode.executeHoverProvider", uri, doc.positionAt(doc.getText().indexOf("schemas.yaml") + 2));
   assert.ok(hovers.some((h) => h.contents.some((c) => /Pet[^]*type: object/.test(c.value))), JSON.stringify(hovers));
 
-  const [target] = await vscode.commands.executeCommand("vscode.executeDefinitionProvider", uri, doc.positionAt(doc.getText().indexOf("schemas.yaml") + 2));
+  const [target] = await ask("vscode.executeDefinitionProvider", uri, doc.positionAt(doc.getText().indexOf("schemas.yaml") + 2));
   assert.equal(target.uri.toString(), vscode.Uri.joinPath(root, "schemas.yaml").toString());
   assert.equal(target.range.start.line, 1);
 
