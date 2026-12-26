@@ -105,15 +105,20 @@ describe("a value that a schema meets again and again", () => {
     const [error, ...others] = all({ $ref: "#/$defs/A" }, 1, { A: { $ref: "#/$defs/B" }, B: { $ref: "#/$defs/A" } });
     assert.match(error ?? "", /infinite loop/);
     assert.deepEqual(others, []);
-    // Four references for each level: too many to look at all of them, but the rest is still checked
+    // Four references for each level: more than the stack has room for at once
     const T = { allOf: [{ $ref: "#/$defs/U" }] };
     const U = { $ref: "#/$defs/V" };
-    const V = { properties: { a: { $ref: "#/$defs/W" } } };
-    let value: object = {};
-    for (let i = 0; i < 200; i++) value = { a: value };
+    const V = { properties: { a: { $ref: "#/$defs/W" }, n: { type: "integer" } } };
+    let value: object = { n: "bad" };
+    for (let i = 0; i < 400; i++) value = { a: value };
     const errors = all({ allOf: [{ $ref: "#/$defs/T" }], properties: { z: { type: "string" } }, unevaluatedProperties: false }, { ...value, z: 1, other: 1 }, { T, U, V, W: { $ref: "#/$defs/T" } });
     assert.equal(errors.length, 3, errors.join("\n"));
-    assert.match(errors.join("\n"), /z[^]*must be string[^]*other[^]*can't be checked completely, because it is nested too deeply/);
+    assert.match(errors.join("\n"), /z[^]*must be string[^]*other[^]*n must be integer/);
+    // Whether one of several fits has to be known at once, so there it can't be told
+    const guessed = all({ anyOf: [{ $ref: "#/$defs/T" }, { required: ["b"] }] }, value, { T, U, V, W: { $ref: "#/$defs/T" } });
+    assert.deepEqual([guessed.length, /can't be checked completely, because it is nested too deeply/.test(guessed[0] ?? "")], [1, true]);
+    // A circle far inside is still one
+    assert.match(all({ $ref: "#/$defs/T" }, value, { T, U, V: { properties: { ...V.properties, n: { $ref: "#/$defs/X" } } }, W: { $ref: "#/$defs/T" }, X: { $ref: "#/$defs/X" } }).join("\n"), /infinite loop/);
   });
 
   it("is still checked where it is nested deeply", () => {

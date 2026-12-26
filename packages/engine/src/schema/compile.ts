@@ -160,7 +160,11 @@ interface State {
   readonly effort: Effort;
   /** The `allOf` that is being looked at, and those around it. */
   whole?: Whole | undefined;
+  /** What is checked once the stack has room again. Only where everything has to be right, and not in `not`, `if` or one of several. */
+  readonly later?: Later[];
 }
+
+type Later = Pick<State, "path" | "dyn" | "at" | "refs" | "whole"> & { readonly inst: Node; readonly target: Validator };
 
 interface Whole {
   readonly inst: Node;
@@ -211,6 +215,8 @@ const MAP: Readonly<Record<Dialect, readonly string[]>> = {
 
 /** How many references can be inside each other, so that the stack has room for them. */
 const MAX_DEPTH = 512;
+/** From here on, the rest is checked later if it can be: not everywhere, so there has to be some room left. */
+const LATER_DEPTH = 384;
 /** When there are too many: with this many of them for one value, they go in circles, and otherwise the value is nested deeply. */
 const CIRCLE = 128;
 
@@ -399,8 +405,13 @@ function compiledBy(compiler: Compiler, schema: unknown): CompiledSchema {
   return {
     validate(instance, opts) {
       const errs: SchemaError[] = [];
-      const st = compiler.state(errs, opts);
-      const isDeep = overflows(() => root(instance, st, null));
+      const later: Later[] = [];
+      const st: State = { ...compiler.state(errs, opts), later };
+      let isDeep = overflows(() => root(instance, st, null));
+      for (let next = later.pop(); next !== undefined && !st.effort.out; next = later.pop()) {
+        const { inst, target, ...where } = next;
+        if (overflows(() => target(inst, { ...st, ...where, depth: 0 }, null))) isDeep = true;
+      }
       const out = dedupe(errs);
       const why = isDeep ? "deep" : st.guesses.why;
       if (st.effort.out || why !== undefined) out.push({ instancePointer: [], schemaPointer: "#", keyword: "", message: `can't be checked completely, because ${st.effort.out ? "the schema takes too many steps" : typeof why === "object" ? `the pattern ${show(why.pattern)} takes too long` : "it is nested too deeply"}`, instance, unchecked: true });
@@ -725,6 +736,11 @@ class Compiler {
   private follow(inst: Node, st: State, ann: Ann | null, loc: string, keyword: string, target: Validator): boolean {
     const { at, refs } = st;
     const here = at === inst ? refs + 1 : 1;
+    if (st.later !== undefined && ann === null && st.depth >= LATER_DEPTH && here < CIRCLE) {
+      st.effort.spend(st.path.length + st.dyn.length);
+      st.later.push({ inst, target, path: st.path.slice(), dyn: st.dyn.slice(), at: inst, refs: here, whole: st.whole });
+      return true;
+    }
     if (st.depth >= MAX_DEPTH) {
       if (here >= CIRCLE) return fail(st, inst, loc, keyword, "schema references are nested too deeply (possible infinite loop)");
       st.guesses.count++;
