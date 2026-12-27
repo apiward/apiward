@@ -23,13 +23,13 @@ const api = (schema: object = { type: "string" }, more: object = {}) => ({
   paths: { "/a": { get: { responses: { 200: { description: "OK", content: { "application/json": { schema } } } } } } },
 });
 const URL_ = "https://api.example.com/openapi";
-const compare = (published: unknown, reviewed: Record<string, unknown> = { "a.json": api() }) =>
+const compare = (published: unknown, reviewed: Record<string, unknown> = { "a.json": api() }, ignore: readonly string[] = []) =>
   compareWithPublished(
     { id: "a", entry: "mem:///a.json" },
     { url: URL_, text: typeof published === "string" ? published : JSON.stringify(published), digest: "sha256:0" },
     [openapiPack],
     new MemoryHost(Object.fromEntries(Object.entries(reviewed).map(([name, doc]) => [`mem:///${name}`, JSON.stringify(doc)]))),
-    { today: "2026-01-01", root: "mem:///" },
+    { today: "2026-01-01", root: "mem:///", ignore },
   );
 /** Like `quick`, for what isn't done when it returns. */
 const quickly = async (what: string, run: () => Promise<unknown>, most = 3000) => {
@@ -65,7 +65,7 @@ describe("what is published is what was reviewed", () => {
   it("however it is written", async () => {
     for (const text of [JSON.stringify(api(), null, 4), 'paths: { /a: { get: { responses: { "200": { content: { application/json: { schema: { type: string } } }, description: OK } } } } }\ninfo: { version: "1", title: A }\nopenapi: 3.1.0\n']) {
       const report = await compare(text);
-      assert.deepEqual([report.same, report.places], [true, { count: 0, first: [] }]);
+      assert.deepEqual([report.same, report.places], [true, { count: 0, first: [], ignored: [] }]);
       assert.equal(driftText(report), `a and ${URL_}\n  sha256:0\n\n✔ What is published is what was reviewed\n`);
     }
   });
@@ -80,7 +80,7 @@ describe("what is published is what was reviewed", () => {
 
   it("or differs only where no client looks", async () => {
     const report = await compare(api(undefined, { "x-owner": "team" }));
-    assert.deepEqual([report.same, report.result.changes, report.places], [false, [], { count: 1, first: ["/x-owner"] }]);
+    assert.deepEqual([report.same, report.result.changes, report.places], [false, [], { count: 1, first: ["/x-owner"], ignored: [] }]);
   });
 
   it("also if both refer to the same remote file, which isn't fetched", async () => {
@@ -107,7 +107,7 @@ describe("what is published is what was reviewed", () => {
     it("and the published one has the content in place of the references, or in its components", async () => {
       for (const doc of [bundle(X), bundle({ $ref: "#/components/schemas/x" }, { x: X }), bundle({ $ref: "#/components/schemas/x" }, { x: { ...X, properties: { n: { $ref: "#/components/schemas/n" } } }, n: X.properties.n })]) {
         const report = await compare(doc, files);
-        assert.deepEqual([report.same, report.places, report.result.changes], [true, { count: 0, first: [] }, []]);
+        assert.deepEqual([report.same, report.places, report.result.changes], [true, { count: 0, first: [], ignored: [] }, []]);
       }
     });
 
@@ -121,7 +121,7 @@ describe("what is published is what was reviewed", () => {
         [bundle(X, {}, { tags: [{ name: "u" }] }), "/tags/0/name"],
         [withOp(bundle(X), { "x-kong-plugin-key-auth": { enabled: false } }), "/paths/~1a/get/x-kong-plugin-key-auth/enabled"],
       ];
-      for (const [doc, place] of cases) assert.deepEqual(await compare(doc, files).then((x) => [x.same, x.places]), [false, { count: 1, first: [place] }], place);
+      for (const [doc, place] of cases) assert.deepEqual(await compare(doc, files).then((x) => [x.same, x.places]), [false, { count: 1, first: [place], ignored: [] }], place);
     });
 
     it("and refers to itself in a circle, or by a text", async () => {
@@ -142,7 +142,7 @@ describe("what is published is what was reviewed", () => {
       // The reviewed one has the same text, which leads nowhere there
       const S = "#/components/schemas/S";
       const split = { "a.json": api({ $ref: "x.json" }, { "x-t": S }), "x.json": X };
-      assert.deepEqual((await compare(api(X, { "x-t": S, components: { schemas: { S: { type: "integer" } } } }), split)).places, { count: 1, first: ["/components/schemas/S"] });
+      assert.deepEqual((await compare(api(X, { "x-t": S, components: { schemas: { S: { type: "integer" } } } }), split)).places, { count: 1, first: ["/components/schemas/S"], ignored: [] });
     });
 
     it("and one place is counted once, however many references lead to it", async () => {
@@ -165,7 +165,7 @@ describe("what is published is what was reviewed", () => {
       const split = (mapping?: object, key?: string) => ({ "a.json": api(either("Dog.json", "Cat.json", mapping, key)), "Dog.json": X, "Cat.json": Cat });
       for (const key of ["oneOf", "anyOf"]) {
         assert.equal((await compare(published("Dog", undefined, key), split(undefined, key))).same, true);
-        assert.deepEqual((await compare(published("Hound", undefined, key), split(undefined, key))).places, { count: 1, first: [`/paths/~1a/get/responses/200/content/application~1json/schema/${key}/0`] });
+        assert.deepEqual((await compare(published("Hound", undefined, key), split(undefined, key))).places, { count: 1, first: [`/paths/~1a/get/responses/200/content/application~1json/schema/${key}/0`], ignored: [] });
       }
       // The mapping has the name
       assert.equal((await compare(published("Hound", { dog: "#/components/schemas/Hound" }), split({ dog: "Dog.json" }))).same, true);
@@ -277,8 +277,8 @@ describe("places with another value", () => {
   const placesOf = async (a: unknown, b: unknown) => (await compare(api(undefined, { "x-a": b }), { "a.json": api(undefined, { "x-a": a }) })).places;
 
   it("are counted, and the first ones named", async () => {
-    assert.deepEqual(await placesOf({ a: [1, 2], b: null, "c/d": 1 }, { a: [1, 3], b: {}, e: 1 }), { count: 4, first: ["/x-a/a/1", "/x-a/b", "/x-a/c~1d", "/x-a/e"] });
-    for (const [a, b] of [[[1], [1, 2]], [{}, []], [1, "1"], [null, false]]) assert.deepEqual(await placesOf(a, b), { count: 1, first: ["/x-a"] });
+    assert.deepEqual(await placesOf({ a: [1, 2], b: null, "c/d": 1 }, { a: [1, 3], b: {}, e: 1 }), { count: 4, first: ["/x-a/a/1", "/x-a/b", "/x-a/c~1d", "/x-a/e"], ignored: [] });
+    for (const [a, b] of [[[1], [1, 2]], [{}, []], [1, "1"], [null, false]]) assert.deepEqual(await placesOf(a, b), { count: 1, first: ["/x-a"], ignored: [] });
     const many = await placesOf({}, Object.fromEntries(Array.from({ length: 50 }, (_, i) => [`k${i}`, i])));
     assert.deepEqual([many.count, many.first.length, many.first[0]], [50, 20, "/x-a/k0"]);
   });
@@ -363,6 +363,40 @@ describe("places with another value", () => {
   });
 });
 
+describe("what is left out", () => {
+  const SCHEMA = "/paths/~1a/get/responses/200/content/application~1json/schema";
+
+  it("doesn't count, but is named", async () => {
+    const { info, ...rest } = api({ type: "integer" }, { servers: [{ url: "https://a.example.com" }] });
+    const published = { ...rest, info: { ...info, version: "2" } };
+    const ignore = ["/info/version", "/servers", SCHEMA, "/openapi", "/x-typo"];
+    const report = await compare(published, undefined, ignore);
+    assert.deepEqual([report.same, report.places, report.result.changes, report.result.summary.breaking], [true, {
+      count: 0, first: [], ignored: [{ pointer: "/info/version", differs: true }, { pointer: "/servers", differs: true }, { pointer: SCHEMA, differs: true }, { pointer: "/openapi", differs: false }, { pointer: "/x-typo" }],
+    }, [], 0]);
+    assert.match(driftText(report), /\n\n  Left out:\n    \/info\/version  \(differs\)\n[^]*    \/openapi  \(the same\)\n    \/x-typo  \(in neither of them\)\n\n✔/);
+    // With something else that differs, its changes aren't there either
+    const other = await compare({ ...published, paths: { ...published.paths, "/b": published.paths["/a"] } }, undefined, ignore);
+    assert.deepEqual([other.same, other.places.first, other.result.changes.map((c) => c.message), other.result.summary], [false, ["/paths/~1b"], ["GET /b was added"], { breaking: 0, risky: 0, safe: 1, acknowledged: 0, failing: 0 }]);
+  });
+
+  it("is only what the pointer names", async () => {
+    const { info, ...rest } = api();
+    const published = { ...rest, info: { ...info, version: "2", "version-b": "1" } };
+    assert.deepEqual((await compare(published, undefined, ["/info/version"])).places.first, ["/info/version-b"]);
+    assert.deepEqual((await compare(published, undefined, ["/info/version/x", "/info/v"])).places.count, 2);
+  });
+
+  it("still counts where something else leads to it", async () => {
+    const X = (type: string) => ({ type: "object", properties: { n: { type } } });
+    const split = { "a.json": api({ $ref: "x.json" }, { "x-a": { $ref: "x.json" } }), "x.json": X("string") };
+    const published = api({ $ref: "#/components/schemas/X" }, { "x-a": { $ref: "#/components/schemas/X" }, components: { schemas: { X: X("integer") } } });
+    const place = "/components/schemas/X/properties/n/type";
+    for (const ignore of [["/x-a"], [SCHEMA]]) assert.deepEqual(await compare(published, split, ignore).then((x) => [x.same, x.places.first]), [false, [place]], ignore[0]);
+    for (const ignore of [["/x-a", SCHEMA], ["/components/schemas/X"], [place]]) assert.equal((await compare(published, split, ignore)).same, true, ignore[0]);
+  });
+});
+
 describe("fetching what is published", () => {
   it("only takes addresses that are safe to ask", async () => {
     for (const [address, about] of [["openapi.yaml", /must start with/], ["file:///etc/hosts", /must start with/], ["http://api.example.com/a", /isn't encrypted/], ["http://localhost.example.com/a", /isn't encrypted/], ["http://127.0.0.1.example.com/a", /isn't encrypted/]] as const) await assert.rejects(fetchPublished(address), problem(about), address);
@@ -408,18 +442,19 @@ describe("apiward drift", () => {
     }, async (url) => {
       const auth = ["--header", "Authorization=PORTAL_AUTH"];
       const env = { PORTAL_AUTH: "Bearer t" };
-      const [same, named, differs, refused] = await Promise.all([run([`${url}/a`, "a.json", ...auth], env), run([`${url}/a`, "--api", "shop", ...auth, "--output", "out.txt"], env), run([`${url}/new`, "a.json", "--format", "json", ...auth], env), run([`${url}/a`, "a.json"])]);
+      const [same, named, differs, refused] = await Promise.all([run([`${url}/a`, "a.json", ...auth], env), run([`${url}/a`, "--api", "shop", ...auth, "--output", "out.txt"], env), run([`${url}/new`, "a.json", "--format", "json", "--ignore", "#/info/version", ...auth], env), run([`${url}/a`, "a.json"])]);
       assert.deepEqual([same.status, named.status, differs.status, refused.status], [0, 0, 1, 3], same.err + named.err + differs.err);
       assert.match(readFileSync(join(dir, "out.txt"), "utf8"), /^shop and [^]*✔/);
       const report = JSON.parse(differs.out) as Record<string, unknown>;
       assert.deepEqual([report["version"], report["same"], report["url"]], [1, false, `${url}/new`]);
+      assert.deepEqual((report["places"] as { ignored: unknown }).ignored, [{ pointer: "/info/version", differs: false }]);
       assert.deepEqual([refused.out, refused.err], ["", `apiward: ${url}/a answered 401\n`]);
     });
   });
 
   it("refuses wrong options, without repeating a secret", async () => {
     const url = "https://api.example.com/a";
-    const wrong = await Promise.all([[], [url, "a.json", "b.json"], [url, "a.json", "--api", "shop"], [url, "a.json", "--header", "Authorization: hidden"], [url, "a.json", "--header", "X-Api-Key=hidden_abc123"], [url, "a.json", "--header", "Authorization=BROKEN"], [url, "a.json", "--header", "Host=PATH"], [url, "a.json", "--format", "sarif"]].map((args) => run(args, { BROKEN: "hidden\nx" })));
+    const wrong = await Promise.all([[], [url, "a.json", "b.json"], [url, "a.json", "--api", "shop"], [url, "a.json", "--header", "Authorization: hidden"], [url, "a.json", "--header", "X-Api-Key=hidden_abc123"], [url, "a.json", "--header", "Authorization=BROKEN"], [url, "a.json", "--header", "Host=PATH"], [url, "a.json", "--ignore", "info"], [url, "a.json", "--ignore", "/"], [url, "a.json", "--ignore", "#"], [url, "a.json", "--format", "sarif"]].map((args) => run(args, { BROKEN: "hidden\nx" })));
     for (const { status, out, err } of wrong) assert.deepEqual([status, out, err.includes("hidden"), err.includes("internal")], [3, "", false, false], err);
   });
 });

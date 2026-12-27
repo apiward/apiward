@@ -375,7 +375,7 @@ function cmp(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-function summarize(changes: readonly Change[]): DiffSummary {
+export function summarize(changes: readonly Change[]): DiffSummary {
   let breaking = 0;
   let risky = 0;
   let safe = 0;

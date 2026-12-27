@@ -1,6 +1,6 @@
 /** `apiward drift`: whether the description that a portal or an API publishes is the one that was reviewed. */
 import { createHash } from "node:crypto";
-import { diffApis, HostError, visible, type ApiGraph, type DiffResult, type FormatPack, type Host, type Node } from "@apiward/engine";
+import { diffApis, HostError, summarize, visible, type Change, type DiffResult, type FormatPack, type Host, type Node } from "@apiward/engine";
 import { pickPack } from "./diff.ts";
 import { differentPlaces, PlacesProblem, type Places } from "./drift-places.ts";
 
@@ -87,7 +87,7 @@ export async function fetchPublished(address: string, { headers = {}, allowHttp 
   return { url: shown, text, digest: `sha256:${createHash("sha256").update(bytes).digest("hex")}` };
 }
 
-export async function compareWithPublished(reviewed: { readonly id: string; readonly entry: string; readonly format?: string | undefined }, published: Published, packs: readonly FormatPack[], host: Host, options: { readonly today: string; readonly root: string }): Promise<DriftReport> {
+export async function compareWithPublished(reviewed: { readonly id: string; readonly entry: string; readonly format?: string | undefined }, published: Published, packs: readonly FormatPack[], host: Host, options: { readonly today: string; readonly root: string; readonly ignore?: readonly string[] }): Promise<DriftReport> {
   let text: string;
   try {
     text = await host.readText(reviewed.entry);
@@ -115,7 +115,7 @@ export async function compareWithPublished(reviewed: { readonly id: string; read
   }
   let places: Places;
   try {
-    places = differentPlaces(before, after, before.documents.size > 1);
+    places = differentPlaces(before, after, before.documents.size > 1, options.ignore);
   } catch (err) {
     if (err instanceof PlacesProblem) throw new DriftProblem(`${reviewed.id} can't be compared with ${published.url}: ${err.message}`);
     throw err;
@@ -123,7 +123,16 @@ export async function compareWithPublished(reviewed: { readonly id: string; read
   // With the same content there is nothing to compare, also if a reference leads nowhere in both
   const compared = diffApis(before, places.count === 0 ? before : after, pack, { lineage: "same-version", today: options.today, root: options.root, descriptions: true });
   if (compared.toolErrors.length > 0) throw new DriftProblem(`${reviewed.id} can't be compared with ${published.url}, where "base" is the reviewed description and "new" the published one: ${compared.toolErrors.join("; ")}`);
-  const result = { ...compared, changes: compared.changes.map((c) => (c.after?.uri === home ? { ...c, after: { ...c.after, uri: published.url } } : c)) };
+  const entry = reviewed.entry.startsWith(options.root) ? reviewed.entry.slice(options.root.length) : reviewed.entry;
+  // The pointers are for the published description and the reviewed entry file, not for other files
+  const isIgnored = ({ after, before }: Change) => {
+    const pointer = after?.uri === home ? after.pointer : before?.uri === entry ? before.pointer : undefined;
+    return pointer !== undefined && (options.ignore ?? []).some((p) => pointer === p || pointer.startsWith(`${p}/`));
+  };
+  const changes = compared.changes
+    .filter((c) => !isIgnored(c))
+    .map((c) => (c.after?.uri === home ? { ...c, after: { ...c.after, uri: published.url } } : c));
+  const result = { ...compared, changes, summary: summarize(changes) };
   return { api: reviewed.id, url: published.url, digest: published.digest, same: places.count === 0, result, places };
 }
 
@@ -152,6 +161,7 @@ export function driftText({ api, url, digest, same, result, places }: DriftRepor
     lines.push(`  ${places.count} place${places.count === 1 ? "" : "s"} with another value${places.count > places.first.length ? `, of which the first ${places.first.length} are` : ""}:`);
     for (const p of places.first) lines.push(`    ${p === "" ? "the whole description" : p.length > LONGEST ? `${p.slice(0, LONGEST)}…` : p}`);
   }
+  if (places.ignored.length > 0) lines.push("", "  Left out:", ...places.ignored.map(({ pointer, differs }) => `    ${pointer}  ${differs === undefined ? "(in neither of them)" : differs ? "(differs)" : "(the same)"}`));
   lines.push("", same ? "✔ What is published is what was reviewed" : "✖ What is published isn't what was reviewed");
   return `${lines.map((l) => visible(l)).join("\n")}\n`;
 }

@@ -25,6 +25,7 @@ export const FLAGS = {
   proxy: { type: "string" },
   header: { type: "string", multiple: true },
   "allow-http": { type: "boolean" },
+  ignore: { type: "string", multiple: true },
   operation: { type: "string", multiple: true },
   "write-baseline": { type: "boolean" },
   to: { type: "string" },
