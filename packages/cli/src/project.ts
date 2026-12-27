@@ -3,8 +3,11 @@ import { readFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
+import { openapiPack } from "@apiward/format-openapi";
 import type { PackSet, RuleLayer } from "./packs.ts";
 import {
+  ACCESS_POLICY,
+  accessPolicy,
   at,
   compileRules,
   CONFIG_FILES,
@@ -162,6 +165,8 @@ export async function prepareProject(
       overridesFrom.set(id, layer);
     }
   }
+
+  if (config.access !== undefined) byId.set(ACCESS_POLICY.id, { ...accessPolicy(config.access, openapiPack.access), tier: 1, baseUri: config.uri, source: config.uri });
 
   const apis: ApiSpec[] = [];
   for (const api of selected) {

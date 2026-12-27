@@ -1,3 +1,4 @@
+import type { AccessClass } from "../access-policy.ts";
 import { resolveUri } from "../host.ts";
 import { at, positionAt, toValue, type Document, type Node, type Position, type PointerSegment } from "../model.ts";
 import { readsCompanions, type ApiSpec, type CheckOptions } from "../engine.ts";
@@ -78,6 +79,8 @@ export interface ProjectConfig {
   /** Raw `rules:` map, compiled by the custom-rules compiler. */
   readonly rules: Readonly<Record<string, unknown>>;
   readonly gate?: Gate;
+  /** The access policy, in the order in which the classes are tried. */
+  readonly access?: readonly AccessClass[];
   readonly rulesets: Readonly<Record<string, RuleSet>>;
   /** Settings of `apiward serve`. */
   readonly service: { readonly oauth2?: OAuth2Settings };
@@ -168,6 +171,9 @@ export function loadConfig(text: string, uri: string, options: { readonly settin
       generated: a.generated ?? false,
     });
   }
+  const classes = Object.entries(raw.access ?? {});
+  const rest = classes.findIndex(([, c]) => Object.keys(c).length === 1);
+  if (rest >= 0 && rest < classes.length - 1) errors.push(errorAt(doc, ["access", classes[rest + 1]?.[0] as string], `access.${classes[rest + 1]?.[0]}: nothing is left for it, because ${classes[rest]?.[0]} before it takes every operation`));
   const cycle = lineageCycle(apis);
   if (cycle !== undefined) errors.push(errorAt(doc, ["apis", cycle[0] as string, "supersedes"], `supersedes forms a cycle: ${cycle.join(" → ")}`));
   if (errors.length > 0) return { errors };
@@ -184,6 +190,7 @@ export function loadConfig(text: string, uri: string, options: { readonly settin
       shared: raw.shared ?? [],
       rules: raw.rules ?? {},
       ...(raw.gate !== undefined ? { gate: gateFrom(raw.gate) } : {}),
+      ...(raw.access !== undefined ? { access: classes.map(([name, c]) => ({ name, ...c })) } : {}),
       rulesets: Object.fromEntries(
         Object.entries(raw.rulesets ?? {}).map(([name, s]) => [name, { extends: s.extends ?? [], rules: s.rules ?? {}, ...(s.gate !== undefined ? { gate: gateFrom(s.gate) } : {}), ...(s.onlyFor !== undefined ? { onlyFor: s.onlyFor } : {}) }]),
       ),
@@ -283,6 +290,7 @@ interface RawConfig {
   shared?: string[];
   rules?: Record<string, unknown>;
   gate?: RawGate;
+  access?: Record<string, Omit<AccessClass, "name">>;
   rulesets?: Record<string, RawRuleSet>;
   service?: { oauth2?: { issuer: string; audience: string; scopes?: string[] } };
   waivers?: string;

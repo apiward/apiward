@@ -228,6 +228,14 @@ It runs for each OpenAPI description that has `tools.maxCharacters` in `.apiward
 |---|---|---|---|---|
 | [`apiward/tools-limit`](https://github.com/rahuljhs/apiward/blob/main/docs/agents.md#a-limit-for-ci) | error | governance | An AI agent reads the names, texts and schemas of its tools with each request. An API that grows past its limit makes each of them slower and more expensive, and leaves less room for the task. | Shorten the texts and schemas of the largest operations; apiward tools lists them. If the API may be this large, raise tools.maxCharacters in .apiward.yaml. |
 
+## Your access policy
+
+It runs for each OpenAPI description if `.apiward.yaml` has `access`. See [Say what is intended](access.md#say-what-is-intended).
+
+| Rule | Severity | Category | Why it matters | How to fix |
+|---|---|---|---|---|
+| [`apiward/access-policy`](https://github.com/rahuljhs/apiward/blob/main/docs/access.md#say-what-is-intended) | error | security | An operation that asks for less than it should is open to people who shouldn't use it. In a review that is easy to miss, because it can come from the default of the whole API. | Give the operation the security that its class needs. If what it has is intended, change access in .apiward.yaml, so that the decision is seen in a review. |
+
 ## Traffic of a running API (8 rules)
 
 For `apiward verify`, which compares recorded requests and answers with the contract. See [Does the API do what its contract says?](verify.md)

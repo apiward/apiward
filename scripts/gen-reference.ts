@@ -7,7 +7,7 @@
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { API_REMOVED, TOOLS_LIMIT, TRAFFIC_RULES, type ChangeKind, type Rule, type RuleMeta } from "@apiward/engine";
+import { ACCESS_POLICY, API_REMOVED, TOOLS_LIMIT, TRAFFIC_RULES, type ChangeKind, type Rule, type RuleMeta } from "@apiward/engine";
 import { GRAPHQL_CHANGE_KINDS, GRAPHQL_EDITION, graphqlPack } from "@apiward/format-graphql";
 import { OPENAPI_CHANGE_KINDS, openapiPack } from "@apiward/format-openapi";
 
@@ -101,6 +101,12 @@ const text = [
   "It runs for each OpenAPI description that has `tools.maxCharacters` in `.apiward.yaml`. See [a limit for CI](agents.md#a-limit-for-ci).",
   "",
   ...rulesTable([{ meta: TOOLS_LIMIT }]),
+  "",
+  "## Your access policy",
+  "",
+  "It runs for each OpenAPI description if `.apiward.yaml` has `access`. See [Say what is intended](access.md#say-what-is-intended).",
+  "",
+  ...rulesTable([{ meta: ACCESS_POLICY }]),
   "",
   `## Traffic of a running API (${Object.keys(TRAFFIC_RULES).length} rules)`,
   "",

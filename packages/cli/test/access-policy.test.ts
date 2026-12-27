@@ -1,0 +1,144 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, describe, it } from "node:test";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { accessPolicy, check, loadConfig, MemoryHost, type AccessClass } from "@apiward/engine";
+import { openapiPack } from "@apiward/format-openapi";
+import { quick } from "./slow-input.ts";
+
+const MAIN = fileURLToPath(new URL("../src/main.ts", import.meta.url));
+const dir = mkdtempSync(join(tmpdir(), "apiward-policy-"));
+after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
+const run = (...args: string[]) => {
+  const r = spawnSync(process.execPath, [MAIN, ...args], { cwd: dir, encoding: "utf8", env: { ...process.env, NO_COLOR: "1" } });
+  return { status: r.status, out: r.stdout, err: r.stderr };
+};
+
+const responses = { 200: { description: "OK" } };
+const securitySchemes = { oauth: { type: "oauth2", flows: {} }, key: { type: "apiKey", in: "header", name: "X-Key" } };
+const api = (paths: Record<string, unknown>, more: object = {}) => ({ openapi: "3.1.0", info: { title: "A", version: "1" }, components: { securitySchemes }, paths, ...more });
+const op = (security?: unknown, more: object = {}) => ({ responses, ...(security !== undefined ? { security } : {}), ...more });
+
+const issues = async (classes: readonly AccessClass[], description: object, id = "shop", others: Record<string, unknown> = {}) => {
+  const files = Object.fromEntries(Object.entries({ "a.json": description, ...others }).map(([name, value]) => [`mem:///${name}`, JSON.stringify(value)]));
+  const result = await check([{ id, entry: "mem:///a.json" }], { packs: [openapiPack], host: new MemoryHost(files), rules: [accessPolicy(classes, openapiPack.access)] });
+  return result.issues.filter((i) => i.ruleId === "apiward/access-policy");
+};
+const messages = async (...args: Parameters<typeof issues>) => (await issues(...args)).map((i) => i.message);
+/** The operations that are reported. */
+const reported = async (...args: Parameters<typeof issues>) => (await messages(...args)).map((m) => m.split(" ").slice(0, 2).join(" "));
+
+describe("the access policy", () => {
+  it("reports what asks for less than its class needs", async () => {
+    const rest = [{ name: "rest", needs: "credentials" }] as const;
+    const is = "is \"rest\" in the access policy, which needs credentials, but";
+    assert.deepEqual(await messages(rest, api({ "/a": { get: op([]) }, "/b": { get: op() }, "/c": { get: op([{}, { key: [] }]) }, "/d": { get: op([{ key: [] }]) } })), [
+      `GET /a ${is} it is public`, `GET /b ${is} the contract says nothing about its security`, `GET /c ${is} it also works without credentials`,
+    ]);
+    // From the whole API
+    assert.deepEqual(await reported(rest, api({ "/a": { get: op() }, "/b": { get: op([]) } }, { security: [{ key: [] }] })), ["GET /b"]);
+    assert.deepEqual(await reported([{ name: "open", needs: "nothing" }], api({ "/a": { get: op([]) }, "/b": { get: op() }, "/d": { get: op([{ key: [] }]) } })), []);
+  });
+
+  it("needs each way in to be good enough", async () => {
+    const admin = [{ name: "admin", needs: [{ oauth: ["admin"] }, { key: [], oauth: [] }] }] as const;
+    const of = async (security: unknown) => (await messages(admin, api({ "/a": { get: op(security) } }))).map((m) => m.split("but ")[1]);
+    for (const good of [[{ oauth: ["admin"] }], [{ oauth: ["read", "admin"] }], [{ oauth: [], key: [] }], [{ oauth: ["admin"] }, { oauth: ["read"], key: [] }]]) assert.deepEqual(await of(good), [], JSON.stringify(good));
+    assert.deepEqual(await of([{ oauth: ["admin"] }, { key: [] }]), ["key is enough"]);
+    assert.deepEqual(await of([{ oauth: ["read"] }]), ["oauth (read) is enough"]);
+    assert.deepEqual(await of([]), ["it is public"]);
+  });
+
+  it("takes the first class that fits", async () => {
+    const classes: AccessClass[] = [
+      { name: "admin", tags: ["admin"], needs: [{ oauth: [] }] },
+      { name: "open", paths: ["/items/**", "/v*/status"], methods: ["get"], needs: "nothing" },
+      { name: "order", paths: ["/orders/{id}"], needs: "credentials" },
+    ];
+    const paths = { "/items": { get: op([]), post: op([]) }, "/items/{a}/b": { get: op([]) }, "/items/x": { get: op([], { tags: ["admin"] }) }, "/v2/status": { get: op([]) }, "/v2/x/status": { get: op([]) }, "/orders/{orderId}": { get: op([{ key: [] }]) }, "/itemsx": { get: op([]) } };
+    assert.deepEqual((await messages(classes, api(paths))).map((m) => m.replace(/ which.*| of the.*/, "")).sort(), [
+      "GET /items/x is \"admin\" in the access policy,", "GET /itemsx fits no class", "GET /v2/x/status fits no class", "POST /items fits no class",
+    ]);
+  });
+
+  it("can have classes for some APIs", async () => {
+    const classes: AccessClass[] = [{ name: "inside", apis: ["*-internal"], needs: "nothing" }, { name: "rest", needs: "credentials" }];
+    const description = api({ "/a": { get: op([]) } });
+    assert.deepEqual([await reported(classes, description, "shop-internal"), await reported(classes, description, "shop")], [[], ["GET /a"]]);
+  });
+
+  it("is reported where the security is", async () => {
+    const rest: AccessClass[] = [{ name: "rest", needs: "credentials" }];
+    const places = async (...args: [object, Record<string, unknown>?]) => (await issues(rest, args[0], "shop", args[1])).map((i) => [i.location.uri, i.location.pointer]);
+    assert.deepEqual(await places(api({ "/a": { get: op([]), post: op() } })), [["mem:///a.json", "/paths/~1a/get/security"], ["mem:///a.json", "/paths/~1a/post"]]);
+    assert.deepEqual(await places(api({ "/a": { $ref: "p.json" } }), { "p.json": { get: op([]) } }), [["mem:///p.json", "/get/security"]]);
+    // Swagger 2.0, and other methods
+    assert.deepEqual(await places({ swagger: "2.0", info: { title: "A", version: "1" }, paths: { "/a": { get: op([]) } } }), [["mem:///a.json", "/paths/~1a/get/security"]]);
+    assert.deepEqual(await places({ ...api({ "/a": { additionalOperations: { COPY: op([]) } } }), openapi: "3.2.0" }), [["mem:///a.json", "/paths/~1a/additionalOperations/COPY/security"]]);
+  });
+
+  it("says what it can't see", async () => {
+    const found = await messages([{ name: "rest", needs: "credentials" }], api({ "/a": { $ref: "p.json", post: op([]) }, "/b": { $ref: "gone.json" } }), "shop", { "p.json": { get: op([{ key: [] }]) } });
+    assert.equal(found.length, 2);
+    assert.ok(found.every((m) => m.startsWith("The access policy can't be checked everywhere: ")), found.join("\n"));
+  });
+
+  it("takes no longer with patterns and descriptions made for that", async () => {
+    const long = "/a".repeat(2000);
+    const paths = Object.fromEntries(Array.from({ length: 50 }, (_, i) => [`${long}/${"b".repeat(2000)}${i}`, { get: op([]) }]));
+    const graph = await openapiPack.assemble("mem:///a.json", new MemoryHost({ "mem:///a.json": JSON.stringify(api(paths)) }));
+    const rule = accessPolicy([{ name: "x", paths: ["/**/a/**/a/**/a/**/*b*b*b*c"], needs: "nothing" }], openapiPack.access);
+    let found = 0;
+    quick("patterns", () => rule.create({ graph, api: { id: "a", format: "openapi", version: "3.1.0" }, reportAt: () => void found++ } as never).end?.());
+    assert.equal(found, 50);
+  });
+});
+
+describe("access in .apiward.yaml", () => {
+  const problems = (access: string) => loadConfig(`apis: {}\naccess: ${access}\n`, "file:///c/.apiward.yaml").errors.map((e) => e.message);
+  it("is checked", () => {
+    assert.deepEqual(problems("{ a: { paths: [/x], needs: nothing }, b: { needs: [{ oauth: [a] }] } }"), []);
+    assert.match(problems("{ a: { needs: credentials }, b: { needs: nothing } }").join(), /access\.b: nothing is left for it, because a before it/);
+    for (const wrong of ["{}", "{ a: {} }", "{ a: { needs: public } }", "{ a: { needs: [] } }", "{ a: { needs: [{}] } }", "{ a: { path: [/x], needs: nothing } }", "{ a: { paths: [x], needs: nothing } }", "{ 1: { needs: nothing } }"]) assert.notDeepEqual(problems(wrong), [], wrong);
+  });
+
+  it("is used by check and explain, with severities, waivers and gates", () => {
+    writeFileSync(join(dir, "a.json"), JSON.stringify(api({ "/a": { get: op([]) } })));
+    const config = (more: string, access = "access: { rest: { needs: credentials } }\n") => writeFileSync(join(dir, ".apiward.yaml"), `extends: []\napis: { shop: { entry: a.json } }\n${access}${more}`);
+    config("");
+    const failed = run("check");
+    assert.equal(failed.status, 1, failed.err);
+    assert.match(failed.out, /GET \/a is "rest" in the access policy/);
+    assert.match(run("explain", "--api", "shop").out, /error +apiward\/access-policy +\.apiward\.yaml:3/);
+    config("rules: { apiward/access-policy: warn }\n");
+    assert.equal(run("check").status, 0);
+    config("gate: { mandatory: [specification] }\n");
+    assert.equal(run("check").status, 0);
+    config("gate: { mandatory: [apiward/access-policy] }\n");
+    assert.equal(run("check").status, 1);
+    // Another rule set doesn't take it away
+    writeFileSync(join(dir, ".apiward.yaml"), "apis: { shop: { entry: a.json, ruleset: gateway } }\nrulesets: { gateway: { extends: [] } }\naccess: { rest: { needs: credentials } }\n");
+    assert.equal(run("check").status, 1);
+    // Without a policy
+    config("gate: { mandatory: [apiward/access-policy] }\n", "");
+    assert.match(run("check").err, /"apiward\/access-policy" checks nothing without access in the config/);
+    config("rules: { apiward/access-policy: warn }\n", "");
+    const none = run("check");
+    assert.match(none.err + none.out, /"apiward\/access-policy" does nothing without access in the config/);
+    assert.match(run("explain", "--api", "shop").out, /apiward\/access-policy +needs access in the config/);
+    assert.match(run("explain", "apiward/access-policy").out, /open to people who shouldn't use it/);
+  });
+
+  it("would report our own services if one of their operations became public", async () => {
+    const root = new URL("../../../contracts/", import.meta.url);
+    const { readFileSync } = await import("node:fs");
+    const { config } = loadConfig(readFileSync(new URL(".apiward.yaml", root), "utf8"), pathToFileURL(fileURLToPath(new URL(".apiward.yaml", root))).href);
+    const checks = JSON.parse(readFileSync(new URL("checks.json", root), "utf8"));
+    assert.deepEqual(await reported(config?.access ?? [], checks, "checks"), []);
+    checks.paths["/v1/diff"].post.security = [];
+    assert.deepEqual(await reported(config?.access ?? [], checks, "checks"), ["POST /v1/diff"]);
+  });
+});
