@@ -39,6 +39,8 @@ import {
   parseYaml,
   positionAt,
   type ApiGraph,
+  ACCESS_POLICY,
+  accessPolicy,
   NEEDS_LIMIT,
   type ApiSpec,
   type Change,
@@ -379,6 +381,7 @@ export async function run(input: RunInput, packs: readonly FormatPack[], toolVer
           }
         });
         add(compileLayer(v.rules, [...viewPointer(v), "rules"]));
+        if (v.access !== undefined) rules.set(ACCESS_POLICY.id, accessPolicy(v.access, openapiPack.access));
         return { rules: [...rules.values()], overrides, recommended, optional, apis: [] };
       });
       for (const api of config.apis) {

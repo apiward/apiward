@@ -42,6 +42,7 @@ The second line gives you completion and checking in editors that support YAML s
 | `rules` | | Severities of existing rules, and [your own rules](rules.md) |
 | `context` | `dev` | Which severity applies when a rule has one per context. `--context ci` overrides it |
 | `gate` | none | What is [mandatory](service.md#decide-what-is-mandatory), for `serve` and for the exit codes of `check` and `diff`. An API can have its own |
+| `access` | none | [Which operations may be public](access.md#say-what-is-intended), and what the others have to ask for |
 | `rulesets` | none | Other rules by name: see [Rule sets](#rule-sets) |
 | `service` | | For `apiward serve`: [OAuth 2](service.md#oauth-2) |
 | `waivers` | `.apiward/waivers.yaml` | Where [waivers](#waivers) are |
@@ -160,7 +161,7 @@ orders: OpenAPI 3.1.0
 | `packs` | `name`, `kind` (`built-in`, `local`, `npm` or `spectral`), how many `rules` run and how many `severities` it decides. `applies` is `false` if it has nothing for this format and version |
 | `rules`, `off` | The rules that run, and those that are turned off: `id`, `category`, `severity`, `from`, `severityFrom`, `locked`, and with a gate `mandatory`. `byContext` has the severities for each context, if they differ. `keptOn` is there if the config turns off a locked rule, which has no effect |
 | `from`, `severityFrom` | `kind`: `specification`, `built-in`, `tools-limit`, `pack`, `spectral`, `config` or `api` (set for this API alone), with `name`, `file` and `line` if there are any. A `severityFrom` of the kind `rule` means that nothing changes the rule's own severity |
-| `notApplicable` | Rules of the project, and rules with a severity in the config, that don't run for this API. `why`: `format`, `version`, `pack` (not in `extends`), `limit` (no `tools.maxCharacters`) or `verify` (only `apiward verify` looks at it), and what it `needs` |
+| `notApplicable` | Rules of the project, and rules with a severity in the config, that don't run for this API. `why`: `format`, `version`, `pack` (not in `extends`), `limit` (no `tools.maxCharacters`), `policy` (no `access` in the config) or `verify` (only `apiward verify` looks at it), and what it `needs` |
 | `gate` | `null`, or its `file` and `line`, `acceptBreaking`, `requireBase`, and the `mandatory` entries: `entry`, the `rules` that it stands for, and `checkedBy` (`check`, `diff` or `verify`). `applies` is `false` if there is nothing in it for this API |
 | `baseline`, `waivers` | `file`, and whether it `exists` |
 

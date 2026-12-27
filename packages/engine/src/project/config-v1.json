@@ -14,6 +14,13 @@
       "additionalProperties": { "$ref": "#/$defs/api" }
     },
     "gate": { "$ref": "#/$defs/gate" },
+    "access": {
+      "type": "object",
+      "description": "Classes of operations by a name you choose, and what each has to ask for. The first one that fits an operation counts",
+      "minProperties": 1,
+      "propertyNames": { "pattern": "^[A-Za-z][A-Za-z0-9._-]*$" },
+      "additionalProperties": { "$ref": "#/$defs/accessClass" }
+    },
     "rulesets": {
       "type": "object",
       "description": "Named sets of rules, which an API or a request to the service can ask for instead of the rules above",
@@ -54,6 +61,25 @@
         },
         "acceptBreaking": { "type": "boolean", "description": "Whether a request to the service may accept breaking changes with a reason (default: false)" },
         "requireBase": { "type": "boolean", "description": "Whether a precheck of the service and `apiward attest` fail when there is no base to look for breaking changes with (default: false)" }
+      }
+    },
+    "accessClass": {
+      "type": "object",
+      "description": "Operations that fit all of the filters here. Without a filter: all that are left",
+      "additionalProperties": false,
+      "required": ["needs"],
+      "properties": {
+        "apis": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 }, "description": "Names of APIs, such as shop or *-internal" },
+        "paths": { "type": "array", "minItems": 1, "items": { "type": "string", "pattern": "^/" }, "description": "Such as /orders/{id} or /admin/**. * stands for one part of a path or for some of it, ** for any number of parts" },
+        "methods": { "type": "array", "minItems": 1, "items": { "type": "string", "pattern": "^[\\w!#$%&'+.^`|~-]+$" }, "description": "Such as GET. Left out: all" },
+        "tags": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 }, "description": "One of them is enough" },
+        "needs": {
+          "description": "nothing: it may be public. credentials: any. Or a list like security in OpenAPI, such as [{ oauth: [admin] }]: one of these ways, or more than that",
+          "anyOf": [
+            { "enum": ["nothing", "credentials"] },
+            { "type": "array", "minItems": 1, "items": { "type": "object", "minProperties": 1, "additionalProperties": { "type": "array", "items": { "type": "string" } } } }
+          ]
+        }
       }
     },
     "service": {

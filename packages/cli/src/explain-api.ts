@@ -1,7 +1,7 @@
 /** `apiward explain --api`: what `check` uses for an API of the project, and where each part of it is set. */
 import { existsSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { at, positionAt, similarRules, TRAFFIC_RULES, viewPointer, visible, type ApiPlan, type ApiSpec, type PlannedRule, type ProjectConfig, type Severity, type SeveritySetting } from "@apiward/engine";
+import { ACCESS_POLICY, at, positionAt, similarRules, TRAFFIC_RULES, viewPointer, visible, type ApiPlan, type ApiSpec, type PlannedRule, type ProjectConfig, type Severity, type SeveritySetting } from "@apiward/engine";
 import { asksFor, BREAKING_CHANGES, gateFor, trafficRulesFor, trafficRulesIn, verifyGates } from "./gate.ts";
 import type { RuleLayer } from "./packs.ts";
 import { displayPath } from "./project.ts";
@@ -163,6 +163,7 @@ function shownApi(view: View, spec: ApiSpec, plan: ApiPlan, path: (uri: string) 
     if (origin.kind === "specification") return { kind: "specification" };
     if (origin.kind === "built-in") return { kind: "built-in", name: `apiward:${origin.pack}` };
     if (origin.kind === "tools-limit") return { kind: "tools-limit", ...placeIn(config.doc, ["apis", api.id, "tools"], path) };
+    if (rule.meta.id === ACCESS_POLICY.id) return { kind: "config", ...placeIn(config.doc, ["access"], path) };
     // A pack can name a module in its rules: the rule is the pack's, wherever the code is
     const declared = run.modules.find((m) => m.id === rule.meta.id && m.module === rule.source)?.declaredIn;
     const uri = (declared !== config.uri ? declared : undefined) ?? rule.source ?? config.uri;
@@ -310,6 +311,7 @@ function severityText(r: ShownRule): string | undefined {
 function missingText({ why, needs }: Missing): string {
   if (why === "format") return `only for ${needs.map(formatName).join(" and ")}`;
   if (why === "version") return `only for version ${needs.join(", ")}`;
+  if (why === "policy") return `needs ${needs.join(" or ")} in the config`;
   if (why === "verify") return "only apiward verify looks at it";
   return why === "pack" ? `needs ${needs.join(" or ")} in extends` : `needs ${needs.join(" or ")} in this API`;
 }

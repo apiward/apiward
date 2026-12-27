@@ -1,4 +1,5 @@
 /** Severities in a config for rules that aren't there: a typo, or a rule of a pack that isn't extended. */
+import { ACCESS_POLICY } from "../access-policy.ts";
 import { closest } from "../fix.ts";
 import type { FormatPack } from "../format.ts";
 import type { SeveritySetting } from "../rules.ts";
@@ -10,9 +11,10 @@ export type BuiltInIds = ReadonlyMap<string, string | undefined>;
 
 /** For `extended`, if an API has a limit. */
 export const NEEDS_LIMIT = "tools.maxCharacters";
+export const NEEDS_POLICY = "access";
 
 export function builtInIds(packs: readonly FormatPack[], versions: readonly string[]): BuiltInIds {
-  const ids = new Map<string, string | undefined>([[TOOLS_LIMIT.id, NEEDS_LIMIT], ...Object.values(TRAFFIC_RULES).map((r) => [r.id, undefined] as const)]);
+  const ids = new Map<string, string | undefined>([[TOOLS_LIMIT.id, NEEDS_LIMIT], [ACCESS_POLICY.id, NEEDS_POLICY], ...Object.values(TRAFFIC_RULES).map((r) => [r.id, undefined] as const)]);
   const add = (rules: readonly { readonly meta: { readonly id: string } }[], pack?: string) => {
     for (const { meta } of rules) if (!ids.has(meta.id)) ids.set(meta.id, pack);
   };
@@ -25,9 +27,12 @@ export function builtInIds(packs: readonly FormatPack[], versions: readonly stri
   return ids;
 }
 
+/** What the config says about the format of an API, without reading it. */
+export const formatOf = (a: { readonly format?: string | undefined; readonly entry?: string | undefined; readonly files?: readonly string[] | undefined }): string =>
+  a.format ?? (a.files !== undefined || /\.(?:graphqls?|gql)$/i.test(a.entry ?? "") ? "graphql" : "openapi");
+
 /** Rule sets that have no rules for any of these APIs, so that "no problems" says nothing. */
 export function unusedSets(sets: readonly string[], apis: readonly { readonly id: string; readonly format?: string | undefined; readonly entry?: string | undefined; readonly files?: readonly string[] | undefined }[], packs: readonly FormatPack[], versions: readonly string[]): string[] {
-  const formatOf = (a: (typeof apis)[number]) => a.format ?? (a.files !== undefined || /\.(?:graphqls?|gql)$/i.test(a.entry ?? "") ? "graphql" : "openapi");
   const formats = [...new Set(apis.map(formatOf))];
   return sets.flatMap((name) => {
     const has = (format: string) => packs.some((p) => p.id === format && versions.some((v) => p.supports(v) && ((name === "recommended" ? p.recommended?.(v) : p.optional?.[name]?.(v)) ?? []).length > 0));
@@ -63,7 +68,7 @@ export function unusedRules(
       continue;
     }
     const name = JSON.stringify(id.length > 100 ? `${id.slice(0, 100)}…` : id);
-    if (pack !== undefined) found.push({ id, note: `${where}: ${name} does nothing without ${pack} in ${pack === NEEDS_LIMIT ? "an API" : extendIn}` });
+    if (pack !== undefined) found.push({ id, note: `${where}: ${name} does nothing without ${pack} in ${pack === NEEDS_LIMIT ? "an API" : pack === NEEDS_POLICY ? "the config" : extendIn}` });
     else {
       const near = similarRules(id, [...builtIn.keys(), ...own]).slice(0, 3);
       found.push({ id, note: `${where}: there is no rule ${name}, so this does nothing${near.length > 0 ? `; did you mean ${near.join(" or ")}?` : ""}` });

@@ -2,7 +2,7 @@
  * What decides whether an API passes (`gate:` in the config). The owner of the rules lists the mandatory ones;
  * everything else is reported and doesn't fail anything. Without a gate, errors and breaking changes do.
  */
-import { severityFor, TOOLS_LIMIT, TRAFFIC_RULES, viewPointer, type CheckResult, type ConfigError, type DiffResult, type FormatPack, type Gate, type Issue, type ProjectConfig, type Rule, type Severity, type TrafficRule } from "@apiward/engine";
+import { ACCESS_POLICY, formatOf, severityFor, TOOLS_LIMIT, TRAFFIC_RULES, viewPointer, type CheckResult, type ConfigError, type DiffResult, type FormatPack, type Gate, type Issue, type ProjectConfig, type Rule, type Severity, type TrafficRule } from "@apiward/engine";
 import { ConfigProblem, type ProjectRun } from "./project.ts";
 import { OPTIONAL_PACKS } from "./packs.ts";
 import { complianceRules, optionalRules, recommendedRules } from "./runner.ts";
@@ -88,6 +88,9 @@ export function verifyGates(config: ProjectConfig, run: ProjectRun, custom: read
   const limited = (api: ProjectConfig["apis"][number] | undefined) => api?.maxToolCharacters !== undefined && api.files === undefined;
   const verify = (gate: Gate, at: readonly string[], api?: ProjectRun["apis"][number]) => {
     const known = new Map(settings);
+    // The project's gate can be for APIs that aren't listed or not checked this time
+    const own = at[0] === "apis" ? config.apis.find((a) => a.id === api?.id) : undefined;
+    if (own !== undefined && formatOf(own) === "graphql") known.delete(ACCESS_POLICY.id);
     if (at[0] === "apis" ? limited(config.apis.find((a) => a.id === api?.id)) : config.apis.some(limited)) known.set(TOOLS_LIMIT.id, TOOLS_LIMIT.severity);
     if (gate.requireBase && !gate.mandatory.includes(BREAKING_CHANGES)) {
       errors.push({ uri: config.uri, pointer: [...at, "requireBase"].map((s) => `/${s}`).join(""), message: `${[...at, "requireBase"].join(".")}: this needs ${BREAKING_CHANGES} in mandatory` });
@@ -100,6 +103,7 @@ export function verifyGates(config: ProjectConfig, run: ProjectRun, custom: read
       if (found.length === 0) {
         const pack = [...packs].find(([, rules]) => [...rules.keys()].some((id) => covers(entry, id)))?.[0];
         if (covers(entry, TOOLS_LIMIT.id)) return void say(`"${entry}" checks nothing without tools.maxCharacters in ${at[0] === "apis" ? "this API" : "an API"}`);
+        if (covers(entry, ACCESS_POLICY.id)) return void say(`"${entry}" checks nothing ${config.access === undefined ? "without access in the config" : "for GraphQL"}`);
         return void say(
           pack !== undefined ? `"${entry}" isn't in use; add apiward:${pack} to extends` : `there is no rule "${entry}"; see apiward explain for the built-in ones, or use ${SPECIFICATION} or ${BREAKING_CHANGES}`,
         );

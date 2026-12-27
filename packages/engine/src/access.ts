@@ -1,4 +1,5 @@
 /** Who can call what: the credentials that each operation asks for, after everything that it inherits. */
+import type { PointerSegment } from "./model.ts";
 
 /** Credentials that are needed together. */
 export type AccessWay = readonly { readonly scheme: string; readonly scopes: readonly string[] }[];
@@ -43,4 +44,19 @@ export interface ApiAccess {
   readonly schemes: Readonly<Record<string, AccessScheme | null>>;
   /** Why the list can be wrong, or lack something. */
   readonly problems: readonly string[];
+}
+
+/** Told about each operation while the list is made, with what the list leaves out. */
+export interface AccessVisitor {
+  operation(operation: AccessOperation, requirement: AccessRequirement, place: AccessPlace): void;
+  /** Operations that are there and not in the list, as a sentence. Without `path` or `methods`, nobody knows which. */
+  unlisted(problem: string, path?: string, methods?: readonly string[]): void;
+}
+
+/** Where it is: its own `security`, or the operation if it inherits that. */
+export interface AccessPlace {
+  readonly uri: string;
+  readonly pointer: readonly PointerSegment[];
+  /** The same list for operations that share it. */
+  readonly tags: readonly string[];
 }

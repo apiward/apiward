@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import type { Host, ProjectConfig } from "@apiward/engine";
+import { formatOf, type Host, type ProjectConfig } from "@apiward/engine";
 import type { PackSet } from "../packs.ts";
 import { LOCK_FILE } from "../packs.ts";
 import { prepareProject, readConfig } from "../project.ts";
@@ -38,7 +38,7 @@ export async function takeSnapshot(options: { readonly config?: string; readonly
   inputs.addFile(pathToFileURL(options.config).href);
   const read = await readConfig(options.config, { settingsOnly: true });
   // The service checks what it is sent, not the project's own APIs. Their rules, baselines and waivers count.
-  const config: ProjectConfig = { ...read, apis: read.apis.map(({ entry: _entry, files: _files, ...api }) => api) };
+  const config: ProjectConfig = { ...read, apis: read.apis.map(({ entry, files, ...api }) => ({ ...api, ...(entry !== undefined || files !== undefined ? { format: formatOf({ ...api, entry, files }) } : {}) })) };
   for (const uri of [config.waivers, `${config.root}${LOCK_FILE}`, ...config.apis.map((a) => a.baseline)]) inputs.addFile(uri);
   const views = await loadPacks(config, { readOnly: true });
   const layers = [...new Map(views.flatMap((v) => v.packSet.layers).map((l) => [l.uri, l])).values()];

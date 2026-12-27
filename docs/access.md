@@ -36,7 +36,36 @@ It reads the contract only. Whether the API really refuses a request without cre
 | `no word about security` | `unsaid` | Neither the operation nor the API has a `security`. Nobody can tell whether that is intended |
 | the schemes | `protected` | One of the ways is needed. Schemes with `and` between them are needed together |
 
-Public isn't wrong, so the exit code doesn't depend on it. Compare the list with what you intended.
+Public isn't wrong, so the exit code doesn't depend on it. Compare the list with what you intended, or write that down.
+
+## Say what is intended
+
+With `access` in `.apiward.yaml`, `apiward check` reports each operation that asks for less than it should, as `apiward/access-policy`. You choose the names of the classes:
+
+```yaml
+access:
+  open:  { paths: [/health, "/items/**"], methods: [GET], needs: nothing }
+  admin: { tags: [admin], needs: [{ oauth: [admin] }] }
+  rest:  { needs: credentials }
+```
+
+```
+✖ GET /users is "rest" in the access policy, which needs credentials, but it is public
+```
+
+The first class that fits an operation counts, so begin with the special ones. An operation that fits none is reported too: end with a class without filters, or leave it out to decide about each new operation.
+
+| Field | |
+|---|---|
+| `paths` | As in the description, without the path of the server. `*` stands for one part of a path or for some of it, `**` for any number of parts: `/admin/**` is `/admin` and all below. The names of parameters don't matter: `/orders/{id}` is `/orders/{orderId}` too |
+| `methods` | Such as `[GET, HEAD]`. Left out: all |
+| `tags` | One of them is enough. Whoever writes the description chooses the tags, so `paths` are safer for what may be public |
+| `apis` | Names of APIs in the config, such as `[shop, "*-internal"]`. A request to [`apiward serve`](service.md) has to have `api` then |
+| `needs` | `nothing`: it may be public, and doesn't have to be. `credentials`: any, but not optional. Or a list like `security` in OpenAPI, with the names of the schemes |
+
+All filters of a class have to fit. With `needs: [{ oauth: [admin] }, { key: [], mtls: [] }]`, each way that the operation offers has to have the scope `admin` of `oauth`, or both `key` and `mtls`. It can ask for more.
+
+It is an error like any other: `rules:` can make it a warning, a [waiver](configuration.md#waivers) can accept one operation (or a path, if it has a `$ref` to its operations), and with a [gate](configuration.md) it has to be in `mandatory` to fail. The policy is for all OpenAPI descriptions of the config, whatever [rule set](configuration.md#rule-sets) they use.
 
 ## What changed
 
@@ -57,4 +86,4 @@ If the old version refers to a file that git doesn't have, the APIs can't be com
 | `against` | With `--base`, for a new API that `supersedes` another one: the API that it is compared with |
 | `changes` | With `--base`: the `operation` and its `kind`, which is `opened`, `closed`, `changed`, `added` or `removed`. `before` and `after` are for people, so long ones are cut |
 
-Webhooks and callbacks aren't listed: the provider calls those.
+Webhooks and callbacks aren't listed: the provider calls those. At most 50,000 operations are listed, and `problems` says how many are left out. Then a comparison can name operations that only moved.

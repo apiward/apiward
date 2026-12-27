@@ -48,7 +48,7 @@
             "name": "api",
             "in": "query",
             "required": false,
-            "description": "Name of the API, when the body is the description itself",
+            "description": "Name of the API, when the body is the description itself. Needed if the access policy of the service has classes for certain APIs",
             "schema": {
               "$ref": "#/components/schemas/ApiName"
             }
@@ -337,7 +337,7 @@
             "name": "api",
             "in": "query",
             "required": false,
-            "description": "Name of the API, when the body is the description itself",
+            "description": "Name of the API, when the body is the description itself. Needed if the access policy of the service has classes for certain APIs",
             "schema": {
               "$ref": "#/components/schemas/ApiName"
             }
@@ -1104,7 +1104,7 @@
       },
       "ApiName": {
         "type": "string",
-        "description": "Name of the API, as in `.apiward.yaml`. Its own rules, waivers and baseline apply, if it has any",
+        "description": "Name of the API, as in `.apiward.yaml`. Its own rules, waivers and baseline apply, if it has any. Needed if the access policy of the service has classes for certain APIs",
         "minLength": 1
       },
       "RulesetName": {
@@ -1680,7 +1680,7 @@
             "properties": {
               "notChecked": {
                 "type": "array",
-                "description": "What could not be checked: `breaking-changes` when they are mandatory and there is no `base`, and `traffic` when rules of `apiward verify` are mandatory, and `kong` when the config names plugin files for the API and the request doesn't have all of them",
+                "description": "What could not be checked: `breaking-changes` when they are mandatory and there is no `base`, and `traffic` when rules of `apiward verify` are mandatory, `access-policy` when the policy has classes for certain APIs and the config has no API with this name, and `kong` when the config names plugin files for the API and the request doesn't have all of them",
                 "items": {
                   "type": "string"
                 }
@@ -1849,7 +1849,7 @@
           },
           "notChecked": {
             "type": "array",
-            "description": "What could not be checked: `breaking-changes` when they are mandatory and there is no `base`, and `traffic` when rules of `apiward verify` are mandatory, and `kong` when the config names plugin files for the API and the request doesn't have all of them",
+            "description": "What could not be checked: `breaking-changes` when they are mandatory and there is no `base`, and `traffic` when rules of `apiward verify` are mandatory, `access-policy` when the policy has classes for certain APIs and the config has no API with this name, and `kong` when the config names plugin files for the API and the request doesn't have all of them",
             "items": {
               "type": "string"
             }

@@ -1,7 +1,7 @@
 /** Running a project's rules, shared by the commands and the language server. */
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
-import { builtInIds, check, mergeResults, misplacedEndpoint, NEEDS_LIMIT, planApi, satisfies, severityOverrides, TOOLS_LIMIT, TRAFFIC_RULES, tier3Rules, tier3Warnings, unusedCompanions, unusedRules, unusedSets, viewsOf, type ApiPlan, type BuiltInIds, type CheckOptions, type CheckResult, type FormatPack, type Host, type ProjectConfig, type Rule, type RuleMeta, type Tier3Module } from "@apiward/engine";
+import { ACCESS_POLICY, builtInIds, check, mergeResults, misplacedEndpoint, NEEDS_LIMIT, NEEDS_POLICY, planApi, satisfies, severityOverrides, TOOLS_LIMIT, TRAFFIC_RULES, tier3Rules, tier3Warnings, unusedCompanions, unusedRules, unusedSets, viewsOf, type ApiPlan, type BuiltInIds, type CheckOptions, type CheckResult, type FormatPack, type Host, type ProjectConfig, type Rule, type RuleMeta, type Tier3Module } from "@apiward/engine";
 import { GRAPHQL_EDITION, graphqlPack } from "@apiward/format-graphql";
 import { openapiPack } from "@apiward/format-openapi";
 import { NodeHost } from "./node-host.ts";
@@ -85,7 +85,7 @@ let ids: BuiltInIds | undefined;
 
 /** Why a built-in rule doesn't run for an API, and what it would need. */
 export interface Missing {
-  readonly why: "format" | "version" | "pack" | "limit" | "verify";
+  readonly why: "format" | "version" | "pack" | "limit" | "policy" | "verify";
   readonly needs: readonly string[];
 }
 
@@ -100,7 +100,7 @@ function idsFor(pack: FormatPack, version: string): BuiltInIds {
 /** For a rule that isn't among those of the API; undefined if it isn't a built-in one. */
 export function whyMissing(id: string, format: string, version: string): Missing | undefined {
   // Neither is in a pack's list of rules. Not every format has them
-  const special = id === TOOLS_LIMIT.id ? { part: "tools", missing: { why: "limit", needs: [NEEDS_LIMIT] } } as const : Object.values(TRAFFIC_RULES).some((r) => r.id === id) ? { part: "traffic", missing: { why: "verify", needs: ["apiward verify"] } } as const : undefined;
+  const special = id === TOOLS_LIMIT.id ? { part: "tools", missing: { why: "limit", needs: [NEEDS_LIMIT] } } as const : id === ACCESS_POLICY.id ? { part: "access", missing: { why: "policy", needs: [NEEDS_POLICY] } } as const : Object.values(TRAFFIC_RULES).some((r) => r.id === id) ? { part: "traffic", missing: { why: "verify", needs: ["apiward verify"] } } as const : undefined;
   if (special !== undefined) {
     const able = packs.filter((p) => p[special.part] !== undefined).map((p) => p.id);
     return able.includes(format) ? special.missing : { why: "format", needs: able };
@@ -317,5 +317,5 @@ export function optionalRules(name: string): ReadonlyMap<string, RuleMeta> {
 
 /** Every built-in rule, by ID. */
 export function builtInRules(): Map<string, RuleMeta> {
-  return new Map([[TOOLS_LIMIT.id, TOOLS_LIMIT], ...Object.values(TRAFFIC_RULES).map((r) => [r.id, r] as const), ...complianceRules(), ...recommendedRules(), ...OPTIONAL_PACKS.flatMap((name) => [...optionalRules(name)])]);
+  return new Map([[TOOLS_LIMIT.id, TOOLS_LIMIT], [ACCESS_POLICY.id, ACCESS_POLICY], ...Object.values(TRAFFIC_RULES).map((r) => [r.id, r] as const), ...complianceRules(), ...recommendedRules(), ...OPTIONAL_PACKS.flatMap((name) => [...optionalRules(name)])]);
 }

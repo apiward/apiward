@@ -1,3 +1,4 @@
+import { fitsName, type AccessClass } from "../access-policy.ts";
 import { resolveUri } from "../host.ts";
 import { at, positionAt, toValue, type Document, type Node, type Position, type PointerSegment } from "../model.ts";
 import { readsCompanions, type ApiSpec, type CheckOptions } from "../engine.ts";
@@ -5,6 +6,7 @@ import type { SeveritySetting } from "../rules.ts";
 import { compileSchema, type CompiledSchema } from "../schema/index.ts";
 import { parseJson } from "../syntax/json.ts";
 import { parseYaml } from "../syntax/yaml/index.ts";
+import { formatOf } from "./unused-rules.ts";
 import configSchema from "./config-v1.json" with { type: "json" };
 
 /** File names searched for, in order, in the working directory and its parents. */
@@ -78,6 +80,8 @@ export interface ProjectConfig {
   /** Raw `rules:` map, compiled by the custom-rules compiler. */
   readonly rules: Readonly<Record<string, unknown>>;
   readonly gate?: Gate;
+  /** The access policy, in the order in which the classes are tried. */
+  readonly access?: readonly AccessClass[];
   readonly rulesets: Readonly<Record<string, RuleSet>>;
   /** Settings of `apiward serve`. */
   readonly service: { readonly oauth2?: OAuth2Settings };
@@ -91,6 +95,8 @@ export interface ProjectConfig {
   readonly doc: Document;
   /** Fields that are set and do nothing yet, such as "mock". */
   readonly unused: readonly string[];
+  /** Names in the access policy that fit no API here. */
+  readonly unmatched: readonly string[];
 }
 
 /** A problem in the config file itself (exit code 3). */
@@ -168,6 +174,9 @@ export function loadConfig(text: string, uri: string, options: { readonly settin
       generated: a.generated ?? false,
     });
   }
+  const classes = Object.entries(raw.access ?? {});
+  const rest = classes.findIndex(([, c]) => Object.keys(c).length === 1);
+  if (rest >= 0 && rest < classes.length - 1) errors.push(errorAt(doc, ["access", classes[rest + 1]?.[0] as string], `access.${classes[rest + 1]?.[0]}: nothing is left for it, because ${classes[rest]?.[0]} before it takes every operation`));
   const cycle = lineageCycle(apis);
   if (cycle !== undefined) errors.push(errorAt(doc, ["apis", cycle[0] as string, "supersedes"], `supersedes forms a cycle: ${cycle.join(" → ")}`));
   if (errors.length > 0) return { errors };
@@ -184,6 +193,7 @@ export function loadConfig(text: string, uri: string, options: { readonly settin
       shared: raw.shared ?? [],
       rules: raw.rules ?? {},
       ...(raw.gate !== undefined ? { gate: gateFrom(raw.gate) } : {}),
+      ...(raw.access !== undefined ? { access: classes.map(([name, c]) => ({ name, ...c })) } : {}),
       rulesets: Object.fromEntries(
         Object.entries(raw.rulesets ?? {}).map(([name, s]) => [name, { extends: s.extends ?? [], rules: s.rules ?? {}, ...(s.gate !== undefined ? { gate: gateFrom(s.gate) } : {}), ...(s.onlyFor !== undefined ? { onlyFor: s.onlyFor } : {}) }]),
       ),
@@ -192,6 +202,11 @@ export function loadConfig(text: string, uri: string, options: { readonly settin
       remote: { allow: raw.remote?.allow ?? false, hosts: raw.remote?.hosts ?? [] },
       output: raw.output ?? {},
       doc,
+      unmatched: classes.flatMap(([name, c]) => (c.apis ?? []).flatMap((pattern) => {
+        const fitting = apis.filter((a) => fitsName(pattern, a.id));
+        if (fitting.length === 0) return [`access.${name}: no API is called ${JSON.stringify(pattern)}`];
+        return fitting.every((a) => formatOf(a) === "graphql") ? [`access.${name}: ${JSON.stringify(pattern)} is GraphQL, and access only checks OpenAPI`] : [];
+      })),
       unused: [
         ...["formats", "shared", "remote", "output", "mock"].filter((f) => Object.hasOwn(raw, f)),
         ...Object.entries(raw.apis ?? {}).flatMap(([id, a]) => ["generated"].filter((f) => Object.hasOwn(a, f)).map((f) => `apis.${id}.${f}`)),
@@ -217,9 +232,10 @@ export function viewPointer(view: ProjectConfig): string[] {
   return view.ruleset === undefined ? [] : ["rulesets", view.ruleset];
 }
 
-/** What to tell about fields that are accepted and do nothing yet. */
+/** What to tell about fields that are accepted and do nothing yet, and names of APIs that aren't there. */
 export function unusedFields(config: ProjectConfig): string[] {
-  return config.unused.map((f) => `${f} in ${config.uri.replace(/^.*\//, "")} does nothing yet`);
+  const file = config.uri.replace(/^.*\//, "");
+  return [...config.unused.map((f) => `${f} in ${file} does nothing yet`), ...config.unmatched.map((what) => `${what} in ${file}`)];
 }
 
 /** What to tell about `kong:` files that no rule looks at. `apis`: those that are checked, and `options` what they are checked with. */
@@ -283,6 +299,7 @@ interface RawConfig {
   shared?: string[];
   rules?: Record<string, unknown>;
   gate?: RawGate;
+  access?: Record<string, Omit<AccessClass, "name">>;
   rulesets?: Record<string, RawRuleSet>;
   service?: { oauth2?: { issuer: string; audience: string; scopes?: string[] } };
   waivers?: string;
