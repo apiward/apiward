@@ -239,7 +239,7 @@ export function hasAnchors(version: string): boolean {
 }
 
 /** What a discriminator names in other files. `Dog` is the name of a component, and `Dog.yaml` a file. */
-export function mappedFiles(discriminator: Node | undefined): string[] {
+export function mappedFiles(discriminator: Node): string[] {
   const mapping = get(discriminator, "mapping");
   const values = [...(mapping?.kind === "object" ? mapping.entries.map((e) => e.value) : []), get(discriminator, "defaultMapping")];
   return values.flatMap((v) => (isString(v) && /^[^#]*(?:\/|\.(?:json|ya?ml)(?:#|$))/i.test(v.value) ? [v.value] : []));

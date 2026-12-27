@@ -149,7 +149,7 @@ export interface FormatPack {
    * Texts in a node that name nodes of the same type in other files, and such as in the `mapping` of a `discriminator`.
    * Those that lead somewhere are visited like references. The others are for a rule of the format to report.
    */
-  alsoNames?(node: Node, type: string): readonly string[];
+  alsoNames?(node: Node, type: string): readonly string[] | undefined;
   /** Built-in, locked spec-compliance rules. */
   compliance(version: string): readonly Rule[];
   /** Namespaces of specification rules, one for each version: `oas3.0/x` and `oas3.1/x` are the same rule to a baseline or waiver. */

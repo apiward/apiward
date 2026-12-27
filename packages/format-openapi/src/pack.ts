@@ -54,7 +54,10 @@ export const openapiPack: FormatPack = {
     const ref = get(node, "$dynamicRef");
     return isString(ref) ? { key: "$dynamicRef", ref: ref.value } : undefined;
   },
-  alsoNames: (node, type) => (type === "Schema" ? mappedFiles(get(node, "discriminator")) : []),
+  alsoNames(node, type) {
+    const discriminator = type === "Schema" ? get(node, "discriminator") : undefined;
+    return discriminator && mappedFiles(discriminator);
+  },
   compliance: (version) => complianceRules(family(version)),
   recommended: (version) => recommendedRules(family(version)),
   optional: { kong: (version) => kongRules(family(version)), agents: (version) => agentRules(family(version)), secrets: secretRules },
