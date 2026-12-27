@@ -1,0 +1,49 @@
+/** A path item can have a `$ref` and other fields next to it. OpenAPI leaves open what that means if both have the same one. */
+import { get, isString, type ApiGraph, type Node, type Target } from "@apiward/engine";
+import { derefPure } from "./diff/schema.ts";
+import { operationsOf, type Family, type PathItemOperation } from "./types.ts";
+
+/**
+ * The path item and what its `$ref` leads to, also over several steps. What is written next to a reference comes before
+ * what it leads to, and counts if both have the same. The last one has a `$ref` only if that can't be followed.
+ */
+export function partsOf(graph: ApiGraph, item: Target): readonly Target[] {
+  const parts: Target[] = [];
+  const passed = new Set<Node>();
+  for (let next: Target | undefined = item; next !== undefined; ) {
+    // Without those that only have texts next to the reference
+    const part = derefPure(graph, next);
+    if (passed.has(part.node)) break;
+    passed.add(part.node);
+    parts.push(part);
+    const ref = get(part.node, "$ref");
+    next = isString(ref) ? graph.resolve(part.doc, ref.value, part.node) : undefined;
+  }
+  return parts;
+}
+
+/** How much there is to read when each operation looks at all parts. Nothing without a reference that has more next to it. */
+export function costOf(parts: readonly Target[], operations: number): number {
+  if (parts.length === 1) return 0;
+  const parameters = parts.reduce((n, { node }) => {
+    const list = get(node, "parameters");
+    return n + (list?.kind === "array" ? list.items.length : 0);
+  }, parts.length);
+  return parameters * (1 + operations);
+}
+
+/** How much is in operations that several paths can share: each path reads it again. */
+export function sizeOf(operations: readonly PathItemOperation[]): number {
+  return operations.reduce((n, { node }) => {
+    const [parameters, responses] = [get(node, "parameters"), get(node, "responses")];
+    return n + 1 + (parameters?.kind === "array" ? parameters.items.length : 0) + (responses?.kind === "object" ? responses.entries.length : 0);
+  }, 0);
+}
+
+/** The operations of all parts, each method once. An empty one next to a reference says nothing. */
+export function operationsOfParts(parts: readonly Target[], family?: Family): (PathItemOperation & { readonly item: Target })[] {
+  if (parts.length === 1) return parts.flatMap((item) => operationsOf(item.node, family).map((o) => ({ ...o, item })));
+  const found = new Map<string, PathItemOperation & { readonly item: Target }>();
+  for (const item of parts) for (const o of operationsOf(item.node, family)) if (o.node.kind === "object" && !found.has(o.method)) found.set(o.method, { ...o, item });
+  return [...found.values()];
+}

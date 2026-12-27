@@ -122,4 +122,65 @@ describe("text made to be slow: changes", () => {
     // Each change has the whole way to it, which would be billions of names
     assert.match(quick("changes", () => diffApis(c, d, openapiPack), 4000).toolErrors[0] ?? "", /too many/);
   });
+
+  it("path items with a $ref to each other and more next to it", async () => {
+    const n = 5000;
+    const each = (make: (i: number) => object) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`/p${i}`, make(i)]));
+    const responses = { 200: { description: "OK" } };
+    const parameter = (i: number) => ({ name: `q${i}`, in: "query", type: "string" });
+    const shapes: Record<string, object> = {
+      "a chain": each((i) => (i === 0 ? { get: { responses } } : { $ref: `#/paths/~1p${i - 1}`, parameters: [parameter(i)] })),
+      "a shared one with many parameters": { ...each(() => ({ $ref: "#/paths/~1all", "x-a": 1 })), "/all": { parameters: Array.from({ length: n }, (_, i) => parameter(i)), get: { responses }, put: { responses } } },
+      "a shared operation with many parameters": { ...each(() => ({ $ref: "#/paths/~1all" })), "/all": { get: { parameters: Array.from({ length: n }, (_, i) => parameter(i)), responses } } },
+      "the same with more next to the reference": { ...each(() => ({ $ref: "#/paths/~1all", "x-a": 1 })), "/all": { get: { parameters: Array.from({ length: n }, (_, i) => parameter(i)), responses } } },
+      "a shared operation with many answers": { ...each(() => ({ $ref: "#/paths/~1all" })), "/all": { get: { responses: Object.fromEntries(Array.from({ length: n }, (_, i) => [`x${i}`, { description: "" }])) } } },
+    };
+    for (const [what, paths] of Object.entries(shapes)) for (const version of [{ swagger: "2.0" }, { openapi: "3.1.0" }]) {
+      const load = (title: string) => openapiPack.assemble("mem:///a.json", new MemoryHost({ "mem:///a.json": JSON.stringify({ ...version, info: { title, version: "1" }, paths }) }));
+      const [before, after] = [await load("A"), await load("B")];
+      const start = cpuTime();
+      const { toolErrors } = quick(`${what}, ${JSON.stringify(version)}`, () => diffApis(before, after, openapiPack), 3000);
+      if (process.env["SHOW"]) console.log(what, JSON.stringify(version), Math.round(cpuTime() - start));
+      assert.deepEqual(toolErrors, ["the operations have too many path items to compare them all"], what);
+    }
+  });
+
+  it("a path item of Swagger 2.0 with a huge number of parameters", async () => {
+    const each = (n: number, make: (i: number) => object) => Array.from({ length: n }, (_, i) => make(i));
+    const field = (name: string) => ({ name, in: "formData", type: "string" });
+    const load = (title: string, paths: object) => openapiPack.assemble("mem:///a.json", new MemoryHost({ "mem:///a.json": JSON.stringify({ swagger: "2.0", info: { title, version: "1" }, paths }) }));
+    const shapes: Record<string, object> = {
+      "more than a call can have arguments": { "/p": { parameters: [{ name: "b", in: "body", schema: {} }, ...each(200_000, () => ({}))], post: { responses: {} } } },
+      "form fields of the path and of the operation": { "/p": { parameters: each(20_000, (i) => field(`f${i}`)), post: { parameters: each(20_000, (i) => field(`g${i}`)), responses: {} } } },
+    };
+    for (const [what, paths] of Object.entries(shapes)) {
+      const [before, after] = [await load("A", paths), await load("B", paths)];
+      const start = cpuTime();
+      const { changes } = quick(what, () => diffApis(before, after, openapiPack), 5000);
+      if (process.env["SHOW"]) console.log(what, Math.round(cpuTime() - start));
+      assert.deepEqual(changes, [], what);
+    }
+  });
+
+  it("path items with a $ref that is lost in one version", async () => {
+    const n = 3000;
+    const each = (make: (i: number) => object, key = (i: number) => `/p${i}`) => Object.fromEntries(Array.from({ length: n }, (_, i) => [key(i), make(i)]));
+    const responses = { 200: { description: "OK" } };
+    const load = (api: object, more: Record<string, string> = {}) => openapiPack.assemble("mem:///a.json", new MemoryHost({ "mem:///a.json": JSON.stringify({ openapi: "3.1.0", info: { title: "A", version: "1" }, ...api }), ...more }));
+    const big = { paths: each(() => ({ $ref: "missing.json", post: { requestBody: { $ref: "#/components/requestBodies/Big" }, responses } })), components: { requestBodies: { Big: { content: { "application/json": { schema: { type: "object", properties: each(() => ({}), (i) => `n${i}`) } } } } } } };
+    const chain = (broken: number, to: string) => ({
+      paths: each(() => ({ get: { responses, callbacks: { c: { $ref: "#/components/callbacks/C" } } } })),
+      components: { callbacks: { C: { "{$url}": { $ref: "#/components/pathItems/i0", post: { responses } } } }, pathItems: each((i) => ({ $ref: i === broken ? to : `#/components/pathItems/i${i + 1}`, "x-a": 1 }), (i) => `i${i}`) },
+    });
+    const shapes: Record<string, [before: object, after: object, more?: Record<string, string>]> = {
+      "a huge body": [big, big, { "mem:///missing.json": "{}" }],
+      "a shared callback with a long chain": [chain(n - 1, "a-missing.json"), chain(n / 2, "b-missing.json")],
+    };
+    for (const [what, [b, a, more]] of Object.entries(shapes)) {
+      const [before, after] = [await load(b), await load(a, more)];
+      const start = cpuTime();
+      quick(what, () => diffApis(before, after, openapiPack), 3000);
+      if (process.env["SHOW"]) console.log(what, Math.round(cpuTime() - start));
+    }
+  });
 });

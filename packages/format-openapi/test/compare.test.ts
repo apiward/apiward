@@ -73,4 +73,13 @@ describe("comparing a backend with its gateway", () => {
     assert.deepEqual(findPrefixes(["/a"], ["/b"]), { gatewayPrefix: "" });
     assert.deepEqual(findPrefixes([], []), { gatewayPrefix: "" });
   });
+
+  it("counts operations next to the $ref of a path and behind it", async () => {
+    const item = "  pathItems: { x: { get: { responses: {} }, post: { responses: {} } } }\n";
+    const split = `openapi: 3.1.0\ninfo: { title: A, version: "1" }\ncomponents:\n${item}paths:\n  /p: { $ref: "#/components/pathItems/x", put: { responses: {} } }\n`;
+    const same = await compare(split, split);
+    assert.deepEqual([same.shared, same.lost], [3, []]);
+    const less = await compare(api(op("/q"), OK), split);
+    assert.deepEqual([less.shared, less.lost.length], [0, 3]);
+  });
 });
