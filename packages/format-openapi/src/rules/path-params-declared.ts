@@ -53,7 +53,8 @@ class Item {
   /** Its own path parameters and those of its operations, each once, by name. */
   readonly params = new Map<string, PathParam[]>();
   private operations = 0;
-  private count = 0;
+  private leftOut = 0;
+  private readonly used = new Map<string, number>();
   private readonly found = new Map<string, (readonly OperationNode[])[]>();
   /** How many operations have a parameter with this name themselves. */
   private readonly having = new Map<string, number>();
@@ -87,18 +88,21 @@ class Item {
       }
     }
     for (const { names, operations } of this.groups.values()) for (const name of names) this.having.set(name, (this.having.get(name) ?? 0) + operations.length);
-    for (const same of this.params.values()) this.count += same.length;
   }
 
   lackingCount(name: string): number {
     return this.shared.has(name) ? 0 : this.operations - (this.having.get(name) ?? 0);
   }
 
-  /** How many parameters and operations are wrong for a path with these names, without looking at each. */
-  wrong(names: ReadonlySet<string>): number {
-    let n = this.count;
-    for (const name of names) n += this.lackingCount(name) - (this.params.get(name)?.length ?? 0);
-    return n;
+  /** For a path that can't be listed. Nothing looks at each parameter for each path. */
+  leaveOut(names: ReadonlySet<string>): void {
+    this.leftOut++;
+    for (const name of names) this.used.set(name, (this.used.get(name) ?? 0) + 1);
+  }
+
+  /** The parameters that such paths don't use, with how many. */
+  unused(): (readonly [PathParam, number])[] {
+    return [...this.params].flatMap(([name, same]) => same.map((p) => [p, this.leftOut - (this.used.get(name) ?? 0)] as const));
   }
 
   /** The operations that lack a parameter with this name, in lists. */
@@ -150,7 +154,7 @@ export function pathParamsDeclared(family: Family): Rule {
         Paths: (paths, visit) => {
           if (!isObject(paths)) return;
           let left = MOST_REPORTED;
-          /** By path item, so that a waiver for it counts for them too. */
+          /** By parameter or path item, so that a waiver for it counts for them too. */
           const more = new Map<Node, { readonly item: Located; count: number }>();
           const leaveOut = (item: Located, count: number) => {
             const known = more.get(item.node);
@@ -182,14 +186,15 @@ export function pathParamsDeclared(family: Family): Rule {
               for (const same of known.params.values()) same.forEach(checkRequired);
             }
             if (left <= 0) {
-              leaveOut(item, known.wrong(inTemplate));
+              known.leaveOut(inTemplate);
+              for (const name of inTemplate) leaveOut(item, known.lackingCount(name));
               continue;
             }
             for (const [name, same] of known.params) {
               if (inTemplate.has(name)) continue;
               for (const [i, p] of same.entries()) {
                 if (!hasRoom(p.pointer, template + name)) {
-                  leaveOut(item, same.length - i);
+                  for (const other of same.slice(i)) leaveOut(other, 1);
                   break;
                 }
                 ctx.reportAt(p.doc, p.pointer, p.node, `Path parameter "${name}" does not appear in the path template "${template}"`);
@@ -229,6 +234,7 @@ export function pathParamsDeclared(family: Family): Rule {
             }
           }
           // The number makes it another problem for a baseline once there are others
+          for (const item of items.values()) for (const [p, count] of item.unused()) leaveOut(p, count);
           for (const { item, count } of more.values()) if (count > 0) ctx.reportAt(item.doc, item.pointer, item.node, `${count.toLocaleString("en-US")} more path parameters are missing or unused than can be listed; correct the listed ones first`);
         },
       },

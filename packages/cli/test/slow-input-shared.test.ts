@@ -45,7 +45,26 @@ describe("text made to be slow: what thousands of operations share", () => {
     const x = { additionalOperations: each(10_000, (i) => [`M${i}`, { parameters: [{ $ref: "#/components/parameters/id" }], responses }]) };
     assert.equal(await time("declared", { paths: uses(10_000, (i) => `/p${i}/{id}`), components: { parameters: { id: id("id") }, pathItems: { x } } }, 4000), 0);
     assert.ok((await time("long name", { paths: uses(10_000, (i) => `/p${i}`), components: { pathItems: { x: { parameters: [id("n".repeat(1_000_000))], get: { responses } } } } }, 3000)) < 20);
+    // What doesn't fit has the place of the parameter, as what is listed has
+    const unused = await check([{ id: "a", entry: "mem:///a.json" }], { host: new MemoryHost({ "mem:///a.json": JSON.stringify({ openapi: "3.2.0", info: { title: "A", version: "1" }, paths: each(60_000, (i) => [`/p${i}`, { parameters: [{ $ref: "#/components/parameters/id" }], get: { responses } }]), components: { parameters: { id: id("id") } } }) }), packs: [openapiPack] });
+    const messages = unused.issues.map((i) => i.message);
+    assert.deepEqual([...new Set(unused.issues.map((i) => i.location.pointer))], ["/components/parameters/id"]);
+    assert.equal(messages.filter((m) => m.includes("does not appear")).length + Number(/^([\d,]+) more path/.exec(messages.find((m) => m.includes(" more path ")) ?? "")?.[1]?.replaceAll(",", "")), 60_000);
+    await time("many of both", { paths: uses(10_000, (i) => `/p${i}`), components: { pathItems: { x: { parameters: Array.from({ length: 10_000 }, (_, i) => id(`n${i}`)), get: { responses } } } } }, 5000);
     await time("twice", { paths: { [`/${Array.from({ length: 50_000 }, (_, i) => `{a${i}}`).join("/")}/{a49999}`]: {} } }, 3000);
+  });
+
+  it("a list of parameters that operations share as a YAML alias", async () => {
+    const yaml = `openapi: 3.1.0
+info: { title: A, version: "1" }
+paths:
+  /a/{id}/{b}:
+    get: { parameters: &shared [{ name: id, in: path, required: true, schema: {} }], responses: { "200": { description: "" } } }
+    put: { parameters: *shared, responses: { "200": { description: "" } } }
+    post: { responses: { "200": { description: "" } } }
+`;
+    const { issues } = await check([{ id: "a", entry: "mem:///a.yaml" }], { host: new MemoryHost({ "mem:///a.yaml": yaml }), packs: [openapiPack] });
+    assert.deepEqual(issues.map((i) => i.message.split(" but ")[0]).sort(), ["GET /a/{id}/{b} uses {b}", "POST /a/{id}/{b} uses {b}", "POST /a/{id}/{b} uses {id}", "PUT /a/{id}/{b} uses {b}"]);
   });
 
   it("security, servers, callbacks and anchors that thousands of operations share", async () => {
