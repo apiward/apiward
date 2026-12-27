@@ -58,7 +58,7 @@ A build often writes the real version into the description, or a deployment sets
 npx apiward drift https://api.example.com/openapi.json openapi.yaml --ignore /info/version --ignore /servers
 ```
 
-These places are taken out of both descriptions before they are compared, with everything below them. What else refers to the same content still counts. The output names each one, and says whether it differs, so a green result hides nothing. A pointer that neither description has is probably a mistake, and is named as well. In Git Bash on Windows, write `--ignore '#/info/version'`, because it changes what starts with a slash.
+These places are taken out of both descriptions before they are compared, with everything below them. It is for parts that stand for themselves, such as `info`, `servers`, `x-…` or a path that a gateway adds. `components` and the version of OpenAPI can't be left out, because other parts depend on them, and neither can a part of a list or of what a `$ref` leads to: leave out the whole. The output names each one, and says whether it differs, so a green result hides nothing. A pointer that neither description has is probably a mistake, and is named as well. In Git Bash on Windows, write `--ignore '#/info/version'`, because it changes what starts with a slash.
 
 ## Credentials
 

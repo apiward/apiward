@@ -364,14 +364,12 @@ describe("places with another value", () => {
 });
 
 describe("what is left out", () => {
-  const SCHEMA = "/paths/~1a/get/responses/200/content/application~1json/schema";
-
   it("doesn't count, but is named", async () => {
     const { info, ...rest } = api({ type: "integer" }, { servers: [{ url: "https://a.example.com" }] });
     const published = { ...rest, info: { ...info, version: "2" } };
-    const ignore = ["/info/version", "/servers", SCHEMA, "/info/title", "/x-typo"];
+    const ignore = ["/info/version", "/servers", "/paths/~1a", "/info/title", "/x-typo"];
     const report = await compare(published, undefined, ignore);
-    assert.deepEqual([report.same, report.places.count, report.ignored, report.result.changes], [true, 0, [{ pointer: "/info/version", differs: true }, { pointer: "/servers", differs: true }, { pointer: SCHEMA, differs: true }, { pointer: "/info/title", differs: false }, { pointer: "/x-typo" }], []]);
+    assert.deepEqual([report.same, report.places.count, report.ignored, report.result.changes], [true, 0, [{ pointer: "/info/version", differs: true }, { pointer: "/servers", differs: true }, { pointer: "/paths/~1a", differs: true }, { pointer: "/info/title", differs: false }, { pointer: "/x-typo" }], []]);
     assert.match(driftText(report), /\n\n  Left out:\n    \/info\/version  \(differs\)\n[^]*    \/info\/title  \(the same\)\n    \/x-typo  \(in neither of them\)\n\n✔/);
     // With something else that differs, its changes aren't there either
     const other = await compare({ ...published, paths: { ...published.paths, "/b": published.paths["/a"] } }, undefined, ignore);
@@ -389,13 +387,13 @@ describe("what is left out", () => {
     const X = (type: string) => ({ type: "object", properties: { n: { type } } });
     const split = { "a.json": api({ $ref: "x.json" }, { "x-a": { $ref: "x.json" } }), "x.json": X("string") };
     const published = api({ $ref: "#/components/schemas/X" }, { "x-a": { $ref: "#/components/schemas/X" }, components: { schemas: { X: X("integer") } } });
-    for (const ignore of ["/x-a", SCHEMA]) assert.deepEqual(await compare(published, split, [ignore]).then((x) => [x.same, x.places.first]), [false, ["/components/schemas/X/properties/n/type"]], ignore);
+    for (const ignore of ["/x-a", "/paths/~1a"]) assert.deepEqual(await compare(published, split, [ignore]).then((x) => [x.same, x.places.first]), [false, ["/components/schemas/X/properties/n/type"]], ignore);
     // Then nothing leads to X any more
-    assert.deepEqual(await compare(published, split, ["/x-a", SCHEMA]).then((x) => [x.places.first, x.ignored.map((i) => i.differs)]), [["/components"], [true, true]]);
+    assert.deepEqual(await compare(published, split, ["/x-a", "/paths/~1a"]).then((x) => [x.places.first, x.ignored.map((i) => i.differs)]), [["/components/schemas/X"], [true, true]]);
     // Two places that are one in YAML
     const yaml = `openapi: 3.1.0\ninfo: { title: A, version: "1" }\npaths: {}\nx-a: &x { n: { type: integer } }\nx-b: *x\n`;
     const { paths: _, ...rest } = api(undefined, { "x-a": { $ref: "x.json" }, "x-b": { $ref: "x.json" } });
-    assert.deepEqual((await compare(yaml, { "a.json": { ...rest, paths: {} }, "x.json": { n: { type: "string" } } }, ["/x-a/n"])).same, false);
+    assert.deepEqual((await compare(yaml, { "a.json": { ...rest, paths: {} }, "x.json": { n: { type: "string" } } }, ["/x-a"])).places.first, ["/x-b/n/type"]);
   });
 
   it("changes nothing that follows from it", async () => {
@@ -423,11 +421,28 @@ describe("what is left out", () => {
     assert.deepEqual(await compare(api(undefined, docs), split, ["/x-docs"]).then((x) => [x.same, x.ignored]), [true, [{ pointer: "/x-docs", differs: true }]]);
   });
 
-  it("works for GraphQL", async () => {
-    const host = new MemoryHost({ "mem:///a.graphql": "type Query { a: Int }" });
-    const published = { url: URL_, text: "type Query { a: Int } type B { c: Int }", digest: "" };
-    const same = async (ignore: string[]) => (await compareWithPublished({ id: "a", entry: "mem:///a.graphql" }, published, [graphqlPack], host, { today: "2026-01-01", root: "mem:///", ignore })).same;
-    assert.deepEqual([await same([]), await same(["/types/B"])], [false, true]);
+  it("changes nothing that it doesn't name", async () => {
+    // Without the docs, only one file is left
+    const components = { schemas: { X: { type: "string" } } };
+    const reviewed = { "a.json": api({ $ref: "#/components/schemas/X" }, { components, "x-docs": { $ref: "docs.json" } }), "docs.json": {} };
+    assert.equal((await compare(api(components.schemas.X, { components }), reviewed, ["/x-docs"])).same, true);
+  });
+
+  it("can be broken itself", async () => {
+    const host = new MemoryHost({ "mem:///a.json": JSON.stringify(api(undefined, { "x-docs": { $ref: "docs.json" } })), "mem:///docs.json": "{" });
+    const drift = (ignore: string[]) => compareWithPublished({ id: "a", entry: "mem:///a.json" }, { url: URL_, text: JSON.stringify(api()), digest: "" }, [openapiPack], host, { today: "2026-01-01", root: "mem:///", ignore });
+    await assert.rejects(drift([]), problem(/^a can't be read completely/));
+    assert.equal((await drift(["/x-docs"])).same, true);
+  });
+
+  it("can't be what others depend on, or only a part of what a reference or a list has", async () => {
+    const reviewed = { "a.json": { ...api(), info: { $ref: "info.json" }, servers: [{ url: "/" }] }, "info.json": {} };
+    for (const [pointer, about] of [["/openapi", /depend on \/openapi/], ["/components/schemas/X", /depend on \/components/], ["/info/version", /\/info has a \$ref; leave that out as a whole/], ["/servers/0/url", /\/servers is a list/]] as const) await assert.rejects(compare(api(), reviewed, [pointer]), problem(about), pointer);
+    assert.equal((await compare(api(), reviewed, ["/info", "/servers"])).same, true);
+    const yaml = 'openapi: 3.1.0\nx-b: &b { version: "0" }\ninfo: { <<: *b, title: A }\npaths: {}\n';
+    await assert.rejects(compare(yaml, undefined, ["/info/version"]), problem(/\/info takes fields from another place with <</));
+    const graphql = compareWithPublished({ id: "a", entry: "mem:///a.graphql" }, { url: URL_, text: "type Query { a: Int }", digest: "" }, [graphqlPack], new MemoryHost({ "mem:///a.graphql": "type Query { b: Int }" }), { today: "2026-01-01", root: "mem:///", ignore: ["/types/Query"] });
+    await assert.rejects(graphql, problem(/only for OpenAPI/));
   });
 });
 

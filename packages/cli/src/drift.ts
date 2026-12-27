@@ -1,6 +1,6 @@
 /** `apiward drift`: whether the description that a portal or an API publishes is the one that was reviewed. */
 import { createHash } from "node:crypto";
-import { at as nodeAt, decodePointer, diffApis, HostError, visible, type ApiGraph, type DiffResult, type Document, type FormatPack, type Host, type Node } from "@apiward/engine";
+import { at as nodeAt, decodePointer, diffApis, encodePointer, get, HostError, visible, type ApiGraph, type DiffResult, type Document, type FormatPack, type Host, type Node } from "@apiward/engine";
 import { pickPack } from "./diff.ts";
 import { differentPlaces, PlacesProblem, type Places } from "./drift-places.ts";
 
@@ -117,20 +117,21 @@ export async function compareWithPublished(reviewed: { readonly id: string; read
   if (text !== published.text && (await pickPack([pack], there, reviewed.format, home)) === undefined) throw nothing;
   let [before, after] = [await pack.assemble(reviewed.entry, host), await pack.assemble(home, there)];
   if (after.entry !== undefined && isEmpty(after.entry.root)) throw nothing;
+  const follow = before.documents.size > 1;
+  const ignored = leftOut(before, after, options.ignore ?? [], follow);
+  if (ignored.length > 0) {
+    // Before anything is compared, so that nothing that follows from these places counts either
+    const prepare = (doc: Document) => ({ ...doc, root: without(doc.root, ignored.map((i) => pathOf(i.pointer))) });
+    [before, after] = [await pack.assemble(reviewed.entry, host, prepare), await pack.assemble(home, there, prepare)];
+  }
   for (const [graph, entry, name] of [[before, reviewed.entry, reviewed.id], [after, home, published.url]] as const) {
     // A repeated key too: some tools take the first value, others the last. The same text has the same mistakes
     const wrong = graph.diagnostics.find((d) => (d.severity ?? "error") === "error" && !(d.uri === entry && graph.documents.has(entry) && text === published.text));
     if (wrong !== undefined) throw new DriftProblem(`${name} can't be read completely, so it can't be compared: ${wrong.message}`);
   }
-  const ignored = leftOut(before, after, options.ignore ?? []);
-  if (ignored.length > 0) {
-    // Before anything is compared, so that nothing that follows from these places counts either
-    const prepare = (doc: Document) => ({ ...doc, root: without(doc.root, ignored.map((i) => decodePointer(i.pointer) ?? [])) });
-    [before, after] = [await pack.assemble(reviewed.entry, host, prepare), await pack.assemble(home, there, prepare)];
-  }
   let places: Places;
   try {
-    places = differentPlaces(before, after, before.documents.size > 1);
+    places = differentPlaces(before, after, follow);
   } catch (err) {
     if (err instanceof PlacesProblem) throw new DriftProblem(`${reviewed.id} can't be compared with ${published.url}: ${err.message}`);
     throw err;
@@ -142,14 +143,30 @@ export async function compareWithPublished(reviewed: { readonly id: string; read
   return { api: reviewed.id, url: published.url, digest: published.digest, same: places.count === 0, result, places, ignored };
 }
 
-function leftOut(before: ApiGraph, after: ApiGraph, pointers: readonly string[]): Ignored[] {
-  const [a, b] = [before.entry as Document, after.entry as Document];
+const pathOf = (pointer: string): string[] => decodePointer(pointer) ?? [];
+
+/** What other parts refer to, by a reference or a name, and what says how to read the rest. Without it, the others would mean something else. */
+const NEEDED = new Set(["openapi", "swagger", "components", "definitions", "parameters", "responses", "securityDefinitions"]);
+
+function leftOut(before: ApiGraph, after: ApiGraph, pointers: readonly string[], follow: boolean): Ignored[] {
+  const [a, b] = [before.entry, after.entry];
+  if (a === undefined || b === undefined || pointers.length === 0) return [];
+  if (before.roots !== undefined) throw new DriftProblem("--ignore is only for OpenAPI descriptions");
   return [...new Set(pointers)].map((pointer) => {
-    const [x, y] = [a, b].map(({ root }) => nodeAt(root, decodePointer(pointer) ?? []));
+    const path = pathOf(pointer);
+    if (NEEDED.has(path[0] as string)) throw new DriftProblem(`--ignore can't leave out ${pointer}: other parts depend on /${path[0]}`);
+    for (const { root } of [a, b]) {
+      for (let i = 0; i < path.length; i++) {
+        const above = nodeAt(root, path.slice(0, i));
+        const why = above?.kind === "array" ? "is a list" : get(above, "$ref") !== undefined ? "has a $ref" : get(above, "<<") !== undefined ? "takes fields from another place with <<" : undefined;
+        if (why !== undefined) throw new DriftProblem(`--ignore can't leave out ${pointer}, because ${encodePointer(path.slice(0, i))} ${why}; leave that out as a whole`);
+      }
+    }
+    const [x, y] = [nodeAt(a.root, path), nodeAt(b.root, path)];
     if (x === undefined && y === undefined) return { pointer };
     if (x === undefined || y === undefined) return { pointer, differs: true };
     try {
-      return { pointer, differs: differentPlaces({ ...before, entry: { ...a, root: x } }, { ...after, entry: { ...b, root: y } }, before.documents.size > 1).count > 0 };
+      return { pointer, differs: differentPlaces({ ...before, entry: { ...a, root: x } }, { ...after, entry: { ...b, root: y } }, follow).count > 0 };
     } catch (err) {
       if (err instanceof PlacesProblem) return { pointer, differs: true };
       throw err;
@@ -157,13 +174,12 @@ function leftOut(before: ApiGraph, after: ApiGraph, pointers: readonly string[])
   });
 }
 
-/** Without what is at these paths. */
+/** Without what is at these paths, none of which leads through a list. */
 function without(node: Node, paths: readonly (readonly string[])[]): Node {
-  if (node.kind === "scalar" || paths.length === 0) return node;
+  if (node.kind !== "object" || paths.length === 0) return node;
   const gone = new Set(paths.filter((p) => p.length === 1).map((p) => p[0]));
-  const inside = (key: string, value: Node) => without(value, paths.filter((p) => p.length > 1 && p[0] === key).map((p) => p.slice(1)));
-  if (node.kind === "array") return { ...node, items: node.items.flatMap((item, i) => (gone.has(String(i)) ? [] : [inside(String(i), item)])) };
-  return { ...node, entries: node.entries.flatMap((e) => (gone.has(e.key) ? [] : [{ ...e, value: inside(e.key, e.value) }])) };
+  const inside = (key: string) => paths.filter((p) => p.length > 1 && p[0] === key).map((p) => p.slice(1));
+  return { ...node, entries: node.entries.flatMap((e) => (gone.has(e.key) ? [] : [{ ...e, value: without(e.value, inside(e.key)) }])) };
 }
 
 /**

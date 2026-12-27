@@ -6,7 +6,7 @@ import { parseGraphql } from "./syntax/parser.ts";
  * may live in another file). There are no references to follow, so
  * `resolve` never finds anything and every file is a walk root.
  */
-export async function assembleFiles(uris: readonly string[], host: Host, prepare = (doc: Document) => doc): Promise<ApiGraph> {
+export async function assembleFiles(uris: readonly string[], host: Host): Promise<ApiGraph> {
   const documents = new Map<string, Document>();
   const roots: Document[] = [];
   const diagnostics: Diagnostic[] = [];
@@ -23,9 +23,8 @@ export async function assembleFiles(uris: readonly string[], host: Host, prepare
     const parsed = parseGraphql(text, uri);
     diagnostics.push(...parsed.diagnostics);
     if (parsed.doc === undefined) continue;
-    const doc = prepare(parsed.doc);
-    documents.set(uri, doc);
-    roots.push(doc);
+    documents.set(uri, parsed.doc);
+    roots.push(parsed.doc);
   }
   const entry = roots[0];
   return {
