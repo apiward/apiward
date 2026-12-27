@@ -7,18 +7,25 @@ import { cpuTime } from "./slow-input.ts";
 describe("text made to be slow: what thousands of operations share", () => {
   it("a path item with thousands of operations that thousands of paths share", async () => {
     const each = (make: (i: number) => [string, object]) => Object.fromEntries(Array.from({ length: 10_000 }, (_, i) => make(i)));
-    const time = async (path: (i: number) => string) => {
-      const api = { openapi: "3.2.0", info: { title: "A", version: "1" }, paths: each((i) => [path(i), { $ref: "#/components/pathItems/x" }]), components: { pathItems: { x: { additionalOperations: each((i) => [`M${i}`, { responses: { 200: { description: "" } } }]) } } } };
+    const time = async (paths: object, most: number) => {
+      const api = { openapi: "3.2.0", info: { title: "A", version: "1" }, paths, components: { pathItems: { x: { additionalOperations: each((i) => [`M${i}`, { responses: { 200: { description: "" } } }]) } } } };
       const start = cpuTime();
       const { issues } = await check([{ id: "a", entry: "mem:///a.json" }], { host: new MemoryHost({ "mem:///a.json": JSON.stringify(api) }), packs: [openapiPack] });
-      return { ms: cpuTime() - start, messages: issues.map((i) => i.message) };
+      const ms = cpuTime() - start;
+      assert.ok(ms < most, `${ms.toFixed(0)} ms`);
+      return issues.map((i) => i.message);
     };
-    const fine = await time((i) => `/p${i}`);
-    assert.deepEqual(fine.messages, []);
-    assert.ok(fine.ms < 2000, `${fine.ms.toFixed(0)} ms`);
-    const lacking = await time((i) => `/p${i}/{a}`);
-    assert.ok(lacking.ms < 5000, `${lacking.ms.toFixed(0)} ms with a parameter that is missing everywhere`);
-    assert.ok(lacking.messages.includes("More path parameters are missing or unused than can be reported"));
+    const shared = { $ref: "#/components/pathItems/x" };
+    const more = (messages: readonly string[]) => messages.flatMap((m) => /^([\d,]+) more path parameters/.exec(m)?.[1]?.replaceAll(",", "") ?? []).map(Number);
+    assert.deepEqual(await time(each((i) => [`/p${i}`, shared]), 2000), []);
+    const twice = { parameters: [{ name: "id", in: "path", schema: {} }], get: { responses: { 200: { description: "" } } } };
+    const lacking = await time({ ...each((i) => [`/p${i}/{a}`, shared]), "/z/{id}/{id}": twice }, 5000);
+    const [n = 0] = more(lacking);
+    assert.equal(n + lacking.filter((m) => m.includes("uses {a} but declares no")).length, 100_000_000);
+    // Everything else is still checked, and one more is another problem for a baseline
+    assert.ok(lacking.some((m) => m.includes("uses {id} more than once")) && lacking.some((m) => m.includes('"id" must be marked')));
+    assert.deepEqual(more(await time({ ...each((i) => [`/p${i}/{a}`, shared]), "/new/{id}": { get: twice.get } }, 5000)), [n + 1]);
+    assert.equal(more(await time({ [`/${Array.from({ length: 10_000 }, (_, i) => `{a${i}}`).join("/")}`]: shared }, 5000)).length, 1);
   });
 
   it("security, servers, callbacks and anchors that thousands of operations share", async () => {
