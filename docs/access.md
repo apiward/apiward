@@ -65,7 +65,7 @@ The first class that fits an operation counts, so begin with the special ones. A
 
 All filters of a class have to fit. With `needs: [{ oauth: [admin] }, { key: [], mtls: [] }]`, each way that the operation offers has to have the scope `admin` of `oauth`, or both `key` and `mtls`. It can ask for more.
 
-It is an error like any other: `rules:` can make it a warning, a [waiver](configuration.md#waivers) can accept one operation, and with a [gate](configuration.md) it has to be in `mandatory` to fail. The policy is for all APIs of the config, whatever [rule set](configuration.md#rule-sets) they use.
+It is an error like any other: `rules:` can make it a warning, a [waiver](configuration.md#waivers) can accept one operation (or a path, if it has a `$ref` to its operations), and with a [gate](configuration.md) it has to be in `mandatory` to fail. The policy is for all OpenAPI descriptions of the config, whatever [rule set](configuration.md#rule-sets) they use.
 
 ## What changed
 
@@ -86,4 +86,4 @@ If the old version refers to a file that git doesn't have, the APIs can't be com
 | `against` | With `--base`, for a new API that `supersedes` another one: the API that it is compared with |
 | `changes` | With `--base`: the `operation` and its `kind`, which is `opened`, `closed`, `changed`, `added` or `removed`. `before` and `after` are for people, so long ones are cut |
 
-Webhooks and callbacks aren't listed: the provider calls those.
+Webhooks and callbacks aren't listed: the provider calls those. At most 50,000 operations are listed, and `problems` says how many are left out. Then a comparison can name operations that only moved.

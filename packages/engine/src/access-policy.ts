@@ -2,7 +2,7 @@
 import type { AccessRequirement, AccessWay } from "./access.ts";
 import type { FormatPack } from "./format.ts";
 import { fingerprint } from "./issue.ts";
-import { at, type PointerSegment } from "./model.ts";
+import { at, getEntry, type PointerSegment } from "./model.ts";
 import type { Rule, RuleMeta } from "./rules.ts";
 
 /** One of these ways, as in the `security` of OpenAPI: schemes with their scopes, all of them together. */
@@ -38,6 +38,8 @@ export function accessPolicy(classes: readonly AccessClass[], read: FormatPack["
       end: () => {
         const { graph } = ctx;
         const mine = all.filter((c) => c.apis === undefined || c.apis.some((pattern) => fitsName(pattern, ctx.api.id)));
+        // A place without operations below it: a waiver for it must not be one for them
+        const whole = [getEntry(graph.entry?.root, "swagger") === undefined ? "openapi" : "swagger"];
         let left = MOST_REPORTED;
         let more = 0;
         const report = (uri: string, pointer: readonly PointerSegment[], message: string) => {
@@ -72,12 +74,16 @@ export function accessPolicy(classes: readonly AccessClass[], read: FormatPack["
         read?.(graph, ctx.api.version, {
           operation({ method, path, requirement }, required, place) {
             const { name, classes } = placeOf(path);
+            // Several paths can share an operation, and what one of them may do the other may not
+            const [root, own] = place.pointer;
+            const isShared = place.uri !== graph.entry?.uri || root !== "paths" || own !== path;
+            const [uri, pointer] = isShared ? [graph.entry?.uri ?? "", ["paths", path]] : [place.uri, place.pointer];
             const found = classes.find((c) => (c.methods === undefined || c.methods.has(method.toUpperCase())) && (c.tags === undefined || byTags(place.tags).has(c.name)));
-            if (found === undefined) return report(place.uri, place.pointer, `${method} ${name} fits no class of the access policy`);
+            if (found === undefined) return report(uri, pointer, `${method} ${name} fits no class of the access policy`);
             const key = `${requirement} ${found.name}`;
             if (!problems.has(key)) problems.set(key, problemOf(found.needs, required));
             const problem = problems.get(key);
-            if (problem !== undefined) report(place.uri, place.pointer, `${method} ${name} is "${found.name}" in the access policy, which needs ${needsText(found.needs)}, but ${problem}`);
+            if (problem !== undefined) report(uri, pointer, `${method} ${name} is "${found.name}" in the access policy, which needs ${needsText(found.needs)}, but ${problem}`);
           },
           unlisted: (problem, path, methods) => {
             // It doesn't matter what they ask for if each class that they can be in lets them be public
@@ -91,11 +97,11 @@ export function accessPolicy(classes: readonly AccessClass[], read: FormatPack["
               return false;
             };
             if ((methods ?? [undefined]).every((m) => mayBePublic(m))) return;
-            report(graph.entry?.uri ?? "", ["paths"], `The access policy can't be checked everywhere: ${problem}`);
+            report(graph.entry?.uri ?? "", path === undefined ? whole : ["paths", path], `The access policy can't be checked everywhere: ${problem}`);
           },
         });
         // The number makes it another problem for a baseline once there are others
-        if (more > 0) add(graph.entry?.uri ?? "", ["paths"], `The access policy has ${more.toLocaleString("en-US")} more problems than can be listed`);
+        if (more > 0) add(graph.entry?.uri ?? "", whole, `The access policy has ${more.toLocaleString("en-US")} more problems than can be listed`);
       },
     }),
   };

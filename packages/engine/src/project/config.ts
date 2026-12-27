@@ -6,6 +6,7 @@ import type { SeveritySetting } from "../rules.ts";
 import { compileSchema, type CompiledSchema } from "../schema/index.ts";
 import { parseJson } from "../syntax/json.ts";
 import { parseYaml } from "../syntax/yaml/index.ts";
+import { formatOf } from "./unused-rules.ts";
 import configSchema from "./config-v1.json" with { type: "json" };
 
 /** File names searched for, in order, in the working directory and its parents. */
@@ -201,7 +202,11 @@ export function loadConfig(text: string, uri: string, options: { readonly settin
       remote: { allow: raw.remote?.allow ?? false, hosts: raw.remote?.hosts ?? [] },
       output: raw.output ?? {},
       doc,
-      unmatched: classes.flatMap(([name, c]) => (c.apis ?? []).filter((pattern) => !apis.some((a) => fitsName(pattern, a.id))).map((pattern) => `access.${name}: no API is called ${JSON.stringify(pattern)}`)),
+      unmatched: classes.flatMap(([name, c]) => (c.apis ?? []).flatMap((pattern) => {
+        const fitting = apis.filter((a) => fitsName(pattern, a.id));
+        if (fitting.length === 0) return [`access.${name}: no API is called ${JSON.stringify(pattern)}`];
+        return fitting.every((a) => formatOf(a) === "graphql") ? [`access.${name}: ${JSON.stringify(pattern)} is GraphQL, and access only checks OpenAPI`] : [];
+      })),
       unused: [
         ...["formats", "shared", "remote", "output", "mock"].filter((f) => Object.hasOwn(raw, f)),
         ...Object.entries(raw.apis ?? {}).flatMap(([id, a]) => ["generated"].filter((f) => Object.hasOwn(a, f)).map((f) => `apis.${id}.${f}`)),

@@ -50,6 +50,9 @@ describe("the access policy", () => {
     assert.deepEqual(await of([{ oauth: ["admin"] }, { key: [] }]), ["key is enough"]);
     assert.deepEqual(await of([{ oauth: ["read"] }]), ["oauth (read) is enough"]);
     assert.deepEqual(await of([]), ["it is public"]);
+    // By address, since 3.2
+    const byAddress = { ...api({ "/a": { get: op([{ "#/components/securitySchemes/oauth": ["admin"] }]) } }), openapi: "3.2.0" };
+    assert.deepEqual(await messages(admin, byAddress), []);
   });
 
   it("isn't accepted by a baseline once there is another weak way", async () => {
@@ -84,7 +87,9 @@ describe("the access policy", () => {
     const rest: AccessClass[] = [{ name: "rest", needs: "credentials" }];
     const places = async (...args: [object, Record<string, unknown>?]) => (await issues(rest, args[0], "shop", args[1])).map((i) => [i.location.uri, i.location.pointer]);
     assert.deepEqual(await places(api({ "/a": { get: op([]), post: op() } })), [["mem:///a.json", "/paths/~1a/get/security"], ["mem:///a.json", "/paths/~1a/post"]]);
-    assert.deepEqual(await places(api({ "/a": { $ref: "p.json" } }), { "p.json": { get: op([]) } }), [["mem:///p.json", "/get/security"]]);
+    assert.deepEqual(await places(api({ "/a": { $ref: "p.json" } }), { "p.json": { get: op([]) } }), [["mem:///a.json", "/paths/~1a"]]);
+    // What can't be seen: a waiver there isn't one for other paths
+    assert.deepEqual(await places(api({ "/a": { $ref: "gone.json" } })), [["mem:///a.json", "/paths/~1a"]]);
     // Swagger 2.0, and other methods
     assert.deepEqual(await places({ swagger: "2.0", info: { title: "A", version: "1" }, paths: { "/a": { get: op([]) } } }), [["mem:///a.json", "/paths/~1a/get/security"]]);
     assert.deepEqual(await places({ ...api({ "/a": { additionalOperations: { COPY: op([]) } } }), openapi: "3.2.0" }), [["mem:///a.json", "/paths/~1a/additionalOperations/COPY/security"]]);
@@ -101,6 +106,10 @@ describe("the access policy", () => {
     assert.deepEqual(await unclear({ get: op([{ key: [] }]) }), []);
     for (const security of [[{ key: [] }, null], [{ typo: [] }], [{ key: "read" }]]) assert.deepEqual(await unclear({ get: op(security), post: op([{ key: [] }]) }), ["GET"], JSON.stringify(security));
     assert.deepEqual(await unclear({ get: op([{ key: [] }]), additionalOperations: { GET: op([{ key: [] }]), COPY: { $ref: "gone.json" }, "A B": op([]) } }), ["GET, COPY, A B"]);
+    const purge: AccessClass[] = [{ name: "purge", methods: ["PURGE"], needs: "credentials" }, { name: "rest", needs: "nothing" }];
+    for (const [additionalOperations, n] of [[{ $ref: "gone.json" }, 1], [1, 1], [{ COPY: op([]) }, 0]] as const) assert.equal((await messages(purge, { ...api({ "/a": { additionalOperations } }), openapi: "3.2.0" })).length, n);
+    const many = async (n: number) => (await issues([{ name: "rest", needs: "credentials" }], { ...api({ "/a": { additionalOperations: Object.fromEntries(Array.from({ length: n }, (_, i) => [`M${i}`, { $ref: "gone.json" }])) } }), openapi: "3.2.0" }))[0]?.fingerprint;
+    assert.notEqual(await many(21), await many(22));
     assert.ok((await reported([{ name: "rest", needs: "credentials" }], { ...api({ "/a": { get: op([]), additionalOperations: { GET: op([{ key: [] }]) } } }), openapi: "3.2.0" })).includes("GET /a"));
     // Next to the second of two references
     const chain = await messages([{ name: "rest", needs: "credentials" }], api({ "/a": { $ref: "p.json" } }), "shop", { "p.json": { $ref: "q.json", post: op([]) }, "q.json": { get: op([{ key: [] }]) } });
@@ -193,6 +202,10 @@ describe("access in .apiward.yaml", () => {
     const typo = run("check");
     assert.match(typo.err + typo.out, /access\.pay: no API is called "shp" in \.apiward\.yaml/);
     assert.doesNotMatch(typo.err + typo.out, /"s\*"/);
+    writeFileSync(join(dir, "g.graphql"), "type Query { a: Int }\n");
+    writeFileSync(join(dir, ".apiward.yaml"), "extends: []\napis: { g: { files: [g.graphql] } }\naccess: { pay: { apis: [g], needs: credentials } }\n");
+    const silent = run("check");
+    assert.match(silent.err + silent.out, /access\.pay: "g" is GraphQL, and access only checks OpenAPI/);
     // The policy says nothing about GraphQL
     writeFileSync(join(dir, "g.graphql"), "type Query { a: Int }\n");
     writeFileSync(join(dir, ".apiward.yaml"), "extends: []\napis: { g: { files: [g.graphql], gate: { mandatory: [apiward/access-policy] } } }\naccess: { rest: { needs: credentials } }\n");
