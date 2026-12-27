@@ -38,7 +38,11 @@ export function accessPolicy(classes: readonly AccessClass[], read: FormatPack["
       end: () => {
         const { graph } = ctx;
         const mine = all.filter((c) => c.apis === undefined || c.apis.some((pattern) => fitsName(pattern, ctx.api.id)));
+        let left = MOST_REPORTED;
         const report = (uri: string, pointer: readonly PointerSegment[], message: string) => {
+          if (left <= 0) return;
+          left -= message.length + pointer.reduce((n: number, s) => n + String(s).length, 0);
+          if (left <= 0) [uri, pointer, message] = [graph.entry?.uri ?? "", ["paths"], "The access policy found more than can be reported"];
           const doc = graph.documents.get(uri) ?? graph.entry;
           const node = doc && at(doc.root, pointer.slice(0, -1));
           if (doc === undefined) return;
@@ -52,26 +56,33 @@ export function accessPolicy(classes: readonly AccessClass[], read: FormatPack["
           known.set(tags, found);
           return found;
         };
+        // Thousands of operations can have the same long path
+        let last: { readonly path: string; readonly name: string; readonly classes: typeof mine } | undefined;
+        const placeOf = (path: string) => {
+          if (last?.path !== path) {
+            const segments = segmentsOf(path);
+            last = { path, name: path.length > MOST_TEXT ? `${cut(path)} (${fingerprint([path])})` : path, classes: mine.filter((c) => c.paths === undefined || c.paths.some((p) => wild(p, segments, "**", fitsName))) };
+          }
+          return last;
+        };
         const problems = new Map<string, string | undefined>(); // thousands of operations can have the same long requirement
         read?.(graph, ctx.api.version, {
           operation({ method, path, requirement }, required, place) {
-            const segments = segmentsOf(path);
-            const found = mine.find((c) => (c.methods === undefined || c.methods.has(method.toUpperCase())) && (c.paths === undefined || c.paths.some((p) => wild(p, segments, "**", fitsName))) && (c.tags === undefined || byTags(place.tags).has(c.name)));
-            if (found === undefined) return report(place.uri, place.pointer, `${method} ${path} fits no class of the access policy`);
+            const { name, classes } = placeOf(path);
+            const found = classes.find((c) => (c.methods === undefined || c.methods.has(method.toUpperCase())) && (c.tags === undefined || byTags(place.tags).has(c.name)));
+            if (found === undefined) return report(place.uri, place.pointer, `${method} ${name} fits no class of the access policy`);
             const key = `${requirement} ${found.name}`;
             if (!problems.has(key)) problems.set(key, problemOf(found.needs, required));
             const problem = problems.get(key);
-            if (problem !== undefined) report(place.uri, place.pointer, `${method} ${path} is "${found.name}" in the access policy, which needs ${needsText(found.needs)}, but ${problem}`);
+            if (problem !== undefined) report(place.uri, place.pointer, `${method} ${name} is "${found.name}" in the access policy, which needs ${needsText(found.needs)}, but ${problem}`);
           },
           unlisted: (problem, path, methods) => {
             // It doesn't matter what they ask for if each class that they can be in lets them be public
-            const segments = path === undefined ? undefined : segmentsOf(path);
             const mayBePublic = (method?: string): boolean => {
-              for (const c of mine) {
+              for (const c of path === undefined ? mine : placeOf(path).classes) {
                 if (method !== undefined && c.methods?.has(method.toUpperCase()) === false) continue;
-                if (segments !== undefined && c.paths?.some((p) => wild(p, segments, "**", fitsName)) === false) continue;
                 if (c.needs !== "nothing") return false;
-                const isSure = (c.methods === undefined || method !== undefined) && (c.paths === undefined || segments !== undefined) && c.tags === undefined;
+                const isSure = (c.methods === undefined || method !== undefined) && (c.paths === undefined || path !== undefined) && c.tags === undefined;
                 if (isSure) return true;
               }
               return false;
@@ -106,8 +117,10 @@ const fulfils = (way: AccessWay, need: Way): boolean =>
   });
 
 const MOST_TEXT = 200;
+/** Characters. Each place can have a long pointer, and there can be thousands of places. */
+const MOST_REPORTED = 5_000_000;
 const cut = (text: string) => (text.length > MOST_TEXT ? `${text.slice(0, MOST_TEXT)}…` : text);
-const wayText = (way: readonly (readonly [string, readonly string[]])[]) => way.map(([name, scopes]) => (scopes.length > 0 ? `${name} (${scopes.join(", ")})` : name)).join(" and ");
+const wayText = (way: readonly (readonly [string, readonly string[]])[]) => way.map(([name, scopes]) => (scopes.length > 0 ? `${name} (${[...scopes].sort().join(", ")})` : name)).sort().join(" and ");
 const needsText = (needs: AccessClass["needs"]) => (typeof needs === "string" ? needs : cut(needs.map((n) => wayText(Object.entries(n))).join(", or ")));
 
 /** `/orders/{id}` as `["orders", "{}"]`: parameters can have any name. */

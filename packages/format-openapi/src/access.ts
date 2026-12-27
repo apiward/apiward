@@ -76,13 +76,14 @@ export function accessOf(graph: ApiGraph, family: Family, visitor?: AccessVisito
     return found;
   };
   const operations: AccessOperation[] = [];
+  let isPartial = false;
   const isFull = () => operations.length >= MOST_OPERATIONS || names > MOST_NAMES;
   const written = places.at(places.root, "paths");
   if (written === undefined && isObj(places.root.value) && places.root.value["paths"] !== undefined) unlisted("the paths can't be read, so they aren't listed");
   for (const [path, value] of Object.entries(isObj(written?.value) ? written.value : {})) {
     if (path.startsWith("x-")) continue;
     if (isFull()) {
-      unlisted("the API is too large, so not all of its operations are listed");
+      isPartial = true;
       break;
     }
     const item = path.startsWith("/") ? places.at(written, path) : undefined;
@@ -90,8 +91,13 @@ export function accessOf(graph: ApiGraph, family: Family, visitor?: AccessVisito
       unlisted(`the operations of ${path} can't be read, so they aren't listed`, path);
       continue;
     }
+    const unclear: string[] = [];
     for (const [method, place] of operationsOf(item)) {
-      if (isFull()) break;
+      if (isFull()) {
+        isPartial = true;
+        break;
+      }
+      if (!isObj(place.value) || place.value["$ref"] !== undefined) unclear.push(method);
       const id = text(place, "operationId");
       const said = own(place);
       const requirement = requirementOf(said === undefined ? own(places.root) : said);
@@ -100,6 +106,8 @@ export function accessOf(graph: ApiGraph, family: Family, visitor?: AccessVisito
       operations.push(operation);
       visitor?.operation(operation, required, { uri: place.uri, pointer: said === undefined ? place.pointer : [...place.pointer, "security"], tags: tagsOf(place) });
     }
+    // Some tools follow the reference
+    if (unclear.length > 0) unlisted(`what these of ${path} ask for can't be read, as they aren't objects or have a $ref: ${unclear.slice(0, MOST_BESIDE).join(", ")}${unclear.length > MOST_BESIDE ? ", …" : ""}`, path, unclear.length > MOST_BESIDE ? undefined : unclear);
     // Tools disagree on what is next to a reference, and there can be several one after the other
     const beside: string[] = [];
     let at: Place | undefined = { uri: written?.uri ?? "", pointer: [...(written?.pointer ?? []), path], value };
@@ -110,7 +118,7 @@ export function accessOf(graph: ApiGraph, family: Family, visitor?: AccessVisito
     const isCut = beside.length > MOST_BESIDE;
     if (beside.length > 0) unlisted(`${path} has a $ref and operations next to it, which aren't listed: ${beside.slice(0, MOST_BESIDE).join(", ")}${isCut ? ", …" : ""}`, path, isCut ? undefined : beside);
   }
-  if (operations.length > 0 && isFull()) unlisted("the API is too large, so not all of its operations are listed");
+  if (isPartial) unlisted("the API is too large, so not all of its operations are listed");
   for (const [name, scheme] of schemes) if (scheme === null) problems.add(`there is no security scheme ${JSON.stringify(name)}`);
   return { operations, requirements, schemes: Object.fromEntries(schemes), problems: [...problems] };
 }

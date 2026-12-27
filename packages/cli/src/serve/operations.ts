@@ -52,6 +52,8 @@ export const OPERATIONS: Readonly<Record<Operation, readonly string[]>> = {
   "rules/test": ["rules", "specs"],
 };
 
+/** In `notChecked`: the access policy has classes for certain APIs, and doesn't know this one. */
+const POLICY = "access-policy";
 /** In `notChecked`: the gate has rules for recorded requests. */
 const TRAFFIC = "traffic";
 /** In `notChecked`: the API has plugin files, and the request didn't send all of them. */
@@ -91,8 +93,9 @@ export async function perform(operation: Exclude<Operation, "rules/test" | "prec
   const gate = gateFor(rules.config, name);
   const missing = spec.missing ?? [];
   const traffic = trafficRulesIn(gate);
-  const skipped = [...(missing.length > 0 ? [KONG] : []), ...(traffic.length > 0 ? [TRAFFIC] : [])];
-  const skippedNotes = [...(missing.length === 0 ? [] : [spec.companions === undefined ? `Kong's plugins were not checked: this API has ${missing.join(", ")}, and the request has no "kong"` : `Kong's plugins were not all checked: this API also has ${missing.join(", ")}, and "kong" in the request doesn't`]), ...(traffic.length === 0 ? [] : [`${traffic.join(", ")} can only be checked with recorded requests: see apiward verify`])];
+  const named = operation === "diff" || name === undefined || [...service.sets.values()].some((r) => r.config?.apis.some((a) => a.id === name)) ? [] : namedClasses(spec, rules);
+  const skipped = [...(named.length > 0 ? [POLICY] : []), ...(missing.length > 0 ? [KONG] : []), ...(traffic.length > 0 ? [TRAFFIC] : [])];
+  const skippedNotes = [...(named.length > 0 ? [`"${name}" isn't an API of the config here, so access can take another class than one with apis (${named.join(", ")})`] : []), ...(missing.length === 0 ? [] : [spec.companions === undefined ? `Kong's plugins were not checked: this API has ${missing.join(", ")}, and the request has no "kong"` : `Kong's plugins were not all checked: this API also has ${missing.join(", ")}, and "kong" in the request doesn't`]), ...(traffic.length === 0 ? [] : [`${traffic.join(", ")} can only be checked with recorded requests: see apiward verify`])];
 
   switch (operation) {
     case "check": {
@@ -286,10 +289,15 @@ async function checkSource(source: Source, name: string | undefined, rules: Rule
   return withProjectRules(rules.run, (all) => checkWith(source, name, rules, all), { timeoutMs: rules.ruleTimeoutMs });
 }
 
+/** The classes of the access policy that depend on the name of the API, if the policy runs. */
+function namedClasses(source: Source, { run, config, context }: Rules): string[] {
+  const isOff = severityFor(run.overrides.get(ACCESS_POLICY.id) ?? ACCESS_POLICY.severity, context) === "off";
+  return isOff || source.pack.access === undefined ? [] : (config?.access ?? []).flatMap((c) => (c.apis !== undefined ? [c.name] : []));
+}
+
 /** `all`: the rules of the project, with the ones in TypeScript started. */
 export async function checkWith(source: Source, name: string | undefined, rules: Rules, all: readonly Rule[]): Promise<CheckResult> {
-  const isOff = severityFor(rules.run.overrides.get(ACCESS_POLICY.id) ?? ACCESS_POLICY.severity, rules.context) === "off";
-  const named = isOff || source.pack.access === undefined || name !== undefined ? [] : (rules.config?.access ?? []).flatMap((c) => (c.apis !== undefined ? [c.name] : []));
+  const named = name !== undefined ? [] : namedClasses(source, rules);
   if (named.length > 0) throw bad("MISSING_FIELD", `"api" is missing: the access policy here depends on it (${named.join(", ")})`);
   return check([specOf(source, name, rules)], optionsOf(source, rules, all));
 }

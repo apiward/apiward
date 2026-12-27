@@ -262,11 +262,14 @@ describe("rule sets in the service", () => {
     assert.equal(count((await all("/v1/rules")).body), 1);
     assert.equal(count((await (await serve({ ".apiward.yaml": "extends: []\n" }))("/v1/rules")).body), 0);
     const files = policy("  open: { apis: [shop], needs: nothing }\n");
-    const named = await serve({ ".apiward.yaml": `${files[".apiward.yaml"]}rulesets: { lint: { rules: { apiward/access-policy: off } } }\n` });
+    const named = await serve({ ".apiward.yaml": `${files[".apiward.yaml"]}apis: { shop: {} }\nrulesets: { lint: { rules: { apiward/access-policy: off } } }\n` });
     assert.equal((await named("/v1/check", { spec: open, ruleset: "lint" })).status, 200);
     const without = await named("/v1/check", { spec: open });
     assert.deepEqual([without.status, without.body.code], [400, "MISSING_FIELD"]);
     assert.deepEqual([(await named("/v1/check", { spec: open, api: "shop" })).body.pass, (await named("/v1/check", { spec: open, api: "other" })).body.pass], [true, false]);
+    const unchecked = async (api: string) => (await named("/v1/precheck", { spec: open, api })).body;
+    assert.deepEqual([(await unchecked("shop")).notChecked, (await unchecked("shpo")).notChecked], [["breaking-changes"], ["breaking-changes", "access-policy"]]);
+    assert.match((await unchecked("shpo")).report, /"shpo" isn't an API of the config here/);
     // One without a name doesn't stop a try of new rules
     const tried = await named("/v1/rules/test", { rules: "extends: []\n", specs: [{ spec: open }, { api: "shop", spec: open }] });
     assert.equal(tried.status, 200, JSON.stringify(tried.body));
