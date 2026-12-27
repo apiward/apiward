@@ -87,7 +87,7 @@ openapi.yaml
 ✖ 1 error, 7 warnings, 6 info in 1 API
 ```
 
-Each problem has its place, what is wrong, the rule's name, why it matters and how to fix it (once for each rule). Only the first few problems of each rule are listed, with a count of the rest; `--all` lists everything. For more about a rule, run `npx apiward explain oas3.1/path-params-declared`.
+Each problem has its place, what is wrong, the rule's name, why it matters and how to fix it (once for each rule). Only the first few problems of each rule are listed, with a count of the rest; `--all` lists everything, unless a rule finds more than fits in any report: then it says how many more there are. For more about a rule, run `npx apiward explain oas3.1/path-params-declared`.
 
 There are two kinds of rules:
 

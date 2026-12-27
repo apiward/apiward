@@ -1,10 +1,72 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { diffApis, MemoryHost } from "@apiward/engine";
+import { check, diffApis, MemoryHost } from "@apiward/engine";
 import { openapiPack } from "@apiward/format-openapi";
 import { cpuTime } from "./slow-input.ts";
 
 describe("text made to be slow: what thousands of operations share", () => {
+  it("a path item with thousands of operations that thousands of paths share", async () => {
+    const each = (make: (i: number) => [string, object]) => Object.fromEntries(Array.from({ length: 10_000 }, (_, i) => make(i)));
+    const time = async (paths: object, most: number) => {
+      const api = { openapi: "3.2.0", info: { title: "A", version: "1" }, paths, components: { pathItems: { x: { additionalOperations: each((i) => [`M${i}`, { responses: { 200: { description: "" } } }]) } } } };
+      const start = cpuTime();
+      const { issues } = await check([{ id: "a", entry: "mem:///a.json" }], { host: new MemoryHost({ "mem:///a.json": JSON.stringify(api) }), packs: [openapiPack] });
+      const ms = cpuTime() - start;
+      assert.ok(ms < most, `${ms.toFixed(0)} ms`);
+      places = issues.map((i) => i.location.pointer);
+      return issues.map((i) => i.message);
+    };
+    let places: string[] = [];
+    const shared = { $ref: "#/components/pathItems/x" };
+    const more = (messages: readonly string[]) => messages.flatMap((m) => /^([\d,]+) more path parameters/.exec(m)?.[1]?.replaceAll(",", "") ?? []).map(Number);
+    assert.deepEqual(await time(each((i) => [`/p${i}`, shared]), 2000), []);
+    const twice = { parameters: [{ name: "id", in: "path", schema: {} }], get: { responses: { 200: { description: "" } } } };
+    const lacking = await time({ ...each((i) => [`/p${i}/{a}`, shared]), "/z/{id}/{id}": twice }, 5000);
+    const [n = 0] = more(lacking);
+    assert.equal(n + lacking.filter((m) => m.includes("uses {a} but declares no")).length, 100_000_000);
+    assert.ok(places.includes("/components/pathItems/x"));
+    // Everything else is still checked, and a new problem is reported at its own path
+    assert.ok(lacking.some((m) => m.includes("uses {id} more than once")) && lacking.some((m) => m.includes('"id" must be marked')));
+    assert.deepEqual(more(await time({ ...each((i) => [`/p${i}/{a}`, shared]), "/new/{id}": { get: twice.get } }, 5000)).sort((a, b) => a - b), [1, n]);
+    assert.equal(more(await time({ [`/${Array.from({ length: 10_000 }, (_, i) => `{a${i}}`).join("/")}`]: shared }, 5000)).length, 1);
+  });
+
+  it("path parameters that are declared thousands of times, or have long names", async () => {
+    const each = (n: number, make: (i: number) => [string, object]) => Object.fromEntries(Array.from({ length: n }, (_, i) => make(i)));
+    const time = async (what: string, api: object, most: number) => {
+      const start = cpuTime();
+      const { issues } = await check([{ id: "a", entry: "mem:///a.json" }], { host: new MemoryHost({ "mem:///a.json": JSON.stringify({ openapi: "3.2.0", info: { title: "A", version: "1" }, ...api }) }), packs: [openapiPack] });
+      assert.ok(cpuTime() - start < most, `${what}: ${(cpuTime() - start).toFixed(0)} ms`);
+      return issues.length;
+    };
+    const responses = { 200: { description: "" } };
+    const id = (name: string) => ({ name, in: "path", required: true, schema: {} });
+    const uses = (n: number, path: (i: number) => string) => each(n, (i) => [path(i), { $ref: "#/components/pathItems/x" }]);
+    const x = { additionalOperations: each(10_000, (i) => [`M${i}`, { parameters: [{ $ref: "#/components/parameters/id" }], responses }]) };
+    assert.equal(await time("declared", { paths: uses(10_000, (i) => `/p${i}/{id}`), components: { parameters: { id: id("id") }, pathItems: { x } } }, 4000), 0);
+    assert.ok((await time("long name", { paths: uses(10_000, (i) => `/p${i}`), components: { pathItems: { x: { parameters: [id("n".repeat(1_000_000))], get: { responses } } } } }, 3000)) < 20);
+    // What doesn't fit has the place of the parameter, as what is listed has
+    const unused = await check([{ id: "a", entry: "mem:///a.json" }], { host: new MemoryHost({ "mem:///a.json": JSON.stringify({ openapi: "3.2.0", info: { title: "A", version: "1" }, paths: each(60_000, (i) => [`/p${i}`, { parameters: [{ $ref: "#/components/parameters/id" }], get: { responses } }]), components: { parameters: { id: id("id") } } }) }), packs: [openapiPack] });
+    const messages = unused.issues.map((i) => i.message);
+    assert.deepEqual([...new Set(unused.issues.map((i) => i.location.pointer))], ["/components/parameters/id"]);
+    assert.equal(messages.filter((m) => m.includes("does not appear")).length + Number(/^([\d,]+) more path/.exec(messages.find((m) => m.includes(" more path ")) ?? "")?.[1]?.replaceAll(",", "")), 60_000);
+    await time("many of both", { paths: uses(10_000, (i) => `/p${i}`), components: { pathItems: { x: { parameters: Array.from({ length: 10_000 }, (_, i) => id(`n${i}`)), get: { responses } } } } }, 5000);
+    await time("twice", { paths: { [`/${Array.from({ length: 50_000 }, (_, i) => `{a${i}}`).join("/")}/{a49999}`]: {} } }, 3000);
+  });
+
+  it("a list of parameters that operations share as a YAML alias", async () => {
+    const yaml = `openapi: 3.1.0
+info: { title: A, version: "1" }
+paths:
+  /a/{id}/{b}:
+    get: { parameters: &shared [{ name: id, in: path, required: true, schema: {} }], responses: { "200": { description: "" } } }
+    put: { parameters: *shared, responses: { "200": { description: "" } } }
+    post: { responses: { "200": { description: "" } } }
+`;
+    const { issues } = await check([{ id: "a", entry: "mem:///a.yaml" }], { host: new MemoryHost({ "mem:///a.yaml": yaml }), packs: [openapiPack] });
+    assert.deepEqual(issues.map((i) => i.message.split(" but ")[0]).sort(), ["GET /a/{id}/{b} uses {b}", "POST /a/{id}/{b} uses {b}", "POST /a/{id}/{b} uses {id}", "PUT /a/{id}/{b} uses {b}"]);
+  });
+
   it("security, servers, callbacks and anchors that thousands of operations share", async () => {
     const each = <T>(n: number, make: (i: number) => T) => Array.from({ length: n }, (_, i) => make(i));
     const api = (n: number, operation: (i: number) => object, rest: object = {}) =>
