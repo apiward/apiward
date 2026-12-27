@@ -702,7 +702,7 @@ async function runDrift(args: string[], opts: CheckFlags): Promise<number> {
     // Without what was given: it can be the secret itself
     if (name === undefined || variable === undefined) throw new UsageError("--header takes <name>=<variable>, such as Authorization=PORTAL_AUTH: the value is read from that environment variable, so that it isn't in the list of processes");
     const value = process.env[variable];
-    if (value === undefined || value === "") throw new UsageError(`the environment variable ${variable} for --header ${name} isn't set`);
+    if (value === undefined || value === "") throw new UsageError(`the environment variable that --header ${name}=… names isn't set; it takes the variable's name, not the value itself`);
     if (/[^\t\x20-\x7e\x80-\xff]/.test(value)) throw new UsageError(`the environment variable ${variable} has a character that a header can't have, such as a line break`);
     headers[name] = value;
   }

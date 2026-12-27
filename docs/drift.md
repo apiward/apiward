@@ -30,7 +30,7 @@ The changes go from the file that you reviewed to what is published, and mean th
 |---|---|
 | 0 | What is published is what was reviewed |
 | 1 | It differs |
-| 3 | It can't be fetched or read, so nothing was compared. A sign-in page instead of the description is this too |
+| 3 | It can't be fetched or read, so nothing was compared. A sign-in page instead of the description is this too, and a key that is there twice: some tools take the first value, others the last |
 
 ## When to run it
 

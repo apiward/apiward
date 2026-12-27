@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { after, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { MemoryHost } from "@apiward/engine";
+import { graphqlPack } from "@apiward/format-graphql";
 import { openapiPack } from "@apiward/format-openapi";
 import { compareWithPublished, differences, DriftProblem, driftText, fetchPublished } from "../src/drift.ts";
 import { quick } from "./slow-input.ts";
@@ -75,9 +76,12 @@ describe("what is published is what was reviewed", () => {
   });
 
   it("also if both refer to the same remote file, which isn't fetched", async () => {
-    const remote = api({ $ref: "https://other.example.com/x.json" });
-    assert.equal((await compare(remote, { "a.json": remote })).same, true);
-    assert.equal((await compare(remote)).same, false);
+    // Also on the computer that publishes it
+    for (const $ref of ["https://other.example.com/x.json", "https://api.example.com/x.json"]) {
+      const remote = api({ $ref });
+      assert.equal((await compare(remote, { "a.json": remote })).same, true);
+      assert.equal((await compare(remote)).same, false);
+    }
   });
 
   it("compared by its meaning if the reviewed one has several files", async () => {
@@ -85,14 +89,40 @@ describe("what is published is what was reviewed", () => {
     const report = await compare(api(), split);
     assert.deepEqual([report.same, report.places], [true, undefined]);
     assert.match(driftText(report), /several files is only compared by what it means/);
-    assert.equal((await compare(api({ type: "integer" }), split)).same, false);
+    const differs = await compare(api({ type: "integer" }), split);
+    assert.equal(differs.same, false);
+    assert.match(driftText(differs), /^a and .*\n  sha256:0\n\n(?:  [✖⚠·] .*\n)+\n  A description in several files .*\n\n✖ .*\n$/);
   });
 
   it("is never said of something that can't be read", async () => {
     for (const text of ["", "<html><body>Sign in</body></html>", "{}", "[]", '{"error":"no"}']) await assert.rejects(compare(text), problem(/has no openapi description/), text);
     await assert.rejects(compare(JSON.stringify(api()).slice(0, -9)), problem(/can't be compared/));
+    const page = { url: "https://api.example.com/schema.graphql", text: "<html>Sign in</html>", digest: "" };
+    await assert.rejects(compareWithPublished({ id: "a", entry: "mem:///a.graphql" }, page, [graphqlPack], new MemoryHost({ "mem:///a.graphql": "type Query { a: Int }" }), { today: "2026-01-01", root: "mem:///" }), problem(/schema\.graphql can't be read/));
     await assert.rejects(compare(api({ $ref: "x.json" })), problem(/publish it as one file/));
     await assert.rejects(compare(api(), {}), DriftProblem);
+  });
+
+  it("is never said if a file of the reviewed one is missing or broken", async () => {
+    const reviewed = api({ type: "object", properties: { x: { $ref: "x.json" } } });
+    const published = api({ type: "object", properties: { x: { type: "integer" } } });
+    await assert.rejects(compare(published, { "a.json": reviewed }), problem(/^a can't be read completely.* x\.json, which doesn't exist/));
+    const host = new MemoryHost({ "mem:///a.json": JSON.stringify(reviewed), "mem:///x.json": '{"type"' });
+    await assert.rejects(compareWithPublished({ id: "a", entry: "mem:///a.json" }, { url: URL_, text: JSON.stringify(published), digest: "" }, [openapiPack], host, { today: "2026-01-01", root: "mem:///" }), problem(/^a can't be read completely/));
+  });
+
+  it("is never said of a repeated key, which tools read differently", async () => {
+    const twice = JSON.stringify(api()).replace(/}$/, ',"paths":{}}');
+    await assert.rejects(compare(twice), problem(/Duplicate key "paths"/));
+    const host = new MemoryHost({ "mem:///a.json": twice });
+    const published = (text: string) => compareWithPublished({ id: "a", entry: "mem:///a.json" }, { url: URL_, text, digest: "" }, [openapiPack], host, { today: "2026-01-01", root: "mem:///" });
+    await assert.rejects(published(JSON.stringify(api())), problem(/^a can't be read completely/));
+    assert.equal((await published(twice)).same, true);
+  });
+
+  it("says where in the published one a change is", async () => {
+    const { result } = await compare(api({ type: "integer" }));
+    assert.deepEqual(result.changes.map((c) => [c.before?.uri, c.after?.uri]), [["a.json", URL_]]);
   });
 
   it("without following what a published file refers to on this computer", async () => {
@@ -181,7 +211,7 @@ describe("apiward drift", () => {
 
   it("refuses wrong options, without repeating a secret", async () => {
     const url = "https://api.example.com/a";
-    const wrong = await Promise.all([[], [url, "a.json", "b.json"], [url, "a.json", "--api", "shop"], [url, "a.json", "--header", "Authorization: hidden"], [url, "a.json", "--header", "Authorization=NOT_SET_HERE"], [url, "a.json", "--header", "Authorization=BROKEN"], [url, "a.json", "--format", "sarif"]].map((args) => run(args, { BROKEN: "hidden\nx" })));
+    const wrong = await Promise.all([[], [url, "a.json", "b.json"], [url, "a.json", "--api", "shop"], [url, "a.json", "--header", "Authorization: hidden"], [url, "a.json", "--header", "X-Api-Key=hidden_abc123"], [url, "a.json", "--header", "Authorization=BROKEN"], [url, "a.json", "--format", "sarif"]].map((args) => run(args, { BROKEN: "hidden\nx" })));
     for (const { status, out, err } of wrong) assert.deepEqual([status, out, err.includes("hidden"), err.includes("internal")], [3, "", false, false], err);
   });
 });

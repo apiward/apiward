@@ -1,6 +1,7 @@
 /** `apiward drift`: whether the description that a portal or an API publishes is the one that was reviewed. */
 import { createHash } from "node:crypto";
 import { diffApis, encodePointer, HostError, toValue, visible, type ApiGraph, type DiffResult, type FormatPack, type Host, type PointerSegment } from "@apiward/engine";
+import { isOpenApiGraph } from "@apiward/format-openapi";
 import { pickPack } from "./diff.ts";
 
 const LOOPBACK = /^(?:localhost|127(?:\.\d{1,3}){3}|\[::1\])$/;
@@ -88,24 +89,36 @@ export async function fetchPublished(address: string, { headers = {}, allowHttp 
 }
 
 export async function compareWithPublished(reviewed: { readonly id: string; readonly entry: string; readonly format?: string | undefined }, published: Published, packs: readonly FormatPack[], host: Host, options: { readonly today: string; readonly root: string }): Promise<DriftReport> {
+  let text: string;
   try {
-    await host.readText(reviewed.entry);
+    text = await host.readText(reviewed.entry);
   } catch (err) {
     throw new DriftProblem((err as Error).message);
   }
   const pack = await pickPack(packs, host, reviewed.format, reviewed.entry);
   if (pack === undefined) throw new DriftProblem(`${reviewed.id} isn't an API description that Apiward can read`);
+  // Not its address: a reference to another file on that computer is as remote as it is in the reviewed description
+  const home = `https://published.invalid${new URL(published.url).pathname}`;
   const there: Host = {
     readText: async (uri) => {
-      if (uri === published.url) return published.text;
+      if (uri === home) return published.text;
       throw new HostError("denied", uri, "Apiward doesn't fetch what a published description refers to; publish it as one file");
     },
   };
   // An error page with status 200 isn't an empty API
-  if ((await pickPack([pack], there, undefined, published.url)) === undefined) throw new DriftProblem(`${published.url} has no ${pack.id} description`);
-  const [before, after] = [await pack.assemble(reviewed.entry, host), await pack.assemble(published.url, there)];
-  const result = diffApis(before, after, pack, { lineage: "same-version", today: options.today, root: options.root, descriptions: true });
-  if (result.toolErrors.length > 0) throw new DriftProblem(`${reviewed.id} can't be compared with ${published.url}, where "base" is the reviewed description and "new" the published one: ${result.toolErrors.join("; ")}`);
+  if ((await pickPack([pack], there, undefined, home)) === undefined) throw new DriftProblem(`${published.url} has no ${pack.id} description`);
+  const [before, after] = [await pack.assemble(reviewed.entry, host), await pack.assemble(home, there)];
+  const sameText = text === published.text;
+  for (const [graph, entry, name] of [[before, reviewed.entry, reviewed.id], [after, home, published.url]] as const) {
+    // A repeated key too: some tools take the first value, others the last. The same text has the same mistakes
+    const wrong = graph.diagnostics.find((d) => (d.severity ?? "error") === "error" && !(sameText && d.uri === entry));
+    const [missing] = isOpenApiGraph(graph) ? graph.missing : [];
+    const why = wrong?.message ?? (missing !== undefined ? `it refers to ${missing.split("/").pop()}, which doesn't exist` : undefined);
+    if (why !== undefined) throw new DriftProblem(`${name} can't be read completely, so it can't be compared: ${why}`);
+  }
+  const compared = diffApis(before, after, pack, { lineage: "same-version", today: options.today, root: options.root, descriptions: true });
+  if (compared.toolErrors.length > 0) throw new DriftProblem(`${reviewed.id} can't be compared with ${published.url}, where "base" is the reviewed description and "new" the published one: ${compared.toolErrors.join("; ")}`);
+  const result = { ...compared, changes: compared.changes.map((c) => (c.after?.uri === home ? { ...c, after: { ...c.after, uri: published.url } } : c)) };
   const places = placesOf(before, after);
   return { api: reviewed.id, url: published.url, digest: published.digest, same: result.changes.length === 0 && (places?.count ?? 0) === 0, result, ...(places !== undefined ? { places } : {}) };
 }
@@ -158,7 +171,8 @@ export function driftText({ api, url, digest, same, result, places }: DriftRepor
     lines.push(`  ${places.count} place${places.count === 1 ? "" : "s"} with another value${places.count > places.first.length ? `, of which the first ${places.first.length} are` : ""}:`);
     for (const p of places.first) lines.push(`    ${p === "" ? "the whole description" : p.length > LONGEST ? `${p.slice(0, LONGEST)}…` : p}`);
   }
-  if (places === undefined) lines.push(`${result.changes.length > 0 ? "\n" : ""}  A description in several files is only compared by what it means for clients, so not its examples`);
+  if (places === undefined && result.changes.length > 0) lines.push("");
+  if (places === undefined) lines.push(`  A description in several files is only compared by what it means for clients, so not its examples`);
   lines.push("", same ? "✔ What is published is what was reviewed" : "✖ What is published isn't what was reviewed");
   return `${lines.map((l) => visible(l)).join("\n")}\n`;
 }
