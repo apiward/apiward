@@ -848,7 +848,7 @@ export class SchemaDiffer {
       const after = namedNextTo(a);
       const own = this.extending(b).flatMap(({ name, loc }) => {
         const now = after.get(name);
-        return now === undefined ? [] : [{ name, b: loc, a: now }];
+        return now === undefined ? [] : [{ name, b: loc, a: now, extending: true }];
       });
       const { found, lost } = this.mapped(b, a, dir);
       own.push(...found);
@@ -859,7 +859,7 @@ export class SchemaDiffer {
       for (const child of own) {
         this.parents.push({ b: child.b, a: child.a, dir }); // those that extend this one in turn
         if (!this.anchored.enter(child.b.node, child.a.node, dir)) continue;
-        const changes = this.compare(child.b, child.a, dir).filter((c) => c.anchor !== undefined || !known.has(key(c)));
+        const changes = this.compare(child.b, child.a, dir).filter((c) => c.anchor !== undefined || !child.extending || !known.has(key(c)));
         if (changes.length > 0) out.push({ dir, changes: changes.map((c) => ({ ...c, anchor: c.anchor ?? child.name })) });
       }
     }
@@ -870,8 +870,12 @@ export class SchemaDiffer {
    * The schemas that both versions of a `mapping` name for the same value. In other files, nothing else can lead to
    * them. `lost` has those that only the old version leads to.
    */
-  private mapped(b: Located, a: Located, dir: Dir): { readonly found: { readonly name: string; readonly b: Located; readonly a: Located }[]; readonly lost: SchemaChange[] } {
-    const found: { name: string; b: Located; a: Located }[] = [];
+  private mapped(b: Located, a: Located, dir: Dir): { readonly found: { readonly name: string; readonly b: Located; readonly a: Located; readonly extending: boolean }[]; readonly lost: SchemaChange[] } {
+    const found: { name: string; b: Located; a: Located; extending: boolean }[] = [];
+    const extending = (loc: Located) => {
+      const allOf = get(loc.node, "allOf");
+      return allOf?.kind === "array" && allOf.items.some((item, i) => derefPure(this.before, child(loc, ["allOf", i], item)).node === b.node);
+    };
     const lost: SchemaChange[] = [];
     const values = ({ node }: Located) => {
       const discriminator = get(node, "discriminator");
@@ -888,7 +892,8 @@ export class SchemaDiffer {
       const [was, at] = [child(b, ["discriminator", ...path], value), child(a, ["discriminator", ...path], now)];
       if (from !== undefined && to !== undefined) {
         const [x, y] = [derefPure(this.before, from), derefPure(this.after, to)];
-        if (this.walked.get(x.node, y.node, dir) !== true) found.push({ name: baseName(now.value), b: x, a: y });
+        // Another schema for the same value is a change of the discriminator, not of that schema
+        if (baseName(value.value) === baseName(now.value) && this.walked.get(x.node, y.node, dir) !== true) found.push({ name: baseName(now.value), b: x, a: y, extending: extending(x) });
       } else if (from !== undefined) lost.push({ kind: "reference-lost", path: [], detail: `can't be compared: "${now.value}" in the discriminator doesn't lead anywhere`, before: was, after: at, anchor: baseName(now.value) });
       else if (to === undefined && isMappedFile(now.value)) this.unresolved.push({ before: was, after: at });
     }

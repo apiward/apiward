@@ -68,6 +68,21 @@ describe("a file that only a mapping names", () => {
     assert.deepEqual(await changes(files("string"), files("integer")), ["breaking type-changed"]);
   });
 
+  it("is compared by itself if it doesn't extend the parent", async () => {
+    const alone = (type: string) => ({ type: "object", required: ["kind"], properties: { kind: { type: "string" }, size: { type } } });
+    const files = (type: string, other = type) => ({ "a.json": api({ $ref: "Pet.json" }), "Pet.json": { ...alone(type), discriminator: { propertyName: "kind", mapping: { dog: "Dog.json" } } }, "Dog.json": alone(other) });
+    assert.deepEqual(await changes(files("string"), files("integer")), ["breaking type-changed", "breaking type-changed"]);
+    // What is in the parent is reported there, and once
+    const extended = (type: string) => ({ ...files(type), "Dog.json": { allOf: [{ $ref: "Pet.json" }] } });
+    assert.deepEqual(await changes(extended("string"), extended("integer")), ["breaking type-changed"]);
+  });
+
+  it("isn't compared with another schema that the value has now", async () => {
+    const other = { allOf: [{ $ref: "Pet.json" }, { type: "object", properties: { meow: { type: "string" } } }] };
+    const files = (now: string) => ({ ...split("string", { pet: now }), "Cat.json": other });
+    assert.deepEqual(await changes(files("Dog.json"), files("Cat.json")), ["risky discriminator-changed"]);
+  });
+
   it("isn't lost without a word", async () => {
     const { "Dog.json": _, ...gone } = split();
     assert.deepEqual(await changes(split(), gone), ["breaking reference-lost"]);
