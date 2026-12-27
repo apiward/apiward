@@ -67,4 +67,4 @@ The value itself can't be given as an option, because others on the computer can
 - It doesn't fetch files that the published description refers to. Publish it as one file.
 - It stops after 30 seconds, or 50 MB.
 
-Your own description can have several files. The published one then has their content in the place of the references, or in its components, whatever they are called there: that is the same.
+Your own description can have several files. The published one then has their content in the place of the references, or in its components, whatever they are called there: that is the same. Only for a `discriminator` without a mapping do the names of the variants in `oneOf` and `anyOf` count, because clients send them. A file that only a discriminator's `mapping` names isn't read. Then the exit code is 3, and the output names the file ([#290](https://github.com/rahuljhs/apiward/issues/290)).

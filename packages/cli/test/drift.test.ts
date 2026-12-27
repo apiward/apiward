@@ -158,6 +158,43 @@ describe("what is published is what was reviewed", () => {
       assert.equal((await compare(published("E"), split)).same, false);
     });
 
+    it("and a discriminator takes the names of the variants", async () => {
+      const Cat = { type: "integer" };
+      const either = (one: string, two: string, mapping?: object, key = "oneOf") => ({ [key]: [{ $ref: one }, { $ref: two }], discriminator: { propertyName: "kind", ...(mapping !== undefined ? { mapping } : {}) } });
+      const published = (dog: string, mapping?: object, key?: string) => api(either(`#/components/schemas/${dog}`, "#/components/schemas/Cat", mapping, key), { components: { schemas: { [dog]: X, Cat } } });
+      const split = (mapping?: object, key?: string) => ({ "a.json": api(either("Dog.json", "Cat.json", mapping, key)), "Dog.json": X, "Cat.json": Cat });
+      for (const key of ["oneOf", "anyOf"]) {
+        assert.equal((await compare(published("Dog", undefined, key), split(undefined, key))).same, true);
+        assert.deepEqual((await compare(published("Hound", undefined, key), split(undefined, key))).places, { count: 1, first: [`/paths/~1a/get/responses/200/content/application~1json/schema/${key}/0`] });
+      }
+      // The mapping has the name
+      assert.equal((await compare(published("Hound", { dog: "#/components/schemas/Hound" }), split({ dog: "Dog.json" }))).same, true);
+      // It still names the file
+      assert.equal((await compare(published("Dog", { dog: "Dog.json" }), split({ dog: "Dog.json" }))).same, false);
+    });
+
+    it("and says which file only a discriminator names", async () => {
+      const pet = (dog: string) => ({ type: "object", discriminator: { propertyName: "kind", mapping: { dog } } });
+      const split = { "a.json": api({ $ref: "Pet.json" }), "Pet.json": pet("Dog.json"), "Dog.json": { allOf: [{ $ref: "Pet.json" }] } };
+      const Dog = "#/components/schemas/Dog";
+      const published = api({ $ref: "#/components/schemas/Pet" }, { components: { schemas: { Pet: pet(Dog), Dog: { allOf: [{ $ref: "#/components/schemas/Pet" }] } } } });
+      await assert.rejects(compare(published, split), problem(/names Dog\.json only in a discriminator/));
+    });
+
+    it("and what is beside a reference doesn't replace what it leads to", async () => {
+      const B = { type: "object", required: ["id"], properties: { id: { type: "string" } } };
+      const own = { type: "object", properties: { b: { type: "integer" } } };
+      const split = { "a.json": api({ $ref: "b.json", ...own }), "b.json": B };
+      assert.equal((await compare(api({ ...B, ...own }), split)).same, false);
+      assert.equal((await compare(api({ $ref: "#/components/schemas/B", ...own }, { components: { schemas: { B } } }), split)).same, true);
+      const short = { "a.json": api({ $ref: "s.json", minLength: 3 }), "s.json": { type: "string", minLength: 5 } };
+      assert.equal((await compare(api({ type: "string", minLength: 3 }), short)).same, false);
+      // Also beside one that leads to no object
+      const any = { "a.json": api({ $ref: "any.json", type: "string" }), "any.json": true };
+      const published = (type: string) => api({ $ref: "#/components/schemas/Any", type }, { components: { schemas: { Any: true } } });
+      assert.deepEqual([(await compare(published("string"), any)).same, (await compare(published("integer"), any)).same], [true, false]);
+    });
+
     it("and the entries beside a reference count", async () => {
       const split = { "a.json": api({ $ref: "x.json", description: "own" }), "x.json": X };
       assert.equal((await compare(api({ ...X, description: "own" }), split)).same, true);
@@ -186,6 +223,10 @@ describe("what is published is what was reviewed", () => {
       assert.equal((await graphql(query, twice)).same, false, twice);
       assert.equal((await graphql(twice, twice)).same, true, twice);
     }
+    // A string isn't a value of an enum
+    const withDefault = (value: string) => `enum E { R } type Query { a(e: E = ${value}): Int }`;
+    assert.deepEqual([(await graphql(withDefault("R"), withDefault("R"))).same, (await graphql(withDefault("R"), withDefault('"R"'))).same], [true, false]);
+    assert.equal((await graphql(`"About" ${query}`, `"""About""" ${query}`)).same, true);
     // Without a file name that says what it is, and with the format in the config
     const named = (text: string) => compareWithPublished({ id: "a", entry: "mem:///a.txt", format: "graphql" }, { url: "https://api.example.com/schema", text, digest: "" }, [graphqlPack], new MemoryHost({ "mem:///a.txt": long }), { today: "2026-01-01", root: "mem:///" });
     assert.deepEqual([(await named(long)).same, (await named(`${long} type A { b: Int }`)).same], [true, false]);
