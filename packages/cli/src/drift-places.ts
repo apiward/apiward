@@ -1,10 +1,14 @@
 /** Where two descriptions have another content, however it is written and spread over files. */
-import { encodePointer, type ApiGraph, type Entry, type Node, type ObjectNode, type PointerSegment, type Target } from "@apiward/engine";
+import { encodePointer, type ApiGraph, type Node, type ObjectNode, type PointerSegment, type Range, type ScalarNode, type Target } from "@apiward/engine";
 
 const SHOWN = 20;
 /** More than a description of 50 MB needs. References that lead in circles can make many more pairs. */
 const MOST_STEPS = 20_000_000;
+/** Of nodes that references bring together, and that are remembered. */
+const MOST_PAIRS = 1_000_000;
 const MOST_HOPS = 100;
+
+const CIRCLES = "their references lead in circles in too many ways";
 
 /** Why the two can't be compared. */
 export class PlacesProblem extends Error {}
@@ -15,7 +19,8 @@ export interface Places {
   readonly first: readonly string[];
 }
 
-interface Step { readonly key: PointerSegment; readonly up: Step | undefined }
+interface Step { readonly key: PointerSegment; readonly up: Step | undefined; readonly depth: number }
+const below = (up: Step | undefined, key: PointerSegment): Step => ({ key, up, depth: (up?.depth ?? 0) + 1 });
 interface Pair {
   readonly a: Node | undefined;
   readonly b: Node | undefined;
@@ -32,42 +37,50 @@ interface Pair {
 export function differentPlaces(before: ApiGraph, after: ApiGraph, follow: boolean): Places {
   const first: string[] = [];
   let count = 0;
-  const differs = (at: Step | undefined) => {
+  const reported = new Set<Node>();
+  const differs = (at: Step | undefined, node: Node | undefined) => {
+    // Several references can lead to the same place. Without following them, it is another place that YAML has an alias for
+    if (follow && node !== undefined) {
+      if (reported.has(node)) return;
+      reported.add(node);
+    }
     if (++count <= SHOWN) first.push(encodePointer(pathOf(at)));
   };
   const left: Pair[] = [{ a: before.entry?.root, b: after.entry?.root, at: undefined, hops: 0 }];
   const seen = new Map<Node, Set<Node>>();
   /** What only the published one has in its components: it can come from another file. */
-  const added: { readonly at: Step | undefined; readonly name: string }[] = [];
+  const added: { readonly at: Step | undefined; readonly node: Node | undefined; readonly name: string }[] = [];
   const used = new Set<string>();
   const [followBefore, followAfter] = [follower(before), follower(after)];
+  const use = ({ pointer }: Target) => used.add(encodePointer(pointer.slice(0, pointer[0] === "components" ? 3 : 2)));
+  let pairs = 0;
   const goOn = (a: Node, b: Node, at: Step | undefined, hops: number) => {
     let known = seen.get(a);
     if (known === undefined) seen.set(a, (known = new Set()));
     if (known.has(b)) return;
     known.add(b);
+    if (++pairs > MOST_PAIRS) throw new PlacesProblem(CIRCLES);
     left.push({ a, b, at, hops });
   };
 
   let steps = 0;
   for (let next = left.pop(); next !== undefined; next = left.pop()) {
-    if (++steps > MOST_STEPS) throw new PlacesProblem("their references lead in circles in too many ways");
+    if (++steps > MOST_STEPS) throw new PlacesProblem(CIRCLES);
     const { a, b, at, hops } = next;
     if (a === undefined || b === undefined) {
-      const path = follow && a === undefined ? pathOf(at) : [];
-      if (b?.kind === "object" && isGroup(path)) for (const [key, value] of entriesOf(b)) left.push({ a: undefined, b: value, at: { key, up: at }, hops: 0 });
-      else if (isGroup(path.slice(0, -1))) added.push({ at, name: encodePointer(path) });
-      else differs(at);
+      const path = follow && a === undefined && (at?.depth ?? 0) <= 3 ? pathOf(at) : [];
+      if (b?.kind === "object" && isGroup(path)) for (const [key, value] of entriesOf(after, b)) left.push({ a: undefined, b: value, at: below(at, key), hops: 0 });
+      else if (isGroup(path.slice(0, -1))) added.push({ at, node: b, name: encodePointer(path) });
+      else differs(at, b ?? a);
       continue;
     }
     if (follow && hops < MOST_HOPS) {
       const [x, y] = [followBefore(a), followAfter(b)];
-      if (y !== undefined) used.add(encodePointer(y.target.pointer.slice(0, y.target.pointer[0] === "components" ? 3 : 2)));
-      const there = y === undefined ? at : stepsOf(y.target.pointer);
       if (x !== undefined && y !== undefined && a.kind === b.kind) {
-        // What is beside the reference, then what it leads to
-        if (x.beside !== undefined && y.beside !== undefined) left.push({ a: x.beside, b: y.beside, at, hops: MOST_HOPS });
-        goOn(x.target.node, y.target.node, there, hops + 1);
+        use(y.target);
+        // What is beside a reference can also be beside another one that it leads to
+        const isBare = !x.isMixed && !y.isMixed;
+        goOn(x.whole, y.whole, isBare ? stepsOf(y.target.pointer) : at, hops + 1);
         continue;
       }
       if (x !== undefined) {
@@ -76,19 +89,21 @@ export function differentPlaces(before: ApiGraph, after: ApiGraph, follow: boole
       }
       // Two different texts can both name something, such as in a discriminator. One of them alone is only a text
       if ((x !== undefined && a.kind === "object") || (y !== undefined && b.kind === "object")) {
-        goOn(x?.whole ?? a, y?.whole ?? b, there, hops + 1);
+        const [found, there] = [a.kind === "object" ? x : undefined, b.kind === "object" ? y : undefined];
+        if (there !== undefined) use(there.target);
+        goOn(found?.whole ?? a, there?.whole ?? b, there === undefined || there.isMixed ? at : stepsOf(there.target.pointer), hops + 1);
         continue;
       }
     }
     if (a.kind === "object" && b.kind === "object") {
-      const [x, y] = [entriesOf(a), entriesOf(b)];
+      const [x, y] = [entriesOf(before, a), entriesOf(after, b)];
       const keys = [...new Set([...x.keys(), ...y.keys()])].reverse();
-      for (const key of keys) left.push({ a: x.get(key), b: y.get(key), at: { key, up: at }, hops: 0 });
+      for (const key of keys) left.push({ a: x.get(key), b: y.get(key), at: below(at, key), hops: 0 });
     } else if (a.kind === "array" && b.kind === "array" && a.items.length === b.items.length) {
-      for (let i = a.items.length - 1; i >= 0; i--) left.push({ a: a.items[i], b: b.items[i], at: { key: i, up: at }, hops: 0 });
-    } else if (a.kind !== "scalar" || b.kind !== "scalar" || !Object.is(a.value, b.value) || (typeof a.value === "number" && numberOf(before, a) !== numberOf(after, b))) differs(at);
+      for (let i = a.items.length - 1; i >= 0; i--) left.push({ a: a.items[i], b: b.items[i], at: below(at, i), hops: 0 });
+    } else if (a.kind !== "scalar" || b.kind !== "scalar" || !Object.is(a.value, b.value) || !isSameNumber(numberOf(before, a), numberOf(after, b))) differs(at, b);
   }
-  for (const { at, name } of added) if (!used.has(name)) differs(at);
+  for (const { at, node, name } of added) if (!used.has(name)) differs(at, node);
   return { count, first };
 }
 
@@ -98,26 +113,36 @@ function pathOf(at: Step | undefined): PointerSegment[] {
   return path.reverse();
 }
 
-const stepsOf = (path: readonly PointerSegment[]) => path.reduce<Step | undefined>((up, key) => ({ key, up }), undefined);
+const stepsOf = (path: readonly PointerSegment[]) => path.reduce<Step | undefined>(below, undefined);
 
 /** Whether definitions with a name are there, or groups of them. */
 const isGroup = (path: readonly PointerSegment[]) => (path[0] === "components" ? path.length <= 2 : path.length === 1 && ["definitions", "parameters", "responses"].includes(path[0] as string));
 
-/** With each of several entries that have the same name, such as two `extend type Query`. */
-function entriesOf({ entries }: ObjectNode): Map<string, Node> {
+/** With each of several entries that have the same name, such as two `extend type Query`, and with what YAML merges into it. */
+function entriesOf(graph: ApiGraph, node: ObjectNode): Map<string, Node> {
   const out = new Map<string, Node>();
   const repeats = new Map<string, number>();
-  for (const { key, value } of entries) {
-    if (!out.has(key)) {
-      out.set(key, value);
-      continue;
+  const left = [node];
+  // The nearest one counts, then the first one
+  for (let next = left.pop(); next !== undefined; next = left.pop()) {
+    const merged: ObjectNode[] = [];
+    for (const { key, keyRange, value } of next.entries) {
+      if (key === "<<" && isMerge(graph, keyRange, value)) merged.push(...((value.kind === "array" ? value.items : [value]) as ObjectNode[]));
+      else if (!out.has(key)) out.set(key, value);
+      else if (next === node) {
+        const n = (repeats.get(key) ?? 1) + 1;
+        repeats.set(key, n);
+        out.set(`${key} (${n})`, value);
+      }
     }
-    const n = (repeats.get(key) ?? 1) + 1;
-    repeats.set(key, n);
-    out.set(`${key} (${n})`, value);
+    for (const m of merged.reverse()) left.push(m);
   }
   return out;
 }
+
+/** `<<: *other` in YAML, which most libraries merge. In quotes, and so in JSON, it is a name like any other. */
+const isMerge = (graph: ApiGraph, { file, start, end }: Range, value: Node) =>
+  graph.documents.get(file)?.text.slice(start, end) === "<<" && (value.kind === "object" || (value.kind === "array" && value.items.every((v) => v.kind === "object")));
 
 const refOf = (node: Node): string | undefined => {
   if (node.kind !== "object") return undefined;
@@ -133,8 +158,8 @@ const otherFile = (node: Node): string | undefined => {
 
 interface Followed {
   readonly target: Target;
-  /** The entries beside the reference. Missing for a text. */
-  readonly beside?: ObjectNode;
+  /** Whether it has other entries beside the reference. */
+  readonly isMixed: boolean;
   /** What it leads to, with the entries beside the reference. The same node each time. */
   readonly whole: Node;
 }
@@ -157,12 +182,10 @@ function follower(graph: ApiGraph): (node: Node) => Followed | undefined {
   const find = (node: Node): Followed | undefined => {
     const target = targetOf(node);
     if (target !== undefined && !ends(target.node)) return undefined;
-    if (target === undefined || node.kind !== "object") return target && { target, whole: target.node };
-    const beside: ObjectNode = { ...node, entries: node.entries.filter((e) => e.key !== "$ref") };
-    const names = new Set(beside.entries.map((e) => e.key));
-    const isMixed = names.size > 0 && target.node.kind === "object";
-    const own = (entries: readonly Entry[]) => entries.filter((e) => !names.has(e.key));
-    return { target, beside, whole: isMixed ? { ...target.node, entries: [...own((target.node as ObjectNode).entries), ...beside.entries] } as ObjectNode : target.node };
+    if (target === undefined || node.kind !== "object" || node.entries.length === 1 || target.node.kind !== "object") return target && { target, isMixed: false, whole: target.node };
+    const beside = node.entries.filter((e) => e.key !== "$ref");
+    const names = new Set(beside.map((e) => e.key));
+    return { target, isMixed: true, whole: { ...target.node, entries: [...target.node.entries.filter((e) => !names.has(e.key)), ...beside] } };
   };
   return (node) => {
     // Most texts name nothing, and there are many
@@ -172,11 +195,14 @@ function follower(graph: ApiGraph): (node: Node) => Followed | undefined {
   };
 }
 
+/** Written in another way, such as 0x10, only its value is known. */
+const isSameNumber = (a: string | undefined, b: string | undefined) => a === undefined || b === undefined || a === b;
+
 /** A number as it is written, without what makes no difference: `Number` rounds a large one. */
-function numberOf(graph: ApiGraph, { range }: Node): string | undefined {
+function numberOf(graph: ApiGraph, { value, range }: ScalarNode): string | undefined {
+  if (typeof value !== "number") return undefined;
   const text = graph.documents.get(range.file)?.text.slice(range.start, range.end) ?? "";
   const [, sign = "", whole = "", rest = "", exponent = "0"] = /^([+-]?)(\d*)(?:\.(\d*))?(?:e([+-]?\d+))?$/i.exec(text) ?? [];
-  // Written in another way, such as 0x10
   if (whole === "" && rest === "") return undefined;
   const digits = `${whole}${rest}`.replace(/^0+/, "");
   let end = digits.length;

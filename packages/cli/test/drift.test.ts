@@ -12,7 +12,7 @@ import { graphqlPack } from "@apiward/format-graphql";
 import { openapiPack } from "@apiward/format-openapi";
 import { compareWithPublished, DriftProblem, driftText, fetchPublished } from "../src/drift.ts";
 import { differentPlaces } from "../src/drift-places.ts";
-import { quick } from "./slow-input.ts";
+import { cpuTime, quick } from "./slow-input.ts";
 
 const MAIN = fileURLToPath(new URL("../src/main.ts", import.meta.url));
 const dir = mkdtempSync(join(tmpdir(), "apiward-drift-"));
@@ -31,6 +31,13 @@ const compare = (published: unknown, reviewed: Record<string, unknown> = { "a.js
     new MemoryHost(Object.fromEntries(Object.entries(reviewed).map(([name, doc]) => [`mem:///${name}`, JSON.stringify(doc)]))),
     { today: "2026-01-01", root: "mem:///" },
   );
+/** Like `quick`, for what isn't done when it returns. */
+const quickly = async (what: string, run: () => Promise<unknown>, most = 1000) => {
+  const start = cpuTime();
+  await run();
+  const ms = cpuTime() - start;
+  assert.ok(ms < most, `${what}: ${ms.toFixed(0)} ms`);
+};
 const problem = (about: RegExp) => (err: unknown) => err instanceof DriftProblem && about.test(err.message);
 
 /** Not `spawnSync`: the server that it asks is in this process. */
@@ -131,6 +138,26 @@ describe("what is published is what was reviewed", () => {
       assert.equal((await compare(api({ ...pets(dog), discriminator: { propertyName: "kind", mapping: { dog: "#/components/schemas/Cat" } } }, { components: { schemas: { Dog: X, Cat: { type: "integer" } } } }), split)).same, false);
     });
 
+    it("and a component is there that nothing leads to", async () => {
+      // The reviewed one has the same text, which leads nowhere there
+      const S = "#/components/schemas/S";
+      const split = { "a.json": api({ $ref: "x.json" }, { "x-t": S }), "x.json": X };
+      assert.deepEqual((await compare(api(X, { "x-t": S, components: { schemas: { S: { type: "integer" } } } }), split)).places, { count: 1, first: ["/components/schemas/S"] });
+    });
+
+    it("and one place is counted once, however many references lead to it", async () => {
+      const doc = (type: string, z: object) => api({ oneOf: [{ $ref: "#/components/schemas/X" }, { $ref: "#/components/schemas/X", description: "D" }] }, { components: { schemas: { X: { type }, Z: z } } });
+      const { places } = await compare(doc("integer", X), { "a.json": doc("string", { $ref: "x.json" }), "x.json": X });
+      assert.deepEqual([places.count, places.first.length], [1, 1]);
+    });
+
+    it("and what is beside a reference is beside another one", async () => {
+      const split = { "a.json": api({ $ref: "m.json" }), "m.json": { $ref: "x.json", description: "D" }, "x.json": X };
+      const published = (description: string) => api({ $ref: "#/components/schemas/x", description }, { components: { schemas: { x: X } } });
+      assert.equal((await compare(published("D"), split)).same, true);
+      assert.equal((await compare(published("E"), split)).same, false);
+    });
+
     it("and the entries beside a reference count", async () => {
       const split = { "a.json": api({ $ref: "x.json", description: "own" }), "x.json": X };
       assert.equal((await compare(api({ ...X, description: "own" }), split)).same, true);
@@ -229,6 +256,21 @@ describe("places with another value", () => {
     for (const [a, b] of [["1", "1.0"], ["100", "1e2"], ["1.50", "15E-1"], ["0", "0.0"], ["9223372036854775807", "9.223372036854775807e18"]] as const) assert.equal(await same(a, b), true, `${a} ${b}`);
   });
 
+  it("aren't what YAML writes in its own way", async () => {
+    const yaml = (more: string) => `openapi: 3.1.0\ninfo: { title: A, version: "1" }\npaths: {}\n${more}`;
+    const same = async (reviewed: string, more: object) => {
+      const { paths: _, ...rest } = api(undefined, more);
+      const host = new MemoryHost({ "mem:///a.yaml": yaml(reviewed) });
+      return (await compareWithPublished({ id: "a", entry: "mem:///a.yaml" }, { url: URL_, text: JSON.stringify({ ...rest, paths: {} }), digest: "" }, [openapiPack], host, { today: "2026-01-01", root: "mem:///" })).same;
+    };
+    assert.deepEqual([await same("x-a: 0x10", { "x-a": 16 }), await same("x-a: 0o20", { "x-a": 16 }), await same("x-a: 0x10", { "x-a": 17 })], [true, true, false]);
+    const [n, m] = [{ b: 1, c: 1 }, { c: 2, d: 2 }];
+    const merged = "x-n: &n { b: 1, c: 1 }\nx-m: &m { c: 2, d: 2 }\nx-a: { <<: [*n, *m], b: 3 }";
+    assert.equal(await same(merged, { "x-n": n, "x-m": m, "x-a": { b: 3, c: 1, d: 2 } }), true);
+    assert.equal(await same(merged, { "x-n": n, "x-m": m, "x-a": { b: 1, c: 1, d: 2 } }), false);
+    assert.equal(await same('x-a: { "<<": { b: 1 } }', { "x-a": { b: 1 } }), false);
+  });
+
   it("are found quickly in a hostile description", async () => {
     const range = { file: "mem:///a", start: 0, end: 0 };
     const nested = (end: number) => {
@@ -239,23 +281,39 @@ describe("places with another value", () => {
     const wide = (by: number): Node => ({ kind: "object", entries: Array.from({ length: 100_000 }, (_, i) => ({ key: `k${i}`, keyRange: range, value: { kind: "scalar", value: i + by, range } })), range });
     const graph = (root: Node): ApiGraph => ({ entry: { uri: "mem:///a", text: "", root }, documents: new Map(), diagnostics: [], resolve: () => undefined });
     for (const follow of [true, false]) {
-      await quick("deep", () => assert.equal(differentPlaces(graph(nested(1)), graph(nested(2)), follow).count, 1));
-      await quick("wide", () => assert.equal(differentPlaces(graph(wide(0)), graph(wide(1)), follow).count, 100_000));
+      quick("deep", () => assert.equal(differentPlaces(graph(nested(1)), graph(nested(2)), follow).count, 1));
+      quick("wide", () => assert.equal(differentPlaces(graph(wide(0)), graph(wide(1)), follow).count, 100_000));
     }
+  });
+
+  it("are found quickly below a long path", async () => {
+    const range = { file: "mem:///a", start: 0, end: 0 };
+    const object = (entries: [string, Node][]): Node => ({ kind: "object", entries: entries.map(([key, value]) => ({ key, keyRange: range, value })), range });
+    const deep = (names: number) => {
+      let node = object(Array.from({ length: names }, (_, i) => [`k${i}`, object([])]));
+      for (let i = 0; i < 2000; i++) node = object([["a", node]]);
+      return { entry: { uri: "mem:///a", text: "", root: node }, documents: new Map(), diagnostics: [], resolve: () => undefined };
+    };
+    const [a, b] = [deep(0), deep(50_000)];
+    quick("long path", () => assert.equal(differentPlaces(a, b, true).count, 50_000));
   });
 
   it("don't need a deep stack for aliases in aliases", async () => {
     const levels = Array.from({ length: 20 }, (_, i) => `  k${i}: &a${i} ${"[".repeat(900)}${i === 0 ? "1" : `*a${i - 1}`}${"]".repeat(900)}`).join("\n");
     const text = `openapi: 3.1.0\ninfo: { title: A, version: "1" }\npaths: {}\nx-a:\n${levels}\n`;
     const split = { "a.json": api({ $ref: "x.json" }), "x.json": { type: "string" } };
-    for (const reviewed of [undefined, split]) await quick("aliases", async () => assert.equal((await compare(text, reviewed)).same, false));
+    for (const reviewed of [undefined, split]) await quickly("aliases", async () => assert.equal((await compare(text, reviewed)).same, false));
   });
 
   it("are found quickly where references lead in circles", async () => {
     // Each round of the reviewed one meets another schema of the published one
     const ring = (n: number, name: string) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`${name}${i}`, { type: "object", properties: { a: { $ref: `#/components/schemas/${name}${(i + 1) % n}` }, b: { $ref: `#/components/schemas/${name}${(i * 7 + 3) % n}` } } }]));
     const doc = (n: number, name: string, more: object = {}) => api({ $ref: `#/components/schemas/${name}0` }, { components: { schemas: { ...ring(n, name), ...more } } });
-    await quick("circles", async () => assert.equal((await compare(doc(1500, "B"), { "a.json": doc(7, "A", { X: { $ref: "x.json" } }), "x.json": {} })).same, false));
+    const reviewed = { "a.json": doc(101, "A", { X: { $ref: "x.json" } }), "x.json": {} };
+    // More pairs than anybody needs: it gives up before they fill the memory
+    const many = JSON.stringify(doc(12_000, "B"));
+    await quickly("many pairs", () => assert.rejects(compare(many, reviewed), problem(/in circles in too many ways/)), 8000);
+    await quickly("circles", async () => assert.equal((await compare(doc(1500, "B"), { "a.json": doc(7, "A", { X: { $ref: "x.json" } }), "x.json": {} })).same, false));
   });
 });
 
