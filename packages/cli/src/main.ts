@@ -89,6 +89,8 @@ async function main(argv: string[]): Promise<number> {
       return runDiff(rest, values);
     case "tools":
       return runTools(rest, values);
+    case "drift":
+      return runDrift(rest, values);
     case "access":
       return runAccess(rest, values);
     case "cases":
@@ -162,6 +164,8 @@ interface CheckFlags {
   spec?: string[];
   server?: string;
   proxy?: string;
+  header?: string[];
+  "allow-http"?: boolean;
   "write-baseline"?: boolean;
   to?: string;
   port?: string;
@@ -683,6 +687,48 @@ async function runTools(files: string[], opts: CheckFlags): Promise<number> {
   if (opts.output !== undefined) await writeFile(resolve(cwd, opts.output), out);
   else process.stdout.write(out);
   return sizes.some((s) => s.failed) ? 3 : sizes.some((s) => s.overLimit) ? 1 : 0;
+}
+
+/** Headers that `fetch` leaves out or refuses. */
+const UNSENT = /^(?:host|connection|content-length|expect|keep-alive|te|trailer|transfer-encoding|upgrade)$/i;
+
+/** Whether a published description is the one that was reviewed. */
+async function runDrift(args: string[], opts: CheckFlags): Promise<number> {
+  const format = opts.format ?? "text";
+  if (!["text", "json"].includes(format)) throw new UsageError(`unknown format for drift: ${format}`);
+  const [url, file, ...more] = args;
+  if (url === undefined || more.length > 0) throw new UsageError("drift needs the address of the published description, and the reviewed file or --api <id>");
+  if (file !== undefined && opts.api !== undefined) throw new UsageError("use either a file or --api, not both");
+  const headers: Record<string, string> = {};
+  for (const given of opts.header ?? []) {
+    const [, name, variable] = /^([\w-]+)=(\w+)$/.exec(given) ?? [];
+    // Without what was given: it can be the secret itself
+    if (name !== undefined && UNSENT.test(name)) throw new UsageError(`--header can't set ${name}: Node.js sets it from the address`);
+    if (name === undefined || variable === undefined) throw new UsageError("--header takes <name>=<variable>, such as Authorization=PORTAL_AUTH: the value is read from that environment variable, so that it isn't in the list of processes");
+    const value = process.env[variable];
+    if (value === undefined || value === "") throw new UsageError(`the environment variable that --header ${name}=… names isn't set; it takes the variable's name, not the value itself`);
+    if (/[^\t\x20-\x7e\x80-\xff]/.test(value)) throw new UsageError(`the environment variable ${variable} has a character that a header can't have, such as a line break`);
+    headers[name] = value;
+  }
+  const cwd = process.cwd();
+  const apis = await namedApis(file === undefined ? [] : [file], opts);
+  const [api] = apis;
+  if (api === undefined || apis.length > 1) throw new UsageError("the project has several APIs; say with --api <id> which one is published there");
+  if (api.entry === undefined) throw new UsageError(`${api.id} has no single entry file; name a file to compare with`);
+  const { compareWithPublished, DriftProblem, driftText, fetchPublished } = await import("./drift.ts");
+  let report;
+  try {
+    const published = await fetchPublished(url, { headers, allowHttp: opts["allow-http"] === true });
+    report = await compareWithPublished({ id: api.id, entry: api.entry, format: api.format }, published, packs, host, { today: today(), root: pathToFileURL(cwd).href.replace(/\/?$/, "/") });
+  } catch (err) {
+    if (!(err instanceof DriftProblem)) throw err;
+    process.stderr.write(`apiward: ${visible(err.message)}\n`);
+    return 3;
+  }
+  const out = format === "json" ? `${JSON.stringify({ version: 1, ...report }, null, 2)}\n` : driftText(report);
+  if (opts.output !== undefined) await writeFile(resolve(cwd, opts.output), out);
+  else process.stdout.write(out);
+  return report.same ? 0 : 1;
 }
 
 /** Which credentials each operation asks for. */

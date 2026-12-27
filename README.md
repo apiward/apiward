@@ -70,6 +70,7 @@ npx apiward retirement traffic.har        # who still calls the APIs that you de
 npx apiward attest --base v1.4.0 --output apiward-manifest.json  # write down exactly what passed, for a release
 npx apiward cases openapi.yaml            # requests at the limits of the description, to test the API with
 npx apiward access openapi.yaml           # which operations are public, and which credentials the others need
+npx apiward drift https://api.example.com/openapi.json openapi.yaml   # is what you publish what you reviewed
 npx apiward mcp                           # MCP server that an AI agent starts: check, diff and explain
 npx apiward check --format sarif          # for GitHub code scanning (also: json, junit)
 npx apiward check --fix                   # correct misspelled fields and other clear mistakes

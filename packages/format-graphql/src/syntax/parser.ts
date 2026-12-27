@@ -574,15 +574,16 @@ export class Parser {
 
 /** Parse a GraphQL SDL document into the shared node tree. */
 export function parseGraphql(text: string, uri: string): ParseResult {
-  const parser = new Parser(text, uri);
+  let parser: Parser | undefined;
   try {
+    parser = new Parser(text, uri); // reads the first token
     const root = parser.parseDocument();
     return { doc: { uri, text, root }, diagnostics: parser.diagnostics };
   } catch (err) {
     if (err instanceof SyntaxError) {
       return {
         diagnostics: [
-          ...parser.diagnostics,
+          ...(parser?.diagnostics ?? []),
           { ruleId: "graphql/syntax", uri, message: err.message, start: err.start, end: err.end },
         ],
       };

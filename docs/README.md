@@ -18,6 +18,7 @@
 - [Prove what passed](attest.md): a manifest for a release, and whether the files that you deploy are the same
 - [Test cases from a contract](cases.md): requests at its limits, to test an API with
 - [Who can call what](access.md): which operations are public, and which credentials the others need
+- [What is published](drift.md): whether the description at a public address is the one that you reviewed
 - [Documentation in your own pages](embed.md): your API in three panels, with a mock to try it
 - [Service](service.md): the checks over HTTP, for other systems such as a gateway pipeline
 - [Gateways](gateways.md): checking APIs before they reach a gateway, and [the rules for Kong](kong.md)

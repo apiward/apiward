@@ -174,6 +174,22 @@ export const COMMANDS: Readonly<Record<string, CommandHelp>> = {
     exit: "0 the files are the same · 1 they are not · 3 tool or input error, or not a manifest",
     guide: "attest.md",
   },
+  drift: {
+    takes: "<url> [file]",
+    short: "Whether a published description is the one you reviewed",
+    about: "Fetches the description that a portal, a gateway or the API itself publishes, and compares it with your file.\nRedirects aren't followed, and files that it refers to aren't fetched.",
+    options: [
+      ["--api <id>", "Compare with this API from .apiward.yaml, instead of a file"],
+      ["--header <name>=<variable>", "Send this header, with its value from an environment variable, such as\nAuthorization=PORTAL_AUTH (repeatable)"],
+      ["--allow-http", "Also take an http:// address of another computer"],
+      ["--format <text|json>", "Output format (default: text)"],
+      TO_FILE,
+      CONFIG,
+    ],
+    examples: [["apiward drift https://api.example.com/openapi.json openapi.yaml", "After a deployment, or every night"]],
+    exit: "0 the same · 1 it differs · 3 it can't be fetched or read, or a config error",
+    guide: "drift.md",
+  },
   access: {
     takes: "[files...]",
     short: "Which operations are public, and what the others need",
