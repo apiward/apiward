@@ -6,7 +6,7 @@
 import { readFileSync } from "node:fs";
 import { matchesGlob, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { CONFIG_FILES, loadConfig, MemoryHost, type ConfigError, type ProjectConfig } from "@apiward/engine";
+import { formatOf, CONFIG_FILES, loadConfig, MemoryHost, type ConfigError, type ProjectConfig } from "@apiward/engine";
 import { failedRules, gateFor } from "../gate.ts";
 import type { PackFiles } from "../packs.ts";
 import { ConfigProblem, prepareProject } from "../project.ts";
@@ -128,7 +128,7 @@ async function load(files: ReadonlyMap<string, string>, snapshot: Snapshot): Pro
     const { config: read, errors } = loadConfig(files.get(path) as string, pathToFileURL(path).href, { settingsOnly: true });
     if (read === undefined) throw new ConfigProblem(errors);
     verifyEngine(read);
-    const config: ProjectConfig = { ...read, apis: read.apis.map(({ entry: _entry, files: _files, ...api }) => api) };
+    const config: ProjectConfig = { ...read, apis: read.apis.map(({ entry, files, ...api }) => ({ ...api, ...(entry !== undefined || files !== undefined ? { format: formatOf({ ...api, entry, files }) } : {}) })) };
     const memory: PackFiles = {
       read: (p) => files.get(p),
       glob: async (patterns, dir) => [...files.keys()].map((p) => relative(dir, p).split(sep).join("/")).filter((p) => !p.startsWith("../") && patterns.some((g) => matchesGlob(p, g.replace(/^\.\//, "")))),

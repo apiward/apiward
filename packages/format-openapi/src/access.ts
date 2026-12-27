@@ -9,6 +9,7 @@ import type { Family } from "./types.ts";
 const MOST_OPERATIONS = 50_000;
 const MOST_NAMES = 2_000_000;
 const MOST_BESIDE = 20;
+const MOST_METHOD = 50;
 
 export function accessOf(graph: ApiGraph, family: Family, visitor?: AccessVisitor): ApiAccess {
   const places = new Places(graph, family);
@@ -22,12 +23,19 @@ export function accessOf(graph: ApiGraph, family: Family, visitor?: AccessVisito
   };
   /** Scopes and schemes that were read. With YAML aliases, a short file can have endlessly many. */
   let names = 0;
-  const wrong = (what: string) => void problems.add(`${what}, so the list can be wrong; apiward check says where`);
+  let isUnsure = false;
+  const wrong = (what: string) => {
+    isUnsure = true;
+    problems.add(`${what}, so the list can be wrong; apiward check says where`);
+  };
+  /** Requirements that couldn't be read completely. */
+  const unsure = new Set<number>();
 
   const wayOf = (way: object): AccessWay =>
     Object.entries(way).map(([scheme, scopes]) => {
       if (!schemes.has(scheme)) schemes.set(scheme, aboutScheme(schemeOf(places, scheme)));
       const texts = Array.isArray(scopes) ? scopes.filter((s) => typeof s === "string") : [];
+      if (schemes.get(scheme) === null) isUnsure = true;
       names += 1 + texts.length;
       if (!Array.isArray(scopes) || texts.length < scopes.length) wrong("the scopes of a security scheme aren't a list of texts");
       return { scheme, scopes: texts };
@@ -51,10 +59,12 @@ export function accessOf(graph: ApiGraph, family: Family, visitor?: AccessVisito
   const requirementOf = (security: unknown): number => {
     const before = known.get(security);
     if (before !== undefined) return before;
+    isUnsure = false;
     const found = read(security);
-    const key = JSON.stringify(found);
+    const key = JSON.stringify([isUnsure, found]);
     const at = byText.get(key) ?? requirements.push(found) - 1;
     byText.set(key, at);
+    if (isUnsure) unsure.add(at);
     known.set(security, at);
     return at;
   };
@@ -69,56 +79,76 @@ export function accessOf(graph: ApiGraph, family: Family, visitor?: AccessVisito
 
   const own = (place: Place) => (isObj(place.value) ? place.value["security"] : undefined);
   /** By the path item, which thousands of paths can share. */
-  const methods = new Map<unknown, readonly (readonly [string, Place])[]>();
+  const items = new Map<unknown, { readonly operations: ReadonlyMap<string, Place>; readonly unclear: readonly string[] }>();
   const operationsOf = (item: Place) => {
-    const found = methods.get(item.value) ?? [...new Map(operationsIn(places, item, family))];
-    methods.set(item.value, found);
+    const before = items.get(item.value);
+    if (before !== undefined) return before;
+    const operations = new Map<string, Place>();
+    const unclear = new Set<string>();
+    for (const [method, place] of operationsIn(places, item, family)) {
+      // `additionalOperations` can't have what has a field of its own
+      if (operations.has(method)) unclear.add(method);
+      else operations.set(method, place);
+      if (!isObj(place.value) || place.value["$ref"] !== undefined) unclear.add(method);
+    }
+    const more = family === "3.2" && isObj(item.value) ? item.value["additionalOperations"] : undefined;
+    if (more !== undefined && !isObj(more)) unclear.add("additionalOperations");
+    if (isObj(more)) for (const [method, value] of Object.entries(more)) if (!operations.has(method) || (isObj(value) && value["$ref"] !== undefined)) unclear.add(method);
+    const found = { operations, unclear: [...unclear] };
+    items.set(item.value, found);
     return found;
   };
+  /** Names of methods for people: they can have any length. */
+  const listOf = (methods: readonly string[]) => `${methods.slice(0, MOST_BESIDE).map((m) => (m.length > MOST_METHOD ? `${m.slice(0, MOST_METHOD)}…` : m)).join(", ")}${methods.length > MOST_BESIDE ? ", …" : ""}`;
+  const few = (methods: readonly string[]) => (methods.length > MOST_BESIDE ? undefined : methods);
   const operations: AccessOperation[] = [];
-  let isPartial = false;
+  /** Operations that aren't listed because there are too many. */
+  let more = 0;
   const isFull = () => operations.length >= MOST_OPERATIONS || names > MOST_NAMES;
   const written = places.at(places.root, "paths");
   if (written === undefined && isObj(places.root.value) && places.root.value["paths"] !== undefined) unlisted("the paths can't be read, so they aren't listed");
   for (const [path, value] of Object.entries(isObj(written?.value) ? written.value : {})) {
     if (path.startsWith("x-")) continue;
-    if (isFull()) {
-      isPartial = true;
-      break;
-    }
     const item = path.startsWith("/") ? places.at(written, path) : undefined;
     if (item === undefined) {
       unlisted(`the operations of ${path} can't be read, so they aren't listed`, path);
       continue;
     }
-    const unclear: string[] = [];
-    for (const [method, place] of operationsOf(item)) {
+    const found = operationsOf(item);
+    if (isFull()) {
+      more += found.operations.size;
+      continue;
+    }
+    const unread: string[] = [];
+    let n = 0;
+    for (const [method, place] of found.operations) {
       if (isFull()) {
-        isPartial = true;
+        more += found.operations.size - n;
         break;
       }
-      if (!isObj(place.value) || place.value["$ref"] !== undefined) unclear.push(method);
+      n++;
       const id = text(place, "operationId");
       const said = own(place);
       const requirement = requirementOf(said === undefined ? own(places.root) : said);
+      if (unsure.has(requirement)) unread.push(method);
       const required = requirements[requirement] as AccessRequirement;
       const operation = { ...(id !== undefined ? { id } : {}), method, path, access: required.access, requirement, inherited: said === undefined };
       operations.push(operation);
       visitor?.operation(operation, required, { uri: place.uri, pointer: said === undefined ? place.pointer : [...place.pointer, "security"], tags: tagsOf(place) });
     }
-    // Some tools follow the reference
-    if (unclear.length > 0) unlisted(`what these of ${path} ask for can't be read, as they aren't objects or have a $ref: ${unclear.slice(0, MOST_BESIDE).join(", ")}${unclear.length > MOST_BESIDE ? ", …" : ""}`, path, unclear.length > MOST_BESIDE ? undefined : unclear);
+    // The list has the reasons already
+    if (unread.length > 0) visitor?.unlisted(`the security of some operations of ${path} can't be read: ${listOf(unread)}`, path, few(unread));
+    if (found.unclear.length > 0) unlisted(`nobody can tell what some operations of ${path} ask for, because of their method or a $ref: ${listOf(found.unclear)}`, path, few(found.unclear));
     // Tools disagree on what is next to a reference, and there can be several one after the other
     const beside: string[] = [];
     let at: Place | undefined = { uri: written?.uri ?? "", pointer: [...(written?.pointer ?? []), path], value };
     for (let hops = 0; at !== undefined && isObj(at.value) && typeof at.value["$ref"] === "string" && hops < 32; hops++) {
-      beside.push(...operationsOf(at).slice(0, MOST_BESIDE + 1).map(([method]) => method));
+      beside.push(...[...operationsOf(at).operations.keys()].slice(0, MOST_BESIDE + 1));
       at = places.resolve(at.uri, at.value["$ref"], at.pointer);
     }
-    const isCut = beside.length > MOST_BESIDE;
-    if (beside.length > 0) unlisted(`${path} has a $ref and operations next to it, which aren't listed: ${beside.slice(0, MOST_BESIDE).join(", ")}${isCut ? ", …" : ""}`, path, isCut ? undefined : beside);
+    if (beside.length > 0) unlisted(`${path} has a $ref and operations next to it, which aren't listed: ${listOf(beside)}`, path, few(beside));
   }
-  if (isPartial) unlisted("the API is too large, so not all of its operations are listed");
+  if (more > 0) unlisted(`the API is too large, so ${more.toLocaleString("en-US")} of its operations aren't listed`);
   for (const [name, scheme] of schemes) if (scheme === null) problems.add(`there is no security scheme ${JSON.stringify(name)}`);
   return { operations, requirements, schemes: Object.fromEntries(schemes), problems: [...problems] };
 }

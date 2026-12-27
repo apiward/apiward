@@ -39,10 +39,13 @@ export function accessPolicy(classes: readonly AccessClass[], read: FormatPack["
         const { graph } = ctx;
         const mine = all.filter((c) => c.apis === undefined || c.apis.some((pattern) => fitsName(pattern, ctx.api.id)));
         let left = MOST_REPORTED;
+        let more = 0;
         const report = (uri: string, pointer: readonly PointerSegment[], message: string) => {
-          if (left <= 0) return;
-          left -= message.length + pointer.reduce((n: number, s) => n + String(s).length, 0);
-          if (left <= 0) [uri, pointer, message] = [graph.entry?.uri ?? "", ["paths"], "The access policy found more than can be reported"];
+          if (left > 0) left -= message.length + pointer.reduce((n: number, s) => n + String(s).length, 0);
+          if (left <= 0) return void more++;
+          add(uri, pointer, message);
+        };
+        const add = (uri: string, pointer: readonly PointerSegment[], message: string) => {
           const doc = graph.documents.get(uri) ?? graph.entry;
           const node = doc && at(doc.root, pointer.slice(0, -1));
           if (doc === undefined) return;
@@ -91,6 +94,8 @@ export function accessPolicy(classes: readonly AccessClass[], read: FormatPack["
             report(graph.entry?.uri ?? "", ["paths"], `The access policy can't be checked everywhere: ${problem}`);
           },
         });
+        // The number makes it another problem for a baseline once there are others
+        if (more > 0) add(graph.entry?.uri ?? "", ["paths"], `The access policy has ${more.toLocaleString("en-US")} more problems than can be listed`);
       },
     }),
   };

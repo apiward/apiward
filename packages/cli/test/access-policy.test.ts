@@ -95,7 +95,13 @@ describe("the access policy", () => {
     assert.equal(found.length, 2);
     // Some tools follow it
     const operation = await messages([{ name: "rest", needs: "credentials" }], api({ "/ref": { get: { $ref: "op.json" } } }, { security: [{ key: [] }] }), "shop", { "op.json": op([]) });
-    assert.equal(operation.filter((m) => /what these of \/ref ask for can't be read.*: GET/.test(m)).length, 1, operation.join("\n"));
+    assert.equal(operation.filter((m) => /what some operations of \/ref ask for.*: GET/.test(m)).length, 1, operation.join("\n"));
+    // What can only be read in part
+    const unclear = async (item: object) => (await messages([{ name: "rest", needs: "credentials" }], { ...api({ "/a": item }), openapi: "3.2.0" })).filter((m) => /nobody can tell|can't be read/.test(m)).map((m) => m.split(": ").at(-1));
+    assert.deepEqual(await unclear({ get: op([{ key: [] }]) }), []);
+    for (const security of [[{ key: [] }, null], [{ typo: [] }], [{ key: "read" }]]) assert.deepEqual(await unclear({ get: op(security), post: op([{ key: [] }]) }), ["GET"], JSON.stringify(security));
+    assert.deepEqual(await unclear({ get: op([{ key: [] }]), additionalOperations: { GET: op([{ key: [] }]), COPY: { $ref: "gone.json" }, "A B": op([]) } }), ["GET, COPY, A B"]);
+    assert.ok((await reported([{ name: "rest", needs: "credentials" }], { ...api({ "/a": { get: op([]), additionalOperations: { GET: op([{ key: [] }]) } } }), openapi: "3.2.0" })).includes("GET /a"));
     // Next to the second of two references
     const chain = await messages([{ name: "rest", needs: "credentials" }], api({ "/a": { $ref: "p.json" } }), "shop", { "p.json": { $ref: "q.json", post: op([]) }, "q.json": { get: op([{ key: [] }]) } });
     assert.deepEqual(chain.map((m) => /next to it, which aren't listed: POST/.test(m)), [true]);
@@ -121,7 +127,11 @@ describe("the access policy", () => {
     const rule = accessPolicy([{ name: "rest", needs: "credentials" }], openapiPack.access);
     let last = "";
     quick("shared operations", () => rule.create({ graph, api: { id: "a", format: "openapi", version: "3.2.0" }, reportAt: (_d: unknown, _p: unknown, _n: unknown, message: string) => void (last = message) } as never).end?.());
-    assert.match(last, /can't be checked everywhere: the API is too large/);
+    assert.match(last, /can't be checked everywhere: the API is too large, so 99,950,000 of its operations aren't listed/);
+    // A long name of a method, for thousands of paths
+    const named = { ...shared, components: { securitySchemes, pathItems: { x: { additionalOperations: { ["M".repeat(1_000_000)]: 1 } } } } };
+    const long = await openapiPack.assemble("mem:///a.json", new MemoryHost({ "mem:///a.json": JSON.stringify(named) }));
+    quick("a long method", () => assert.ok(openapiPack.access!(long, "3.2.0").problems.every((p) => p.length < 300)));
   });
 
   it("takes all that fit, and no more", async () => {
@@ -137,7 +147,7 @@ describe("the access policy", () => {
     const found: string[] = [];
     quick("a long path", () => rule.create({ graph, api: { id: "a", format: "openapi", version: "3.2.0" }, reportAt: (_d: unknown, _p: unknown, _n: unknown, message: string) => void found.push(message) } as never).end?.());
     assert.ok(found.length < 100 && found.every((m) => m.length < 500), `${found.length}`);
-    assert.match(found.at(-1) ?? "", /found more than can be reported/);
+    assert.match(found.at(-1) ?? "", /^The access policy has [\d,]+ more problems than can be listed/);
   });
 
   it("takes no longer with patterns and descriptions made for that", async () => {

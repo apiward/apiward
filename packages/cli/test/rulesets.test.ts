@@ -270,6 +270,8 @@ describe("rule sets in the service", () => {
     const unchecked = async (api: string) => (await named("/v1/precheck", { spec: open, api })).body;
     assert.deepEqual([(await unchecked("shop")).notChecked, (await unchecked("shpo")).notChecked], [["breaking-changes"], ["breaking-changes", "access-policy"]]);
     assert.match((await unchecked("shpo")).report, /"shpo" isn't an API of the config here/);
+    const graphql = await named("/v1/rules/test", { rules: "extends: []\napis: { g: { files: [g.graphql], gate: { mandatory: [apiward/access-policy] } } }\naccess: { rest: { needs: credentials } }\n", specs: [{ api: "shop", spec: open }] });
+    assert.match(JSON.stringify(graphql.body), /checks nothing for GraphQL/);
     // One without a name doesn't stop a try of new rules
     const tried = await named("/v1/rules/test", { rules: "extends: []\n", specs: [{ spec: open }, { api: "shop", spec: open }] });
     assert.equal(tried.status, 200, JSON.stringify(tried.body));
