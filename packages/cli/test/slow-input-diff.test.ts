@@ -142,11 +142,20 @@ describe("text made to be slow: changes", () => {
     }
   });
 
-  it("a path item of Swagger 2.0 with hundreds of thousands of form fields", async () => {
-    const field = (i: number) => ({ name: `f${i}`, in: "formData", type: "string" });
-    const load = (title: string) => openapiPack.assemble("mem:///a.json", new MemoryHost({ "mem:///a.json": JSON.stringify({ swagger: "2.0", info: { title, version: "1" }, paths: { "/p": { parameters: Array.from({ length: 200_000 }, (_, i) => field(i)), post: { responses: {} } } } }) }));
-    const [before, after] = [await load("A"), await load("B")];
-    const { changes } = quick("form fields", () => diffApis(before, after, openapiPack), 5000);
-    assert.deepEqual(changes, []);
+  it("a path item of Swagger 2.0 with a huge number of parameters", async () => {
+    const each = (n: number, make: (i: number) => object) => Array.from({ length: n }, (_, i) => make(i));
+    const field = (name: string) => ({ name, in: "formData", type: "string" });
+    const load = (title: string, paths: object) => openapiPack.assemble("mem:///a.json", new MemoryHost({ "mem:///a.json": JSON.stringify({ swagger: "2.0", info: { title, version: "1" }, paths }) }));
+    const shapes: Record<string, object> = {
+      "more than a call can have arguments": { "/p": { parameters: [{ name: "b", in: "body", schema: {} }, ...each(200_000, () => ({}))], post: { responses: {} } } },
+      "form fields of the path and of the operation": { "/p": { parameters: each(20_000, (i) => field(`f${i}`)), post: { parameters: each(20_000, (i) => field(`g${i}`)), responses: {} } } },
+    };
+    for (const [what, paths] of Object.entries(shapes)) {
+      const [before, after] = [await load("A", paths), await load("B", paths)];
+      const start = cpuTime();
+      const { changes } = quick(what, () => diffApis(before, after, openapiPack), 5000);
+      if (process.env["SHOW"]) console.log(what, Math.round(cpuTime() - start));
+      assert.deepEqual(changes, [], what);
+    }
   });
 });

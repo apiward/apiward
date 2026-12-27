@@ -35,9 +35,14 @@ interface Listed {
   readonly part?: number;
 }
 
-const partOfBodies = new WeakMap<Node, number>();
-/** The last part of the path item that the body of an operation comes from; -1 if that is the operation. */
-export const partOfBody = (body: Node | undefined): number => (body && partOfBodies.get(body)) ?? -1;
+type IsKnown = (part: number, name: string) => boolean;
+const bodiesOfParts = new WeakMap<Node, (isKnown: IsKnown) => Node | undefined>();
+/** The body of an operation, from only some of the parts of its path item. */
+export function knownBodyOf(body: Node, isKnown: IsKnown): Node | undefined {
+  const make = bodiesOfParts.get(body);
+  return make === undefined ? body : make(isKnown);
+}
+const nameOf = (p: Listed) => getString(p.target?.node, "name") ?? "";
 
 type Field = readonly [key: string, value: Node | undefined];
 
@@ -227,7 +232,7 @@ class Converter {
   private pathItem(use: Located): Node {
     const item = this.follow(use);
     const parts = partsOf(this.graph, use);
-    if (parts.length > 1 || (item === undefined && operationsOf(use.node, "2.0").length > 0)) return this.joined(use, parts);
+    if (parts.length > 1 || (item === undefined && operationsOfParts(parts, "2.0").length > 0)) return this.joined(use, parts);
     if (item === undefined) return this.lost(use);
     const shared = this.parameters(item);
     const node = this.object(item, [
@@ -284,8 +289,7 @@ class Converter {
     if (op.node.kind !== "object") return op.node;
     const own = this.parameters(op);
     const body = this.requestBody(op, own, shared);
-    const isBody = own.some(({ target }) => getString(target?.node, "in") === "body");
-    if (body !== undefined && !isBody) partOfBodies.set(body, shared.reduce((last, p) => Math.max(last, p.part ?? -1), -1));
+    if (body !== undefined && shared.some((p) => p.part !== undefined)) bodiesOfParts.set(body, (isKnown) => this.requestBody(op, own, shared.filter((p) => isKnown(p.part ?? -1, nameOf(p)))));
     return this.object(op, [
       ["operationId", this.keep(child(op, "operationId"))],
       ["summary", this.keep(child(op, "summary"))],
@@ -393,20 +397,20 @@ class Converter {
       ]);
       return target === use ? node : this.reference(use, node);
     }
-    const name = (p: Listed) => getString(p.target?.node, "name") ?? "";
     const mine = own.filter(isIn("formData"));
-    const form = [...shared.filter(isIn("formData")).filter((p) => !mine.some((m) => name(m) === name(p))), ...mine];
+    const names = new Set(mine.map(nameOf));
+    const form = [...shared.filter(isIn("formData")).filter((p) => !names.has(nameOf(p))), ...mine];
     if (form.length === 0) return undefined;
     const origin = (form[0] as Listed).use;
     const required = form.filter((p) => isTrue(get(p.target?.node, "required")));
     const schema = this.object(origin, [
       ["type", this.scalar(origin, "object")],
-      ["required", required.length > 0 ? this.list(origin, required.map((p) => this.scalar(p.use, name(p)))) : undefined],
-      ["properties", this.object(origin, form.map((p) => [name(p), p.target && this.formField(p.target)]))],
+      ["required", required.length > 0 ? this.list(origin, required.map((p) => this.scalar(p.use, nameOf(p)))) : undefined],
+      ["properties", this.object(origin, form.map((p) => [nameOf(p), p.target && this.formField(p.target)]))],
     ]);
     const encoding = this.object(origin, form.map((p) => {
       const style = p.target === undefined ? [] : this.listStyle(p.target, "form");
-      return [name(p), p.target && style.length > 0 ? this.object(p.target, style) : undefined];
+      return [nameOf(p), p.target && style.length > 0 ? this.object(p.target, style) : undefined];
     }));
     const types = consumes.filter((t) => FORM.test(t.name));
     const media = types.length > 0 ? types : [{ name: UNKNOWN_MEDIA_TYPE, at: origin }];

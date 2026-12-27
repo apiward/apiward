@@ -118,4 +118,38 @@ describe("diff: a path item with a $ref and more next to it", () => {
     assert.deepEqual(await changes(swagger("string"), swagger("integer")), [TYPE]);
     assert.deepEqual(await changes(api({ get: null }, { get: op(query("q", "string")) }), api({ get: null }, { get: op(query("q", "integer")) })), [TYPE]);
   });
+
+  it("compares all that could be read in both versions", async () => {
+    const info = { title: "A", version: "1" };
+    const files = (version: object, item: object, target?: object): Files => ({ "a.json": { ...version, info, paths: { "/p": { $ref: "x.json", ...item } } }, ...(target && { "x.json": target }) });
+    const [v2, v32] = [{ swagger: "2.0" }, { openapi: "3.2.0" }];
+    const field = (name: string, type: string, more: object = {}) => ({ in: "formData", name, type, ...more });
+    const post = { post: { consumes: ["multipart/form-data"], responses } };
+    const form = (...parameters: object[]) => ({ parameters });
+    const kinds = async (before: Files, after: Files) => (await changes(before, after)).map((c) => c.split(" ")[0]);
+    // A field next to the reference, or that moved behind it, and a new one that can have been there before
+    const g = field("g", "string", { required: true });
+    assert.deepEqual(await kinds(files(v2, { ...post, ...form(field("f", "string")) }), files(v2, { ...post, ...form(field("f", "integer")) }, form(g))), ["type-changed"]);
+    assert.deepEqual(await kinds(files(v2, { ...post, ...form(field("f", "string")) }), files(v2, post, form(field("f", "integer"), g))), ["type-changed"]);
+    const body = (type: string) => form({ in: "body", name: "b", schema: { type } });
+    assert.deepEqual(await kinds(files(v2, { ...post, ...body("string") }), files(v2, post, body("integer"))), ["type-changed"]);
+    // Servers that were known
+    const server = (name: string) => ({ servers: [{ url: `https://${name}.example` }] });
+    assert.ok((await kinds(files(v32, { get: op(), ...server("a") }), files(v32, { get: op() }, server("b")))).includes("server-removed"));
+    // One more step to the same lost reference
+    const gone = "https://remote.example/y.json";
+    const q = query("q", "string", { required: true });
+    assert.deepEqual(await kinds(files(v32, { $ref: gone, get: op() }), files(v32, { get: op() }, { $ref: gone, parameters: [q] })), ["request-parameter-required-added"]);
+    // A form as the query string can have been there before
+    const search = { name: "s", in: "querystring", required: true, content: { "application/x-www-form-urlencoded": { schema: { type: "object", required: ["q"], properties: { q: { type: "string" } } } } } };
+    assert.deepEqual(await kinds(files(v32, { get: op() }), files(v32, { get: op() }, { parameters: [search] })), []);
+  });
+
+  it("knows how far it could read without anything next to the $ref", async () => {
+    const target = { $ref: "https://remote.example/y.json", get: { ...op(), deprecated: true } };
+    const { "x.json": _, ...without } = api({}, target);
+    assert.deepEqual(await changes(api({}, target), without), ["reference-lost /p"]);
+    const swagger = (type: string): Files => ({ "a.json": { swagger: "2.0", info: { title: "A", version: "1" }, paths: { "/p": { $ref: "x.json" } } }, "x.json": { $ref: "https://remote.example/y.json", get: { parameters: [{ name: "q", in: "query", type }], responses } } });
+    assert.deepEqual(await changes(swagger("string"), swagger("integer")), [TYPE]);
+  });
 });
