@@ -238,8 +238,16 @@ export function hasAnchors(version: string): boolean {
   return /^3\.[1-9]/.test(version);
 }
 
+/** What a discriminator names in other files. `Dog` is the name of a component, and `Dog.yaml` a file. */
+export function mappedFiles(discriminator: Node | undefined): string[] {
+  const mapping = get(discriminator, "mapping");
+  const values = [...(mapping?.kind === "object" ? mapping.entries.map((e) => e.value) : []), get(discriminator, "defaultMapping")];
+  return values.flatMap((v) => (isString(v) && /^[^#]*(?:\/|\.(?:json|ya?ml)(?:#|$))/i.test(v.value) ? [v.value] : []));
+}
+
 /**
- * Every `$ref` string anywhere in a tree (generic scan, no type knowledge), and security schemes named by URI (OAS 3.2).
+ * Every `$ref` string anywhere in a tree (generic scan, no type knowledge), security schemes named by URI (OAS 3.2),
+ * and files that a discriminator names.
  * With `schemas`, every `$dynamicRef` of a schema as well, and the `$id` around a reference counts: `base` is what it
  * makes of `address`, that of the document. In data and extensions both mean nothing.
  */
@@ -262,6 +270,7 @@ function collectRefs(root: Node, schemas: boolean, address: string): { readonly 
         if (e.key === "$ref" && e.value.kind === "scalar" && typeof e.value.value === "string") refs.push({ ref: e.value.value, inExtension, base });
         else if (schemas && !names && !data && !inExtension && e.key === "$dynamicRef" && isString(e.value)) refs.push({ ref: e.value.value, inExtension, base });
         else stack.push({ node: e.value, key: e.key, inExtension: inExtension || ((!names || extended === true) && e.key.startsWith("x-")), names: !names && NAMES.has(e.key), extended: e.key === "responses" && key !== "components", data: data || (!names && DATA.has(e.key)), base });
+        if (e.key === "discriminator" && !names && !data && !inExtension) for (const ref of mappedFiles(e.value)) refs.push({ ref, inExtension, base });
         if (e.key === "security" && e.value.kind === "array") {
           for (const r of e.value.items) if (r.kind === "object") refs.push(...r.entries.map((x) => x.key).filter((k) => k.includes("/")).map((ref) => ({ ref, inExtension })));
         }

@@ -173,12 +173,15 @@ describe("what is published is what was reviewed", () => {
       assert.equal((await compare(published("Dog", { dog: "Dog.json" }), split({ dog: "Dog.json" }))).same, false);
     });
 
-    it("and says which file only a discriminator names", async () => {
+    it("and only a discriminator names a file", async () => {
       const pet = (dog: string) => ({ type: "object", discriminator: { propertyName: "kind", mapping: { dog } } });
-      const split = { "a.json": api({ $ref: "Pet.json" }), "Pet.json": pet("Dog.json"), "Dog.json": { allOf: [{ $ref: "Pet.json" }] } };
-      const Dog = "#/components/schemas/Dog";
-      const published = api({ $ref: "#/components/schemas/Pet" }, { components: { schemas: { Pet: pet(Dog), Dog: { allOf: [{ $ref: "#/components/schemas/Pet" }] } } } });
-      await assert.rejects(compare(published, split), problem(/names Dog\.json only in a discriminator/));
+      const dog = (parent: string, more: object = {}) => ({ allOf: [{ $ref: parent }], ...more });
+      const split = { "a.json": api({ $ref: "Pet.json" }), "Pet.json": pet("Dog.json"), "Dog.json": dog("Pet.json") };
+      const published = (more?: object) => api({ $ref: "#/components/schemas/Pet" }, { components: { schemas: { Pet: pet("#/components/schemas/Dog"), Dog: dog("#/components/schemas/Pet", more) } } });
+      assert.equal((await compare(published(), split)).same, true);
+      assert.deepEqual((await compare(published({ title: "D" }), split)).places.first, ["/components/schemas/Dog/title"]);
+      const { "Dog.json": _, ...without } = split;
+      await assert.rejects(compare(published(), without), problem(/names Dog\.json in a discriminator, which can't be found/));
     });
 
     it("and what is beside a reference doesn't replace what it leads to", async () => {

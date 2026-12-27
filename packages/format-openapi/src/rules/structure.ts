@@ -154,6 +154,8 @@ export function discriminatorPlacement(family: Family): Rule {
           if (!isObject(disc)) return;
           if (["oneOf", "anyOf", "allOf"].some((k) => get(schema, k) !== undefined)) return;
           const n = visit.pointer.length;
+          // Named by its file, or by a key in it
+          if (n <= 1 && visit.doc !== ctx.graph.entry) return;
           // A named component (a possible allOf parent), or a member of a parent's allOf.
           if (n >= 2 && visit.pointer[n - 2] === "schemas") return;
           if (n >= 2 && visit.pointer[n - 2] === "allOf") return;

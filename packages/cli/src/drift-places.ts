@@ -98,7 +98,7 @@ export function differentPlaces(before: ApiGraph, after: ApiGraph, follow: boole
         continue;
       }
       if (a.kind === "scalar" && at?.up?.key === "mapping" && at.up.up?.key === "discriminator") {
-        if (x === undefined && typeof a.value === "string" && /^(?![a-z][a-z\d+.-]*:)[^#]+\.(?:json|ya?ml)(?:#|$)/i.test(a.value)) throw new PlacesProblem(`the reviewed one names ${a.value} only in a discriminator, so that file isn't read`);
+        if (x === undefined && typeof a.value === "string" && /^(?![a-z][a-z\d+.-]*:)[^#]+\.(?:json|ya?ml)(?:#|$)/i.test(a.value)) throw new PlacesProblem(`the reviewed one names ${a.value} in a discriminator, which can't be found`);
         // The same text, but only one leads somewhere
         if (x !== undefined && y === undefined) {
           differs(at, b);

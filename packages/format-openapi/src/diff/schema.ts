@@ -1,4 +1,4 @@
-import { at, detailsOf, DiffProblem, encodePointer, get, matchBy, MOST_DETAIL, PairGuard, PairMemo, toValue, type ApiGraph, type ArrayNode, type ChangeDetails, type Located, type Node, type ObjectNode } from "@apiward/engine";
+import { at, detailsOf, DiffProblem, encodePointer, get, isString, matchBy, MOST_DETAIL, PairGuard, PairMemo, toValue, type ApiGraph, type ArrayNode, type ChangeDetails, type Located, type Node, type ObjectNode } from "@apiward/engine";
 
 import { isOpenApiGraph, isUnchecked, splitRef } from "../assemble.ts";
 
@@ -835,8 +835,8 @@ export class SchemaDiffer {
   }
 
   /**
-   * Changes in schemas that extend a compared one with `allOf`, where its `discriminator` chooses
-   * between them. Nothing has to refer to such a schema, so `compare` doesn't get there.
+   * Changes in schemas that extend a compared one with `allOf`, or that its `mapping` names, where its
+   * `discriminator` chooses between them. Nothing has to refer to such a schema, so `compare` doesn't get there.
    */
   extensions(): { readonly dir: Dir; readonly changes: readonly SchemaChange[] }[] {
     const out: { dir: Dir; changes: SchemaChange[] }[] = [];
@@ -850,6 +850,7 @@ export class SchemaDiffer {
         const now = after.get(name);
         return now === undefined ? [] : [{ name, b: loc, a: now }];
       });
+      own.push(...this.mapped(b, a));
       if (own.length === 0) continue;
       // What changed in the parent has been reported there
       const known = new Set(this.compare(b, a, dir).map(key));
@@ -861,6 +862,18 @@ export class SchemaDiffer {
       }
     }
     return out;
+  }
+
+  /** The schemas that both versions of a `mapping` name for the same value. In other files, nothing else can lead to them. */
+  private mapped(b: Located, a: Located): { readonly name: string; readonly b: Located; readonly a: Located }[] {
+    const [was, is] = [b, a].map(({ node }) => get(get(node, "discriminator"), "mapping"));
+    if (was?.kind !== "object") return [];
+    return was.entries.flatMap(({ key, value }) => {
+      const now = get(is, key);
+      if (!isString(value) || !isString(now) || !/[#/.]/.test(value.value) || !/[#/.]/.test(now.value)) return [];
+      const [from, to] = [this.before.resolve(b.doc, value.value, value), this.after.resolve(a.doc, now.value, now)];
+      return from === undefined || to === undefined ? [] : [{ name: baseName(now.value), b: from, a: to }];
+    });
   }
 
   private readonly families = new WeakMap<Node, Map<Node, { readonly name: string; readonly loc: Located }[]>>();

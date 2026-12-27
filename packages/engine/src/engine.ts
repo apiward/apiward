@@ -497,6 +497,11 @@ function walk(
     }
     const ref = pack.refOf(node);
     if (ref !== undefined) return refer(ref);
+    for (const name of pack.alsoNames?.(node, type) ?? []) {
+      if (graph.resolve(doc, name, node) === undefined) continue; // a rule of the format says so
+      const target = refer(name, "discriminator");
+      if (target !== undefined) frames.push({ target, type: declared, via: undefined, above });
+    }
     count++;
 
     const listeners = byType.get(type);
