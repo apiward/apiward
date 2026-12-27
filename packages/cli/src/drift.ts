@@ -1,13 +1,12 @@
 /** `apiward drift`: whether the description that a portal or an API publishes is the one that was reviewed. */
 import { createHash } from "node:crypto";
-import { diffApis, encodePointer, HostError, visible, type ApiGraph, type DiffResult, type Document, type FormatPack, type Host, type Node, type PointerSegment } from "@apiward/engine";
-import { isOpenApiGraph } from "@apiward/format-openapi";
+import { diffApis, HostError, visible, type ApiGraph, type DiffResult, type FormatPack, type Host, type Node } from "@apiward/engine";
 import { pickPack } from "./diff.ts";
+import { differentPlaces, PlacesProblem, type Places } from "./drift-places.ts";
 
 const LOOPBACK = /^(?:localhost|127(?:\.\d{1,3}){3}|\[::1\])$/;
 const MOST_BYTES = 50 * 1024 * 1024;
 const TIMEOUT_MS = 30_000;
-const SHOWN = 20;
 
 /** Why there is nothing to compare: an address that isn't used, can't be reached, or has something else. */
 export class DriftProblem extends Error {}
@@ -24,14 +23,12 @@ export interface DriftReport {
   readonly api: string;
   readonly url: string;
   readonly digest: string;
-  /** Nothing differs, or only how it is written, such as YAML instead of JSON. */
+  /** Nothing differs, or only how it is written, such as YAML instead of JSON, or one file instead of several. */
   readonly same: boolean;
   /** From the reviewed description to the published one. */
   readonly result: DiffResult;
-  /** The reviewed description has several files. */
-  readonly split: boolean;
-  /** All places with another value, also those that say nothing about compatibility, such as examples. If `split`, only those outside of paths and components. */
-  readonly places: { readonly count: number; readonly first: readonly string[] };
+  /** All places with another content, also those that say nothing about compatibility, such as examples. */
+  readonly places: Places;
 }
 
 export interface FetchOptions {
@@ -108,24 +105,26 @@ export async function compareWithPublished(reviewed: { readonly id: string; read
   };
   // An error page with status 200 isn't an empty API
   const nothing = new DriftProblem(`${published.url} has no ${pack.id} description`);
-  if ((await pickPack([pack], there, undefined, home)) === undefined) throw nothing;
+  if (text !== published.text && (await pickPack([pack], there, reviewed.format, home)) === undefined) throw nothing;
   const [before, after] = [await pack.assemble(reviewed.entry, host), await pack.assemble(home, there)];
   if (after.entry !== undefined && isEmpty(after.entry.root)) throw nothing;
-  // What is in the files of a split description is somewhere else in the published one, so they have to be complete
-  const split = before.documents.size > 1;
   for (const [graph, entry, name] of [[before, reviewed.entry, reviewed.id], [after, home, published.url]] as const) {
     // A repeated key too: some tools take the first value, others the last. The same text has the same mistakes
     const wrong = graph.diagnostics.find((d) => (d.severity ?? "error") === "error" && !(d.uri === entry && graph.documents.has(entry) && text === published.text));
-    const [missing] = split && isOpenApiGraph(graph) ? graph.missing : [];
-    const why = wrong?.message ?? (missing === undefined ? undefined : `it refers to ${missing.split("/").pop()}, ${graph === after ? "which isn't fetched; publish it as one file" : "which doesn't exist"}`);
-    if (why !== undefined) throw new DriftProblem(`${name} can't be read completely, so it can't be compared: ${why}`);
+    if (wrong !== undefined) throw new DriftProblem(`${name} can't be read completely, so it can't be compared: ${wrong.message}`);
   }
-  const places = placesOf(before, after, split);
+  let places: Places;
+  try {
+    places = differentPlaces(before, after, before.documents.size > 1);
+  } catch (err) {
+    if (err instanceof PlacesProblem) throw new DriftProblem(`${reviewed.id} can't be compared with ${published.url}: ${err.message}`);
+    throw err;
+  }
   // With the same content there is nothing to compare, also if a reference leads nowhere in both
-  const compared = diffApis(before, !split && places.count === 0 ? before : after, pack, { lineage: "same-version", today: options.today, root: options.root, descriptions: true });
+  const compared = diffApis(before, places.count === 0 ? before : after, pack, { lineage: "same-version", today: options.today, root: options.root, descriptions: true });
   if (compared.toolErrors.length > 0) throw new DriftProblem(`${reviewed.id} can't be compared with ${published.url}, where "base" is the reviewed description and "new" the published one: ${compared.toolErrors.join("; ")}`);
   const result = { ...compared, changes: compared.changes.map((c) => (c.after?.uri === home ? { ...c, after: { ...c.after, uri: published.url } } : c)) };
-  return { api: reviewed.id, url: published.url, digest: published.digest, same: result.changes.length === 0 && places.count === 0, split, result, places };
+  return { api: reviewed.id, url: published.url, digest: published.digest, same: places.count === 0, result, places };
 }
 
 /**
@@ -138,77 +137,20 @@ function homeOf(entry: string, { url, text }: Published): string {
   return `https://published.invalid${/\.json$/i.test(name) && !isJson ? "/published.yaml" : name.includes(".") ? `/${name}` : new URL(url).pathname}`;
 }
 
-/** Where a split description has references, and a published one what they lead to. */
-const PUT_TOGETHER = new Set(["paths", "webhooks", "components", "definitions", "parameters", "responses"]);
-
-function placesOf(before: ApiGraph, after: ApiGraph, split: boolean): DriftReport["places"] {
-  const [a, b] = [before, after].map((g) => valueOf((g.entry as Document).root));
-  if (!split) return differences(a, b);
-  const rest = (value: unknown) => Object.fromEntries(Object.entries(value as object).filter(([key]) => !PUT_TOGETHER.has(key)));
-  return differences(rest(a), rest(b));
-}
-
 /** GraphQL takes an answer in JSON for a query, which it skips: a schema without types is left. */
 const isEmpty = (root: Node) => root.kind === "object" && root.entries.every(({ value }) => value.kind === "object" && value.entries.length === 0);
-
-/** Like `toValue`, but with each of several entries that have the same name, such as two `extend type Query`. */
-function valueOf(node: Node): unknown {
-  if (node.kind === "scalar") return node.value;
-  if (node.kind === "array") return node.items.map(valueOf);
-  const out = new Map<string, unknown>();
-  const seen = new Map<string, number>();
-  for (const { key, value } of node.entries) {
-    const n = (seen.get(key) ?? 0) + 1;
-    seen.set(key, n);
-    out.set(n === 1 ? key : `${key} (${n})`, valueOf(value));
-  }
-  return Object.fromEntries(out);
-}
-
-interface Step { readonly key: PointerSegment; readonly up: Step | undefined }
-
-/** Without recursion: a published description can be nested as deeply as somebody likes. */
-export function differences(before: unknown, after: unknown): { count: number; first: string[] } {
-  const first: string[] = [];
-  let count = 0;
-  const left: { a: unknown; b: unknown; at: Step | undefined }[] = [{ a: before, b: after, at: undefined }];
-  for (let next = left.pop(); next !== undefined; next = left.pop()) {
-    const { a, b, at } = next;
-    if (Object.is(a, b)) continue;
-    const both = typeof a === "object" && typeof b === "object" && a !== null && b !== null && Array.isArray(a) === Array.isArray(b);
-    if (both && (!Array.isArray(a) || a.length === (b as unknown[]).length)) {
-      const [x, y] = [a, b] as [Record<string, unknown>, Record<string, unknown>];
-      const keys = [...new Set([...Object.keys(x), ...Object.keys(y)])].reverse();
-      const has = (o: object, key: string) => (Object.hasOwn(o, key) ? (o as Record<string, unknown>)[key] : MISSING);
-      for (const key of keys) left.push({ a: has(x, key), b: has(y, key), at: { key: Array.isArray(a) ? Number(key) : key, up: at } });
-      continue;
-    }
-    count++;
-    if (first.length < SHOWN) {
-      const path: PointerSegment[] = [];
-      for (let s = at; s !== undefined; s = s.up) path.push(s.key);
-      first.push(encodePointer(path.reverse()));
-    }
-  }
-  return { count, first };
-}
-const MISSING = Symbol("missing");
 
 const MARK = { breaking: "✖", risky: "⚠", safe: "·" } as const;
 const LONGEST = 300;
 
-export function driftText({ api, url, digest, same, split, result, places }: DriftReport): string {
+export function driftText({ api, url, digest, same, result, places }: DriftReport): string {
   const lines = [`${api} and ${url}`, `  ${digest}`];
-  if (!same || split) lines.push("");
+  if (!same) lines.push("");
   for (const cls of ["breaking", "risky", "safe"] as const) for (const c of result.changes) if (c.class === cls) lines.push(`  ${MARK[cls]} ${cls.padEnd(8)} ${c.message}  ${c.kind}`);
   if (places.count > 0) {
     if (result.changes.length > 0) lines.push("");
     lines.push(`  ${places.count} place${places.count === 1 ? "" : "s"} with another value${places.count > places.first.length ? `, of which the first ${places.first.length} are` : ""}:`);
     for (const p of places.first) lines.push(`    ${p === "" ? "the whole description" : p.length > LONGEST ? `${p.slice(0, LONGEST)}…` : p}`);
-  }
-  if (split) {
-    if (!same) lines.push("");
-    lines.push("  The reviewed description has several files, so paths and components are only compared by what they mean for clients: not their examples or servers");
   }
   lines.push("", same ? "✔ What is published is what was reviewed" : "✖ What is published isn't what was reviewed");
   return `${lines.map((l) => visible(l)).join("\n")}\n`;

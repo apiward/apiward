@@ -7,10 +7,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { MemoryHost } from "@apiward/engine";
+import { MemoryHost, type ApiGraph, type Node } from "@apiward/engine";
 import { graphqlPack } from "@apiward/format-graphql";
 import { openapiPack } from "@apiward/format-openapi";
-import { compareWithPublished, differences, DriftProblem, driftText, fetchPublished } from "../src/drift.ts";
+import { compareWithPublished, DriftProblem, driftText, fetchPublished } from "../src/drift.ts";
+import { differentPlaces } from "../src/drift-places.ts";
 import { quick } from "./slow-input.ts";
 
 const MAIN = fileURLToPath(new URL("../src/main.ts", import.meta.url));
@@ -84,20 +85,58 @@ describe("what is published is what was reviewed", () => {
     }
   });
 
-  it("compared by its meaning if the reviewed one has several files", async () => {
-    const split = { "a.json": api({ $ref: "x.json" }), "x.json": { type: "string" } };
-    const report = await compare(api(), split);
-    assert.deepEqual([report.same, report.split, report.places], [true, true, { count: 0, first: [] }]);
-    assert.match(driftText(report), /several files, so paths and components are only compared/);
-    const differs = await compare(api({ type: "integer" }), split);
-    assert.equal(differs.same, false);
-    assert.match(driftText(differs), /^a and .*\n  sha256:0\n\n(?:  [✖⚠·] .*\n)+\n  The reviewed description has several files.*\n\n✖ .*\n$/);
-  });
+  describe("if the reviewed one has several files", () => {
+    const X = { type: "object", properties: { n: { type: "string", example: "a" } } };
+    const op = { "x-kong-plugin-key-auth": { enabled: true } };
+    const withOp = (doc: ReturnType<typeof api>, more: object) => ({ ...doc, paths: { "/a": { get: { ...doc.paths["/a"].get, ...more } } } });
+    const files = {
+      "a.json": withOp(api({ $ref: "x.json" }, { tags: { $ref: "tags.json" }, components: { schemas: { E: { type: "object", example: { $ref: "pet.json" } } } } }), op),
+      "x.json": X,
+      "tags.json": [{ name: "t" }],
+    };
+    const E = { type: "object", example: { $ref: "pet.json" } };
+    const bundle = (schema: object, schemas: object = {}, more: object = {}) => withOp(api(schema, { tags: [{ name: "t" }], components: { schemas: { E, ...schemas } }, ...more }), op);
 
-  it("also outside of the paths if the reviewed one has several files", async () => {
-    const split = { "a.json": api({ $ref: "x.json" }, { servers: [{ url: "https://a.example.com" }] }), "x.json": { type: "string" } };
-    const report = await compare(api(undefined, { servers: [{ url: "https://b.example.com" }], components: { schemas: {} } }), split);
-    assert.deepEqual([report.same, report.places], [false, { count: 1, first: ["/servers/0/url"] }]);
+    it("and the published one has the content in place of the references, or in its components", async () => {
+      for (const doc of [bundle(X), bundle({ $ref: "#/components/schemas/x" }, { x: X }), bundle({ $ref: "#/components/schemas/x" }, { x: { ...X, properties: { n: { $ref: "#/components/schemas/n" } } }, n: X.properties.n })]) {
+        const report = await compare(doc, files);
+        assert.deepEqual([report.same, report.places, report.result.changes], [true, { count: 0, first: [] }, []]);
+      }
+    });
+
+    it("and anything differs", async () => {
+      const other = { ...X, properties: { n: { type: "string", example: "b" } } };
+      const cases: [object, string][] = [
+        [bundle(other), "/paths/~1a/get/responses/200/content/application~1json/schema/properties/n/example"],
+        [bundle({ $ref: "#/components/schemas/x" }, { x: other }), "/components/schemas/x/properties/n/example"],
+        [bundle(X, { unused: X }), "/components/schemas/unused"],
+        [bundle(X, {}, { servers: [{ url: "https://b.example.com" }] }), "/servers"],
+        [bundle(X, {}, { tags: [{ name: "u" }] }), "/tags/0/name"],
+        [withOp(bundle(X), { "x-kong-plugin-key-auth": { enabled: false } }), "/paths/~1a/get/x-kong-plugin-key-auth/enabled"],
+      ];
+      for (const [doc, place] of cases) assert.deepEqual(await compare(doc, files).then((x) => [x.same, x.places]), [false, { count: 1, first: [place] }], place);
+    });
+
+    it("and refers to itself in a circle, or by a text", async () => {
+      const node = (next: string) => ({ type: "object", properties: { next: { $ref: next } } });
+      const circle = { "a.json": api({ $ref: "node.json" }), "node.json": node("node.json") };
+      assert.equal((await compare(api({ $ref: "#/components/schemas/N" }, { components: { schemas: { N: node("#/components/schemas/N") } } }), circle)).same, true);
+      // One round more, and a circle of nothing but references
+      assert.equal((await compare(api(node("#/components/schemas/N"), { components: { schemas: { N: node("#/components/schemas/N") } } }), circle)).same, true);
+      assert.equal((await compare(api({ $ref: "#/components/schemas/N" }, { components: { schemas: { N: { $ref: "#/components/schemas/N" } } } }), circle)).same, false);
+      const pets = (dog: string) => ({ oneOf: [{ $ref: dog }], discriminator: { propertyName: "kind", mapping: { dog } } });
+      const dog = "#/components/schemas/Dog";
+      const split = { "a.json": api(pets("dog.json")), "dog.json": X };
+      assert.equal((await compare(api(pets(dog), { components: { schemas: { Dog: X } } }), split)).same, true);
+      assert.equal((await compare(api({ ...pets(dog), discriminator: { propertyName: "kind", mapping: { dog: "#/components/schemas/Cat" } } }, { components: { schemas: { Dog: X, Cat: { type: "integer" } } } }), split)).same, false);
+    });
+
+    it("and the entries beside a reference count", async () => {
+      const split = { "a.json": api({ $ref: "x.json", description: "own" }), "x.json": X };
+      assert.equal((await compare(api({ ...X, description: "own" }), split)).same, true);
+      assert.equal((await compare(api({ ...X, description: "other" }), split)).same, false);
+      assert.equal((await compare(api({ $ref: "#/components/schemas/X", description: "other" }, { components: { schemas: { X } } }), split)).same, false);
+    });
   });
 
   it("with the same content, wherever its references lead", async () => {
@@ -120,6 +159,9 @@ describe("what is published is what was reviewed", () => {
       assert.equal((await graphql(query, twice)).same, false, twice);
       assert.equal((await graphql(twice, twice)).same, true, twice);
     }
+    // Without a file name that says what it is, and with the format in the config
+    const named = (text: string) => compareWithPublished({ id: "a", entry: "mem:///a.txt", format: "graphql" }, { url: "https://api.example.com/schema", text, digest: "" }, [graphqlPack], new MemoryHost({ "mem:///a.txt": long }), { today: "2026-01-01", root: "mem:///" });
+    assert.deepEqual([(await named(long)).same, (await named(`${long} type A { b: Int }`)).same], [true, false]);
     for (const page of ["", " \n", "<html>Sign in</html>", '{"error":"no"}']) await assert.rejects(graphql(query, page), DriftProblem, page);
   });
 
@@ -135,9 +177,8 @@ describe("what is published is what was reviewed", () => {
   it("is never said if a file of the reviewed one is missing or broken", async () => {
     const reviewed = api({ type: "object", properties: { x: { $ref: "x.json" } } });
     const published = api({ type: "object", properties: { x: { type: "integer" } } });
-    const two = { ...reviewed, components: { schemas: { Y: { $ref: "y.json" } } } };
-    await assert.rejects(compare(published, { "a.json": two, "y.json": {} }), problem(/^a can't be read completely.* x\.json, which doesn't exist/));
     assert.equal((await compare(published, { "a.json": reviewed })).same, false);
+    assert.equal((await compare(published, { "a.json": { ...reviewed, components: { schemas: { Y: { $ref: "y.json" } } } }, "y.json": {} })).same, false);
     const host = new MemoryHost({ "mem:///a.json": JSON.stringify(reviewed), "mem:///x.json": '{"type"' });
     await assert.rejects(compareWithPublished({ id: "a", entry: "mem:///a.json" }, { url: URL_, text: JSON.stringify(published), digest: "" }, [openapiPack], host, { today: "2026-01-01", root: "mem:///" }), problem(/^a can't be read completely/));
   });
@@ -165,27 +206,56 @@ describe("what is published is what was reviewed", () => {
 });
 
 describe("places with another value", () => {
-  it("are counted, and the first ones named", () => {
-    assert.deepEqual(differences({ a: [1, 2], b: null, "c/d": 1 }, { a: [1, 3], b: {}, e: 1 }), { count: 4, first: ["/a/1", "/b", "/c~1d", "/e"] });
-    assert.deepEqual(differences([1], [1, 2]), { count: 1, first: [""] });
-    assert.deepEqual(differences({}, []), { count: 1, first: [""] });
-    const many = differences({}, Object.fromEntries(Array.from({ length: 50 }, (_, i) => [`k${i}`, i])));
-    assert.deepEqual([many.count, many.first.length, many.first[0]], [50, 20, "/k0"]);
+  const placesOf = async (a: unknown, b: unknown) => (await compare(api(undefined, { "x-a": b }), { "a.json": api(undefined, { "x-a": a }) })).places;
+
+  it("are counted, and the first ones named", async () => {
+    assert.deepEqual(await placesOf({ a: [1, 2], b: null, "c/d": 1 }, { a: [1, 3], b: {}, e: 1 }), { count: 4, first: ["/x-a/a/1", "/x-a/b", "/x-a/c~1d", "/x-a/e"] });
+    for (const [a, b] of [[[1], [1, 2]], [{}, []], [1, "1"], [null, false]]) assert.deepEqual(await placesOf(a, b), { count: 1, first: ["/x-a"] });
+    const many = await placesOf({}, Object.fromEntries(Array.from({ length: 50 }, (_, i) => [`k${i}`, i])));
+    assert.deepEqual([many.count, many.first.length, many.first[0]], [50, 20, "/x-a/k0"]);
   });
 
-  it("aren't missed for names that every object has", () => {
-    assert.deepEqual(differences({}, JSON.parse('{"__proto__":1,"toString":2}')).first, ["/__proto__", "/toString"]);
+  it("aren't missed for names that every object has", async () => {
+    assert.deepEqual((await placesOf({}, JSON.parse('{"__proto__":1,"toString":2}'))).first, ["/x-a/__proto__", "/x-a/toString"]);
+  });
+
+  it("are found for numbers that JavaScript rounds, but not for another way to write them", async () => {
+    const text = (n: string) => JSON.stringify(api(undefined, { "x-a": 0 })).replace('"x-a":0', `"x-a":${n}`);
+    const same = async (a: string, b: string) => {
+      const host = new MemoryHost({ "mem:///a.json": text(a) });
+      return (await compareWithPublished({ id: "a", entry: "mem:///a.json" }, { url: URL_, text: text(b), digest: "" }, [openapiPack], host, { today: "2026-01-01", root: "mem:///" })).same;
+    };
+    for (const [a, b] of [["9007199254740993", "9007199254740992"], ["9223372036854775807", "9223372036854775806"], ["0.1", "0.10000000000000000001"]] as const) assert.equal(await same(a, b), false, `${a} ${b}`);
+    for (const [a, b] of [["1", "1.0"], ["100", "1e2"], ["1.50", "15E-1"], ["0", "0.0"], ["9223372036854775807", "9.223372036854775807e18"]] as const) assert.equal(await same(a, b), true, `${a} ${b}`);
   });
 
   it("are found quickly in a hostile description", async () => {
+    const range = { file: "mem:///a", start: 0, end: 0 };
     const nested = (end: number) => {
-      let value: unknown = end;
-      for (let i = 0; i < 100_000; i++) value = [value];
-      return value;
+      let node: Node = { kind: "scalar", value: end, range };
+      for (let i = 0; i < 100_000; i++) node = { kind: "array", items: [node], range };
+      return node;
     };
-    await quick("deep", () => assert.equal(differences(nested(1), nested(2)).count, 1));
-    const wide = (by: number) => Object.fromEntries(Array.from({ length: 100_000 }, (_, i) => [`k${i}`, i + by]));
-    await quick("wide", () => assert.equal(differences(wide(0), wide(1)).count, 100_000));
+    const wide = (by: number): Node => ({ kind: "object", entries: Array.from({ length: 100_000 }, (_, i) => ({ key: `k${i}`, keyRange: range, value: { kind: "scalar", value: i + by, range } })), range });
+    const graph = (root: Node): ApiGraph => ({ entry: { uri: "mem:///a", text: "", root }, documents: new Map(), diagnostics: [], resolve: () => undefined });
+    for (const follow of [true, false]) {
+      await quick("deep", () => assert.equal(differentPlaces(graph(nested(1)), graph(nested(2)), follow).count, 1));
+      await quick("wide", () => assert.equal(differentPlaces(graph(wide(0)), graph(wide(1)), follow).count, 100_000));
+    }
+  });
+
+  it("don't need a deep stack for aliases in aliases", async () => {
+    const levels = Array.from({ length: 20 }, (_, i) => `  k${i}: &a${i} ${"[".repeat(900)}${i === 0 ? "1" : `*a${i - 1}`}${"]".repeat(900)}`).join("\n");
+    const text = `openapi: 3.1.0\ninfo: { title: A, version: "1" }\npaths: {}\nx-a:\n${levels}\n`;
+    const split = { "a.json": api({ $ref: "x.json" }), "x.json": { type: "string" } };
+    for (const reviewed of [undefined, split]) await quick("aliases", async () => assert.equal((await compare(text, reviewed)).same, false));
+  });
+
+  it("are found quickly where references lead in circles", async () => {
+    // Each round of the reviewed one meets another schema of the published one
+    const ring = (n: number, name: string) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`${name}${i}`, { type: "object", properties: { a: { $ref: `#/components/schemas/${name}${(i + 1) % n}` }, b: { $ref: `#/components/schemas/${name}${(i * 7 + 3) % n}` } } }]));
+    const doc = (n: number, name: string, more: object = {}) => api({ $ref: `#/components/schemas/${name}0` }, { components: { schemas: { ...ring(n, name), ...more } } });
+    await quick("circles", async () => assert.equal((await compare(doc(1500, "B"), { "a.json": doc(7, "A", { X: { $ref: "x.json" } }), "x.json": {} })).same, false));
   });
 });
 
@@ -245,7 +315,7 @@ describe("apiward drift", () => {
 
   it("refuses wrong options, without repeating a secret", async () => {
     const url = "https://api.example.com/a";
-    const wrong = await Promise.all([[], [url, "a.json", "b.json"], [url, "a.json", "--api", "shop"], [url, "a.json", "--header", "Authorization: hidden"], [url, "a.json", "--header", "X-Api-Key=hidden_abc123"], [url, "a.json", "--header", "Authorization=BROKEN"], [url, "a.json", "--format", "sarif"]].map((args) => run(args, { BROKEN: "hidden\nx" })));
+    const wrong = await Promise.all([[], [url, "a.json", "b.json"], [url, "a.json", "--api", "shop"], [url, "a.json", "--header", "Authorization: hidden"], [url, "a.json", "--header", "X-Api-Key=hidden_abc123"], [url, "a.json", "--header", "Authorization=BROKEN"], [url, "a.json", "--header", "Host=PATH"], [url, "a.json", "--format", "sarif"]].map((args) => run(args, { BROKEN: "hidden\nx" })));
     for (const { status, out, err } of wrong) assert.deepEqual([status, out, err.includes("hidden"), err.includes("internal")], [3, "", false, false], err);
   });
 });

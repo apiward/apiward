@@ -67,4 +67,4 @@ The value itself can't be given as an option, because others on the computer can
 - It doesn't fetch files that the published description refers to. Publish it as one file.
 - It stops after 30 seconds, or 50 MB.
 
-If your own description has several files, the published one has their content in other places. Then `paths`, `webhooks` and `components` are only compared by what they mean for clients, and the output says so: another example, or other `servers` of a single operation, isn't found. The rest, such as `info`, `servers` and `tags` of the whole API, is compared by value as always.
+Your own description can have several files. The published one then has their content in the place of the references, or in its components, whatever they are called there: that is the same.

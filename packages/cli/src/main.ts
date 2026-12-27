@@ -689,6 +689,9 @@ async function runTools(files: string[], opts: CheckFlags): Promise<number> {
   return sizes.some((s) => s.failed) ? 3 : sizes.some((s) => s.overLimit) ? 1 : 0;
 }
 
+/** Headers that `fetch` leaves out or refuses. */
+const UNSENT = /^(?:host|connection|content-length|expect|keep-alive|te|trailer|transfer-encoding|upgrade)$/i;
+
 /** Whether a published description is the one that was reviewed. */
 async function runDrift(args: string[], opts: CheckFlags): Promise<number> {
   const format = opts.format ?? "text";
@@ -700,6 +703,7 @@ async function runDrift(args: string[], opts: CheckFlags): Promise<number> {
   for (const given of opts.header ?? []) {
     const [, name, variable] = /^([\w-]+)=(\w+)$/.exec(given) ?? [];
     // Without what was given: it can be the secret itself
+    if (name !== undefined && UNSENT.test(name)) throw new UsageError(`--header can't set ${name}: Node.js sets it from the address`);
     if (name === undefined || variable === undefined) throw new UsageError("--header takes <name>=<variable>, such as Authorization=PORTAL_AUTH: the value is read from that environment variable, so that it isn't in the list of processes");
     const value = process.env[variable];
     if (value === undefined || value === "") throw new UsageError(`the environment variable that --header ${name}=… names isn't set; it takes the variable's name, not the value itself`);
