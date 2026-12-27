@@ -1,6 +1,6 @@
 /** `apiward drift`: whether the description that a portal or an API publishes is the one that was reviewed. */
 import { createHash } from "node:crypto";
-import { diffApis, HostError, summarize, visible, type Change, type DiffResult, type FormatPack, type Host, type Node } from "@apiward/engine";
+import { at as nodeAt, decodePointer, diffApis, HostError, visible, type ApiGraph, type DiffResult, type Document, type FormatPack, type Host, type Node } from "@apiward/engine";
 import { pickPack } from "./diff.ts";
 import { differentPlaces, PlacesProblem, type Places } from "./drift-places.ts";
 
@@ -29,6 +29,15 @@ export interface DriftReport {
   readonly result: DiffResult;
   /** All places with another content, also those that say nothing about compatibility, such as examples. */
   readonly places: Places;
+  /** What was asked to be left out: it counts neither for `places` nor for `result`. */
+  readonly ignored: readonly Ignored[];
+}
+
+export interface Ignored {
+  /** A JSON pointer. */
+  readonly pointer: string;
+  /** Missing if neither description has it. */
+  readonly differs?: boolean;
 }
 
 export interface FetchOptions {
@@ -106,16 +115,22 @@ export async function compareWithPublished(reviewed: { readonly id: string; read
   // An error page with status 200 isn't an empty API
   const nothing = new DriftProblem(`${published.url} has no ${pack.id} description`);
   if (text !== published.text && (await pickPack([pack], there, reviewed.format, home)) === undefined) throw nothing;
-  const [before, after] = [await pack.assemble(reviewed.entry, host), await pack.assemble(home, there)];
+  let [before, after] = [await pack.assemble(reviewed.entry, host), await pack.assemble(home, there)];
   if (after.entry !== undefined && isEmpty(after.entry.root)) throw nothing;
   for (const [graph, entry, name] of [[before, reviewed.entry, reviewed.id], [after, home, published.url]] as const) {
     // A repeated key too: some tools take the first value, others the last. The same text has the same mistakes
     const wrong = graph.diagnostics.find((d) => (d.severity ?? "error") === "error" && !(d.uri === entry && graph.documents.has(entry) && text === published.text));
     if (wrong !== undefined) throw new DriftProblem(`${name} can't be read completely, so it can't be compared: ${wrong.message}`);
   }
+  const ignored = leftOut(before, after, options.ignore ?? []);
+  if (ignored.length > 0) {
+    // Before anything is compared, so that nothing that follows from these places counts either
+    const prepare = (doc: Document) => ({ ...doc, root: without(doc.root, ignored.map((i) => decodePointer(i.pointer) ?? [])) });
+    [before, after] = [await pack.assemble(reviewed.entry, host, prepare), await pack.assemble(home, there, prepare)];
+  }
   let places: Places;
   try {
-    places = differentPlaces(before, after, before.documents.size > 1, options.ignore);
+    places = differentPlaces(before, after, before.documents.size > 1);
   } catch (err) {
     if (err instanceof PlacesProblem) throw new DriftProblem(`${reviewed.id} can't be compared with ${published.url}: ${err.message}`);
     throw err;
@@ -123,17 +138,32 @@ export async function compareWithPublished(reviewed: { readonly id: string; read
   // With the same content there is nothing to compare, also if a reference leads nowhere in both
   const compared = diffApis(before, places.count === 0 ? before : after, pack, { lineage: "same-version", today: options.today, root: options.root, descriptions: true });
   if (compared.toolErrors.length > 0) throw new DriftProblem(`${reviewed.id} can't be compared with ${published.url}, where "base" is the reviewed description and "new" the published one: ${compared.toolErrors.join("; ")}`);
-  const entry = reviewed.entry.startsWith(options.root) ? reviewed.entry.slice(options.root.length) : reviewed.entry;
-  // The pointers are for the published description and the reviewed entry file, not for other files
-  const isIgnored = ({ after, before }: Change) => {
-    const pointer = after?.uri === home ? after.pointer : before?.uri === entry ? before.pointer : undefined;
-    return pointer !== undefined && (options.ignore ?? []).some((p) => pointer === p || pointer.startsWith(`${p}/`));
-  };
-  const changes = compared.changes
-    .filter((c) => !isIgnored(c))
-    .map((c) => (c.after?.uri === home ? { ...c, after: { ...c.after, uri: published.url } } : c));
-  const result = { ...compared, changes, summary: summarize(changes) };
-  return { api: reviewed.id, url: published.url, digest: published.digest, same: places.count === 0, result, places };
+  const result = { ...compared, changes: compared.changes.map((c) => (c.after?.uri === home ? { ...c, after: { ...c.after, uri: published.url } } : c)) };
+  return { api: reviewed.id, url: published.url, digest: published.digest, same: places.count === 0, result, places, ignored };
+}
+
+function leftOut(before: ApiGraph, after: ApiGraph, pointers: readonly string[]): Ignored[] {
+  const [a, b] = [before.entry as Document, after.entry as Document];
+  return [...new Set(pointers)].map((pointer) => {
+    const [x, y] = [a, b].map(({ root }) => nodeAt(root, decodePointer(pointer) ?? []));
+    if (x === undefined && y === undefined) return { pointer };
+    if (x === undefined || y === undefined) return { pointer, differs: true };
+    try {
+      return { pointer, differs: differentPlaces({ ...before, entry: { ...a, root: x } }, { ...after, entry: { ...b, root: y } }, before.documents.size > 1).count > 0 };
+    } catch (err) {
+      if (err instanceof PlacesProblem) return { pointer, differs: true };
+      throw err;
+    }
+  });
+}
+
+/** Without what is at these paths. */
+function without(node: Node, paths: readonly (readonly string[])[]): Node {
+  if (node.kind === "scalar" || paths.length === 0) return node;
+  const gone = new Set(paths.filter((p) => p.length === 1).map((p) => p[0]));
+  const inside = (key: string, value: Node) => without(value, paths.filter((p) => p.length > 1 && p[0] === key).map((p) => p.slice(1)));
+  if (node.kind === "array") return { ...node, items: node.items.flatMap((item, i) => (gone.has(String(i)) ? [] : [inside(String(i), item)])) };
+  return { ...node, entries: node.entries.flatMap((e) => (gone.has(e.key) ? [] : [{ ...e, value: inside(e.key, e.value) }])) };
 }
 
 /**
@@ -152,7 +182,7 @@ const isEmpty = (root: Node) => root.kind === "object" && root.entries.every(({ 
 const MARK = { breaking: "✖", risky: "⚠", safe: "·" } as const;
 const LONGEST = 300;
 
-export function driftText({ api, url, digest, same, result, places }: DriftReport): string {
+export function driftText({ api, url, digest, same, result, places, ignored }: DriftReport): string {
   const lines = [`${api} and ${url}`, `  ${digest}`];
   if (!same) lines.push("");
   for (const cls of ["breaking", "risky", "safe"] as const) for (const c of result.changes) if (c.class === cls) lines.push(`  ${MARK[cls]} ${cls.padEnd(8)} ${c.message}  ${c.kind}`);
@@ -161,7 +191,7 @@ export function driftText({ api, url, digest, same, result, places }: DriftRepor
     lines.push(`  ${places.count} place${places.count === 1 ? "" : "s"} with another value${places.count > places.first.length ? `, of which the first ${places.first.length} are` : ""}:`);
     for (const p of places.first) lines.push(`    ${p === "" ? "the whole description" : p.length > LONGEST ? `${p.slice(0, LONGEST)}…` : p}`);
   }
-  if (places.ignored.length > 0) lines.push("", "  Left out:", ...places.ignored.map(({ pointer, differs }) => `    ${pointer}  ${differs === undefined ? "(in neither of them)" : differs ? "(differs)" : "(the same)"}`));
+  if (ignored.length > 0) lines.push("", "  Left out:", ...ignored.map(({ pointer, differs }) => `    ${pointer}  ${differs === undefined ? "(in neither of them)" : differs ? "(differs)" : "(the same)"}`));
   lines.push("", same ? "✔ What is published is what was reviewed" : "✖ What is published isn't what was reviewed");
   return `${lines.map((l) => visible(l)).join("\n")}\n`;
 }

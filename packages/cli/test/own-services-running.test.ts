@@ -104,8 +104,8 @@ describe("our own services do what their contracts say", () => {
   it("apiward serve publishes the contract that we review", async () => {
     const url = await start(["serve"]);
     // contracts/ has no real version, or every release would change it
-    const { same, places } = JSON.parse(apiward("drift", `${url}/openapi.json`, join(CONTRACTS, "checks.json"), "--ignore", "/info/version", "--format", "json")) as { same: boolean; places: unknown };
-    assert.deepEqual([same, places], [true, { count: 0, first: [], ignored: [{ pointer: "/info/version", differs: true }] }]);
+    const { same, ignored } = JSON.parse(apiward("drift", `${url}/openapi.json`, join(CONTRACTS, "checks.json"), "--ignore", "/info/version", "--format", "json")) as { same: boolean; ignored: unknown };
+    assert.deepEqual([same, ignored], [true, [{ pointer: "/info/version", differs: true }]]);
   });
 
   it("for each contract that we have", () => {

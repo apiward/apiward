@@ -65,7 +65,7 @@ describe("what is published is what was reviewed", () => {
   it("however it is written", async () => {
     for (const text of [JSON.stringify(api(), null, 4), 'paths: { /a: { get: { responses: { "200": { content: { application/json: { schema: { type: string } } }, description: OK } } } } }\ninfo: { version: "1", title: A }\nopenapi: 3.1.0\n']) {
       const report = await compare(text);
-      assert.deepEqual([report.same, report.places], [true, { count: 0, first: [], ignored: [] }]);
+      assert.deepEqual([report.same, report.places], [true, { count: 0, first: [] }]);
       assert.equal(driftText(report), `a and ${URL_}\n  sha256:0\n\n✔ What is published is what was reviewed\n`);
     }
   });
@@ -80,7 +80,7 @@ describe("what is published is what was reviewed", () => {
 
   it("or differs only where no client looks", async () => {
     const report = await compare(api(undefined, { "x-owner": "team" }));
-    assert.deepEqual([report.same, report.result.changes, report.places], [false, [], { count: 1, first: ["/x-owner"], ignored: [] }]);
+    assert.deepEqual([report.same, report.result.changes, report.places], [false, [], { count: 1, first: ["/x-owner"] }]);
   });
 
   it("also if both refer to the same remote file, which isn't fetched", async () => {
@@ -107,7 +107,7 @@ describe("what is published is what was reviewed", () => {
     it("and the published one has the content in place of the references, or in its components", async () => {
       for (const doc of [bundle(X), bundle({ $ref: "#/components/schemas/x" }, { x: X }), bundle({ $ref: "#/components/schemas/x" }, { x: { ...X, properties: { n: { $ref: "#/components/schemas/n" } } }, n: X.properties.n })]) {
         const report = await compare(doc, files);
-        assert.deepEqual([report.same, report.places, report.result.changes], [true, { count: 0, first: [], ignored: [] }, []]);
+        assert.deepEqual([report.same, report.places, report.result.changes], [true, { count: 0, first: [] }, []]);
       }
     });
 
@@ -121,7 +121,7 @@ describe("what is published is what was reviewed", () => {
         [bundle(X, {}, { tags: [{ name: "u" }] }), "/tags/0/name"],
         [withOp(bundle(X), { "x-kong-plugin-key-auth": { enabled: false } }), "/paths/~1a/get/x-kong-plugin-key-auth/enabled"],
       ];
-      for (const [doc, place] of cases) assert.deepEqual(await compare(doc, files).then((x) => [x.same, x.places]), [false, { count: 1, first: [place], ignored: [] }], place);
+      for (const [doc, place] of cases) assert.deepEqual(await compare(doc, files).then((x) => [x.same, x.places]), [false, { count: 1, first: [place] }], place);
     });
 
     it("and refers to itself in a circle, or by a text", async () => {
@@ -142,7 +142,7 @@ describe("what is published is what was reviewed", () => {
       // The reviewed one has the same text, which leads nowhere there
       const S = "#/components/schemas/S";
       const split = { "a.json": api({ $ref: "x.json" }, { "x-t": S }), "x.json": X };
-      assert.deepEqual((await compare(api(X, { "x-t": S, components: { schemas: { S: { type: "integer" } } } }), split)).places, { count: 1, first: ["/components/schemas/S"], ignored: [] });
+      assert.deepEqual((await compare(api(X, { "x-t": S, components: { schemas: { S: { type: "integer" } } } }), split)).places, { count: 1, first: ["/components/schemas/S"] });
     });
 
     it("and one place is counted once, however many references lead to it", async () => {
@@ -165,7 +165,7 @@ describe("what is published is what was reviewed", () => {
       const split = (mapping?: object, key?: string) => ({ "a.json": api(either("Dog.json", "Cat.json", mapping, key)), "Dog.json": X, "Cat.json": Cat });
       for (const key of ["oneOf", "anyOf"]) {
         assert.equal((await compare(published("Dog", undefined, key), split(undefined, key))).same, true);
-        assert.deepEqual((await compare(published("Hound", undefined, key), split(undefined, key))).places, { count: 1, first: [`/paths/~1a/get/responses/200/content/application~1json/schema/${key}/0`], ignored: [] });
+        assert.deepEqual((await compare(published("Hound", undefined, key), split(undefined, key))).places, { count: 1, first: [`/paths/~1a/get/responses/200/content/application~1json/schema/${key}/0`] });
       }
       // The mapping has the name
       assert.equal((await compare(published("Hound", { dog: "#/components/schemas/Hound" }), split({ dog: "Dog.json" }))).same, true);
@@ -277,8 +277,8 @@ describe("places with another value", () => {
   const placesOf = async (a: unknown, b: unknown) => (await compare(api(undefined, { "x-a": b }), { "a.json": api(undefined, { "x-a": a }) })).places;
 
   it("are counted, and the first ones named", async () => {
-    assert.deepEqual(await placesOf({ a: [1, 2], b: null, "c/d": 1 }, { a: [1, 3], b: {}, e: 1 }), { count: 4, first: ["/x-a/a/1", "/x-a/b", "/x-a/c~1d", "/x-a/e"], ignored: [] });
-    for (const [a, b] of [[[1], [1, 2]], [{}, []], [1, "1"], [null, false]]) assert.deepEqual(await placesOf(a, b), { count: 1, first: ["/x-a"], ignored: [] });
+    assert.deepEqual(await placesOf({ a: [1, 2], b: null, "c/d": 1 }, { a: [1, 3], b: {}, e: 1 }), { count: 4, first: ["/x-a/a/1", "/x-a/b", "/x-a/c~1d", "/x-a/e"] });
+    for (const [a, b] of [[[1], [1, 2]], [{}, []], [1, "1"], [null, false]]) assert.deepEqual(await placesOf(a, b), { count: 1, first: ["/x-a"] });
     const many = await placesOf({}, Object.fromEntries(Array.from({ length: 50 }, (_, i) => [`k${i}`, i])));
     assert.deepEqual([many.count, many.first.length, many.first[0]], [50, 20, "/x-a/k0"]);
   });
@@ -369,12 +369,10 @@ describe("what is left out", () => {
   it("doesn't count, but is named", async () => {
     const { info, ...rest } = api({ type: "integer" }, { servers: [{ url: "https://a.example.com" }] });
     const published = { ...rest, info: { ...info, version: "2" } };
-    const ignore = ["/info/version", "/servers", SCHEMA, "/openapi", "/x-typo"];
+    const ignore = ["/info/version", "/servers", SCHEMA, "/info/title", "/x-typo"];
     const report = await compare(published, undefined, ignore);
-    assert.deepEqual([report.same, report.places, report.result.changes, report.result.summary.breaking], [true, {
-      count: 0, first: [], ignored: [{ pointer: "/info/version", differs: true }, { pointer: "/servers", differs: true }, { pointer: SCHEMA, differs: true }, { pointer: "/openapi", differs: false }, { pointer: "/x-typo" }],
-    }, [], 0]);
-    assert.match(driftText(report), /\n\n  Left out:\n    \/info\/version  \(differs\)\n[^]*    \/openapi  \(the same\)\n    \/x-typo  \(in neither of them\)\n\n✔/);
+    assert.deepEqual([report.same, report.places.count, report.ignored, report.result.changes], [true, 0, [{ pointer: "/info/version", differs: true }, { pointer: "/servers", differs: true }, { pointer: SCHEMA, differs: true }, { pointer: "/info/title", differs: false }, { pointer: "/x-typo" }], []]);
+    assert.match(driftText(report), /\n\n  Left out:\n    \/info\/version  \(differs\)\n[^]*    \/info\/title  \(the same\)\n    \/x-typo  \(in neither of them\)\n\n✔/);
     // With something else that differs, its changes aren't there either
     const other = await compare({ ...published, paths: { ...published.paths, "/b": published.paths["/a"] } }, undefined, ignore);
     assert.deepEqual([other.same, other.places.first, other.result.changes.map((c) => c.message), other.result.summary], [false, ["/paths/~1b"], ["GET /b was added"], { breaking: 0, risky: 0, safe: 1, acknowledged: 0, failing: 0 }]);
@@ -391,9 +389,45 @@ describe("what is left out", () => {
     const X = (type: string) => ({ type: "object", properties: { n: { type } } });
     const split = { "a.json": api({ $ref: "x.json" }, { "x-a": { $ref: "x.json" } }), "x.json": X("string") };
     const published = api({ $ref: "#/components/schemas/X" }, { "x-a": { $ref: "#/components/schemas/X" }, components: { schemas: { X: X("integer") } } });
-    const place = "/components/schemas/X/properties/n/type";
-    for (const ignore of [["/x-a"], [SCHEMA]]) assert.deepEqual(await compare(published, split, ignore).then((x) => [x.same, x.places.first]), [false, [place]], ignore[0]);
-    for (const ignore of [["/x-a", SCHEMA], ["/components/schemas/X"], [place]]) assert.equal((await compare(published, split, ignore)).same, true, ignore[0]);
+    for (const ignore of ["/x-a", SCHEMA]) assert.deepEqual(await compare(published, split, [ignore]).then((x) => [x.same, x.places.first]), [false, ["/components/schemas/X/properties/n/type"]], ignore);
+    // Then nothing leads to X any more
+    assert.deepEqual(await compare(published, split, ["/x-a", SCHEMA]).then((x) => [x.places.first, x.ignored.map((i) => i.differs)]), [["/components"], [true, true]]);
+    // Two places that are one in YAML
+    const yaml = `openapi: 3.1.0\ninfo: { title: A, version: "1" }\npaths: {}\nx-a: &x { n: { type: integer } }\nx-b: *x\n`;
+    const { paths: _, ...rest } = api(undefined, { "x-a": { $ref: "x.json" }, "x-b": { $ref: "x.json" } });
+    assert.deepEqual((await compare(yaml, { "a.json": { ...rest, paths: {} }, "x.json": { n: { type: "string" } } }, ["/x-a/n"])).same, false);
+  });
+
+  it("changes nothing that follows from it", async () => {
+    const { info, ...rest } = api();
+    const title = { info: { ...info, title: "B" } };
+    const key = { components: { securitySchemes: { key: { type: "apiKey", in: "header", name: "K" } } } };
+    // Each is reported somewhere else: at the operations, and at the whole description
+    const secured = await compare({ ...rest, ...title, ...key, security: [{ key: [] }] }, { "a.json": { ...api(), ...key } }, ["/security"]);
+    assert.deepEqual([secured.places.first, secured.result.changes, secured.result.summary.breaking], [["/info/title"], [], 0]);
+    const servers = (url: string) => ({ servers: [{ url }] });
+    const moved = await compare({ ...rest, ...title, ...servers("https://b.example.com") }, { "a.json": api(undefined, servers("https://a.example.com")) }, ["/servers"]);
+    assert.deepEqual([moved.places.first, moved.result.changes], [["/info/title"], []]);
+  });
+
+  it("can be inside of something that only one has, or in something else that is left out", async () => {
+    const { info, ...rest } = api(undefined, { "x-build": { sha: "a" } });
+    const report = await compare({ ...rest, info: { ...info, version: "2" } }, undefined, ["/x-build/sha", "/info", "/info/version", "/info/title"]);
+    assert.deepEqual([report.places.first, report.ignored.map((i) => i.differs)], [["/x-build"], [true, true, true, false]]);
+  });
+
+  it("isn't followed", async () => {
+    const docs = { "x-docs": { $ref: "docs.json" } };
+    const split = { "a.json": api({ $ref: "x.json" }, docs), "x.json": { type: "string" }, "docs.json": {} };
+    await assert.rejects(compare(api(undefined, docs), split), problem(/docs\.json, which isn't fetched/));
+    assert.deepEqual(await compare(api(undefined, docs), split, ["/x-docs"]).then((x) => [x.same, x.ignored]), [true, [{ pointer: "/x-docs", differs: true }]]);
+  });
+
+  it("works for GraphQL", async () => {
+    const host = new MemoryHost({ "mem:///a.graphql": "type Query { a: Int }" });
+    const published = { url: URL_, text: "type Query { a: Int } type B { c: Int }", digest: "" };
+    const same = async (ignore: string[]) => (await compareWithPublished({ id: "a", entry: "mem:///a.graphql" }, published, [graphqlPack], host, { today: "2026-01-01", root: "mem:///", ignore })).same;
+    assert.deepEqual([await same([]), await same(["/types/B"])], [false, true]);
   });
 });
 
@@ -447,7 +481,7 @@ describe("apiward drift", () => {
       assert.match(readFileSync(join(dir, "out.txt"), "utf8"), /^shop and [^]*✔/);
       const report = JSON.parse(differs.out) as Record<string, unknown>;
       assert.deepEqual([report["version"], report["same"], report["url"]], [1, false, `${url}/new`]);
-      assert.deepEqual((report["places"] as { ignored: unknown }).ignored, [{ pointer: "/info/version", differs: false }]);
+      assert.deepEqual(report["ignored"], [{ pointer: "/info/version", differs: false }]);
       assert.deepEqual([refused.out, refused.err], ["", `apiward: ${url}/a answered 401\n`]);
     });
   });

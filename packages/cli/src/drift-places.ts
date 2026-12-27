@@ -18,14 +18,6 @@ export interface Places {
   readonly count: number;
   /** JSON pointers. If references are followed, into the published description where it has the place. */
   readonly first: readonly string[];
-  /** What was asked to be left out. */
-  readonly ignored: readonly Ignored[];
-}
-
-export interface Ignored {
-  readonly pointer: string;
-  /** Missing if neither description has it. */
-  readonly differs?: boolean;
 }
 
 interface Step { readonly key: PointerSegment; readonly up: Step | undefined; readonly depth: number }
@@ -36,29 +28,18 @@ interface Pair {
   readonly at: Step | undefined;
   /** How many references were followed to get here, without anything between them. */
   readonly hops: number;
-  /** The pointer that says to leave this out. */
-  readonly ignored: string | undefined;
 }
 
 /**
  * With `follow`, a reference is the same as what it leads to: whoever makes one file of several puts the content
  * where the reference was, or in the components. Without recursion: a published description can be nested as deeply as
- * somebody likes. Places below the pointers in `ignore` don't count.
+ * somebody likes.
  */
-export function differentPlaces(before: ApiGraph, after: ApiGraph, follow: boolean, ignore: readonly string[] = []): Places {
+export function differentPlaces(before: ApiGraph, after: ApiGraph, follow: boolean): Places {
   const first: string[] = [];
   let count = 0;
   const reported = new Set<Node>();
-  const pointers = new Set(ignore);
-  const depths = new Set(ignore.map((p) => p.split("/").length - 1));
-  const ignoredBelow = (path: readonly PointerSegment[]) => [...depths].map((n) => encodePointer(path.slice(0, n))).find((p) => pointers.has(p));
-  /** Whether what is left out differs, for each pointer that was found. */
-  const leftOut = new Map<string, boolean>();
-  const differs = (at: Step | undefined, node: Node | undefined, ignored: string | undefined) => {
-    if (ignored !== undefined) {
-      leftOut.set(ignored, true);
-      return;
-    }
+  const differs = (at: Step | undefined, node: Node | undefined) => {
     // Several references can lead to the same place. Without following them, it is another place that YAML has an alias for
     if (follow && node !== undefined) {
       if (reported.has(node)) return;
@@ -66,27 +47,23 @@ export function differentPlaces(before: ApiGraph, after: ApiGraph, follow: boole
     }
     if (++count <= SHOWN) first.push(encodePointer(pathOf(at)));
   };
-  const left: Pair[] = [{ a: before.entry?.root, b: after.entry?.root, at: undefined, hops: 0, ignored: undefined }];
+  const left: Pair[] = [{ a: before.entry?.root, b: after.entry?.root, at: undefined, hops: 0 }];
   const seen = new Map<Node, Set<Node>>();
-  /** What was only seen where it doesn't count can still count somewhere else. */
-  const seenIgnored = new Map<Node, Set<Node>>();
   const met = new Set<Node>();
   /** What only the published one has in its components: it can come from another file. */
-  const added: { readonly at: Step | undefined; readonly node: Node | undefined; readonly name: string; readonly ignored: string | undefined }[] = [];
+  const added: { readonly at: Step | undefined; readonly node: Node | undefined; readonly name: string }[] = [];
   const used = new Set<string>();
   const [followBefore, followAfter] = [follower(before), follower(after)];
   const use = ({ pointer }: Target) => used.add(encodePointer(pointer.slice(0, pointer[0] === "components" ? 3 : 2)));
   let pairs = 0;
-  const goOn = (a: Node, b: Node, at: Step | undefined, hops: number, before: string | undefined) => {
-    const ignored = before ?? ignoredBelow(pathOf(at));
-    const all = ignored === undefined ? seen : seenIgnored;
-    let known = all.get(a);
-    if (known === undefined) all.set(a, (known = new Set()));
+  const goOn = (a: Node, b: Node, at: Step | undefined, hops: number) => {
+    let known = seen.get(a);
+    if (known === undefined) seen.set(a, (known = new Set()));
     if (known.has(b)) return;
     known.add(b);
     met.add(b);
-    if (++pairs > ENOUGH_PAIRS && pairs > MOST_PER_NODE * Math.max(seen.size, seenIgnored.size, met.size)) throw new PlacesProblem(CIRCLES);
-    left.push({ a, b, at, hops, ignored });
+    if (++pairs > ENOUGH_PAIRS && pairs > MOST_PER_NODE * Math.max(seen.size, met.size)) throw new PlacesProblem(CIRCLES);
+    left.push({ a, b, at, hops });
   };
 
   // `R` is a value of an enum there, and `"R"` isn't
@@ -104,15 +81,11 @@ export function differentPlaces(before: ApiGraph, after: ApiGraph, follow: boole
   for (let next = left.pop(); next !== undefined; next = left.pop()) {
     if (++steps > MOST_STEPS) throw new PlacesProblem(CIRCLES);
     const { a, b, at, hops } = next;
-    const pointer = depths.has(at?.depth ?? 0) ? encodePointer(pathOf(at)) : undefined;
-    const isNamed = pointer !== undefined && pointers.has(pointer);
-    if (isNamed && !leftOut.has(pointer)) leftOut.set(pointer, false);
-    const ignored = next.ignored ?? (isNamed ? pointer : undefined);
     if (a === undefined || b === undefined) {
       const path = follow && a === undefined && (at?.depth ?? 0) <= 3 ? pathOf(at) : [];
-      if (b?.kind === "object" && isGroup(path)) for (const [key, value] of entriesOf(after, b)) left.push({ a: undefined, b: value, at: below(at, key), hops: 0, ignored });
-      else if (isGroup(path.slice(0, -1))) added.push({ at, node: b, name: encodePointer(path), ignored });
-      else differs(at, b ?? a, ignored);
+      if (b?.kind === "object" && isGroup(path)) for (const [key, value] of entriesOf(after, b)) left.push({ a: undefined, b: value, at: below(at, key), hops: 0 });
+      else if (isGroup(path.slice(0, -1))) added.push({ at, node: b, name: encodePointer(path) });
+      else differs(at, b ?? a);
       continue;
     }
     if (follow && hops < MOST_HOPS) {
@@ -121,14 +94,14 @@ export function differentPlaces(before: ApiGraph, after: ApiGraph, follow: boole
         use(y.target);
         // What is beside a reference can also be beside another one that it leads to
         const isBare = !x.isMixed && !y.isMixed;
-        goOn(x.whole, y.whole, isBare ? stepsOf(y.target.pointer) : at, hops + 1, ignored);
+        goOn(x.whole, y.whole, isBare ? stepsOf(y.target.pointer) : at, hops + 1);
         continue;
       }
       if (a.kind === "scalar" && at?.up?.key === "mapping" && at.up.up?.key === "discriminator") {
         if (x === undefined && typeof a.value === "string" && /^(?![a-z][a-z\d+.-]*:)[^#]+\.(?:json|ya?ml)(?:#|$)/i.test(a.value)) throw new PlacesProblem(`the reviewed one names ${a.value} only in a discriminator, so that file isn't read`);
         // The same text, but only one leads somewhere
         if (x !== undefined && y === undefined) {
-          differs(at, b, ignored);
+          differs(at, b);
           continue;
         }
       }
@@ -140,27 +113,21 @@ export function differentPlaces(before: ApiGraph, after: ApiGraph, follow: boole
       if ((x !== undefined && a.kind === "object") || (y !== undefined && b.kind === "object")) {
         const [found, there] = [a.kind === "object" ? x : undefined, b.kind === "object" ? y : undefined];
         if (there !== undefined) use(there.target);
-        goOn(found?.whole ?? a, there?.whole ?? b, there === undefined || there.isMixed ? at : stepsOf(there.target.pointer), hops + 1, ignored);
+        goOn(found?.whole ?? a, there?.whole ?? b, there === undefined || there.isMixed ? at : stepsOf(there.target.pointer), hops + 1);
         continue;
       }
     }
     if (a.kind === "object" && b.kind === "object") {
-      if (follow) {
-        for (const place of renamed(a, b)) {
-          const path = [...pathOf(at), ...place];
-          differs(stepsOf(path), nodeAt(b, place), ignored ?? ignoredBelow(path));
-        }
-      }
+      if (follow) for (const place of renamed(a, b)) differs(stepsOf([...pathOf(at), ...place]), nodeAt(b, place));
       const [x, y] = [entriesOf(before, a), entriesOf(after, b)];
       const keys = [...new Set([...x.keys(), ...y.keys()])].reverse();
-      for (const key of keys) left.push({ a: x.get(key), b: y.get(key), at: below(at, key), hops: 0, ignored });
+      for (const key of keys) left.push({ a: x.get(key), b: y.get(key), at: below(at, key), hops: 0 });
     } else if (a.kind === "array" && b.kind === "array" && a.items.length === b.items.length) {
-      for (let i = a.items.length - 1; i >= 0; i--) left.push({ a: a.items[i], b: b.items[i], at: below(at, i), hops: 0, ignored });
-    } else if (a.kind !== "scalar" || b.kind !== "scalar" || !Object.is(a.value, b.value) || !isSameNumber(numberOf(before, a), numberOf(after, b)) || (isGraphql && (a.style === "plain") !== (b.style === "plain"))) differs(at, b, ignored);
+      for (let i = a.items.length - 1; i >= 0; i--) left.push({ a: a.items[i], b: b.items[i], at: below(at, i), hops: 0 });
+    } else if (a.kind !== "scalar" || b.kind !== "scalar" || !Object.is(a.value, b.value) || !isSameNumber(numberOf(before, a), numberOf(after, b)) || (isGraphql && (a.style === "plain") !== (b.style === "plain"))) differs(at, b);
   }
-  for (const { at, node, name, ignored } of added) if (!used.has(name)) differs(at, node, ignored);
-  const ignored = [...pointers].map((pointer) => ({ pointer, ...(leftOut.has(pointer) ? { differs: leftOut.get(pointer) as boolean } : {}) }));
-  return { count, first, ignored };
+  for (const { at, node, name } of added) if (!used.has(name)) differs(at, node);
+  return { count, first };
 }
 
 function pathOf(at: Step | undefined): PointerSegment[] {

@@ -86,8 +86,8 @@ export const graphqlPack: FormatPack = {
     return startsLikeSdl(text.slice(0, 4096)) ? 0.7 : 0;
   },
   parse: parseGraphql,
-  assemble: (entryUri, host) => assembleFiles([entryUri], host),
-  assembleFiles,
+  assemble: (entryUri, host, prepare) => assembleFiles([entryUri], host, prepare),
+  assembleFiles: (uris, host) => assembleFiles(uris, host),
   version: (graph) => (graph.entry === undefined ? undefined : GRAPHQL_EDITION),
   supports: (version) => version === GRAPHQL_EDITION,
   types: () => graphqlTypes,
