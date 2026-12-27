@@ -428,6 +428,22 @@ describe("what is left out", () => {
     assert.equal((await compare(api(components.schemas.X, { components }), reviewed, ["/x-docs"])).same, true);
   });
 
+  it("can't be what a reference leads to", async () => {
+    const place = "/paths/~1a/get/responses/200/content/application~1json/schema";
+    const doc = (type: string, $ref: string) => {
+      const { paths, ...rest } = api({ type }, { "x-own": { a: { $ref: "#/x-own/b" }, b: 1 } });
+      return { ...rest, paths: { ...paths, "/b": api({ $ref }).paths["/a"] } };
+    };
+    for (const $ref of [`#${place}`, `a.json#${place}`]) await assert.rejects(compare(doc("integer", $ref), { "a.json": doc("string", $ref) }, ["/paths/~1a"]), problem(/can't leave out \/paths\/~1a, because ".*" refers to it/), $ref);
+    // Only from another file
+    const split = { "a.json": api({ $ref: "x.json" }, { "x-t": { type: "string" } }), "x.json": { $ref: "a.json#/x-t" } };
+    await assert.rejects(compare(api({ type: "string" }, { "x-t": { type: "string" } }), split, ["/x-t"]), problem(/refers to it/));
+    // From inside of it, or to its neighbour
+    assert.equal((await compare(doc("string", "#/x-own/b"), { "a.json": { ...doc("string", "#/x-own/b"), "x-c": 1 } }, ["/x-c", "/paths/~1a"])).same, true);
+    const { "x-own": _, ...without } = doc("string", "b.json") as Record<string, unknown>;
+    assert.equal((await compare(without, { "a.json": doc("string", "b.json") }, ["/x-own"])).same, true);
+  });
+
   it("can be broken itself", async () => {
     const host = new MemoryHost({ "mem:///a.json": JSON.stringify(api(undefined, { "x-docs": { $ref: "docs.json" } })), "mem:///docs.json": "{" });
     const drift = (ignore: string[]) => compareWithPublished({ id: "a", entry: "mem:///a.json" }, { url: URL_, text: JSON.stringify(api()), digest: "" }, [openapiPack], host, { today: "2026-01-01", root: "mem:///", ignore });
@@ -437,7 +453,7 @@ describe("what is left out", () => {
 
   it("can't be what others depend on, or only a part of what a reference or a list has", async () => {
     const reviewed = { "a.json": { ...api(), info: { $ref: "info.json" }, servers: [{ url: "/" }] }, "info.json": {} };
-    for (const [pointer, about] of [["/openapi", /depend on \/openapi/], ["/components/schemas/X", /depend on \/components/], ["/info/version", /\/info has a \$ref; leave that out as a whole/], ["/servers/0/url", /\/servers is a list/]] as const) await assert.rejects(compare(api(), reviewed, [pointer]), problem(about), pointer);
+    for (const [pointer, about] of [["/openapi", /depend on \/openapi/], ["/$self", /depend on/], ["/jsonSchemaDialect", /depend on/], ["/components/schemas/X", /depend on \/components/], ["/info/version", /\/info has a \$ref; leave that out as a whole/], ["/servers/0/url", /\/servers is a list/]] as const) await assert.rejects(compare(api(), reviewed, [pointer]), problem(about), pointer);
     assert.equal((await compare(api(), reviewed, ["/info", "/servers"])).same, true);
     const yaml = 'openapi: 3.1.0\nx-b: &b { version: "0" }\ninfo: { <<: *b, title: A }\npaths: {}\n';
     await assert.rejects(compare(yaml, undefined, ["/info/version"]), problem(/\/info takes fields from another place with <</));

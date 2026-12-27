@@ -122,7 +122,12 @@ export async function compareWithPublished(reviewed: { readonly id: string; read
   if (ignored.length > 0) {
     // Before anything is compared, so that nothing that follows from these places counts either
     const prepare = (doc: Document) => ({ ...doc, root: without(doc.root, ignored.map((i) => pathOf(i.pointer))) });
-    [before, after] = [await pack.assemble(reviewed.entry, host, prepare), await pack.assemble(home, there, prepare)];
+    const rest = [await pack.assemble(reviewed.entry, host, prepare), await pack.assemble(home, there, prepare)] as const;
+    for (const [i, whole] of [before, after].entries()) {
+      const needed = neededBy(whole, rest[i] as ApiGraph, ignored);
+      if (needed !== undefined) throw new DriftProblem(`--ignore can't leave out ${needed.pointer}, because "${needed.ref}" refers to it from another place`);
+    }
+    [before, after] = rest;
   }
   for (const [graph, entry, name] of [[before, reviewed.entry, reviewed.id], [after, home, published.url]] as const) {
     // A repeated key too: some tools take the first value, others the last. The same text has the same mistakes
@@ -146,7 +151,7 @@ export async function compareWithPublished(reviewed: { readonly id: string; read
 const pathOf = (pointer: string): string[] => decodePointer(pointer) ?? [];
 
 /** What other parts refer to, by a reference or a name, and what says how to read the rest. Without it, the others would mean something else. */
-const NEEDED = new Set(["openapi", "swagger", "components", "definitions", "parameters", "responses", "securityDefinitions"]);
+const NEEDED = new Set(["openapi", "swagger", "$self", "jsonSchemaDialect", "components", "definitions", "parameters", "responses", "securityDefinitions"]);
 
 function leftOut(before: ApiGraph, after: ApiGraph, pointers: readonly string[], follow: boolean): Ignored[] {
   const [a, b] = [before.entry, after.entry];
@@ -172,6 +177,26 @@ function leftOut(before: ApiGraph, after: ApiGraph, pointers: readonly string[],
       throw err;
     }
   });
+}
+
+/** A reference in the rest of a description to what was left out of it, or to something around that. */
+function neededBy(whole: ApiGraph, rest: ApiGraph, ignored: readonly Ignored[]): { readonly pointer: string; readonly ref: string } | undefined {
+  const paths = ignored.map(({ pointer }) => ({ pointer, path: pathOf(pointer) }));
+  for (const { uri, root } of rest.documents.values()) {
+    const from = whole.documents.get(uri);
+    const left: Node[] = [root];
+    for (let node = left.pop(); node !== undefined; node = left.pop()) {
+      if (node.kind === "object") for (const e of node.entries) left.push(e.value);
+      else if (node.kind === "array") for (const item of node.items) left.push(item);
+      else if (from !== undefined && typeof node.value === "string" && /^[^\s#]*#[^\s]/.test(node.value)) {
+        const target = whole.resolve(from, node.value, node);
+        if (target === undefined || target.doc !== whole.entry || target.pointer.length === 0) continue;
+        const found = paths.find(({ path }) => path.every((key, i) => i >= target.pointer.length || String(target.pointer[i]) === key));
+        if (found !== undefined) return { pointer: found.pointer, ref: node.value };
+      }
+    }
+  }
+  return undefined;
 }
 
 /** Without what is at these paths, none of which leads through a list. */
