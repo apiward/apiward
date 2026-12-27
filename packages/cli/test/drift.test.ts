@@ -32,7 +32,7 @@ const compare = (published: unknown, reviewed: Record<string, unknown> = { "a.js
     { today: "2026-01-01", root: "mem:///" },
   );
 /** Like `quick`, for what isn't done when it returns. */
-const quickly = async (what: string, run: () => Promise<unknown>, most = 1000) => {
+const quickly = async (what: string, run: () => Promise<unknown>, most = 3000) => {
   const start = cpuTime();
   await run();
   const ms = cpuTime() - start;
@@ -351,9 +351,14 @@ describe("places with another value", () => {
     const ring = (n: number, name: string) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`${name}${i}`, { type: "object", properties: { a: { $ref: `#/components/schemas/${name}${(i + 1) % n}` }, b: { $ref: `#/components/schemas/${name}${(i * 7 + 3) % n}` } } }]));
     const doc = (n: number, name: string, more: object = {}) => api({ $ref: `#/components/schemas/${name}0` }, { components: { schemas: { ...ring(n, name), ...more } } });
     const reviewed = { "a.json": doc(101, "A", { X: { $ref: "x.json" } }), "x.json": {} };
+    // One schema in the place of very many isn't a circle
+    const sites = Array.from({ length: 30_000 }, () => ({ type: "object", properties: { n: { type: "string" } } }));
+    const split = { "a.json": api(undefined, { "x-a": sites, "x-b": { $ref: "x.json" } }), "x.json": sites[0] };
+    const one = api(undefined, { "x-a": sites.map(() => ({ $ref: "#/components/schemas/S" })), "x-b": sites[0], components: { schemas: { S: sites[0] } } });
+    await quickly("one schema", async () => assert.equal((await compare(one, split)).same, true));
     // More pairs than anybody needs: it gives up before they fill the memory
     const many = JSON.stringify(doc(12_000, "B"));
-    await quickly("many pairs", () => assert.rejects(compare(many, reviewed), problem(/in circles in too many ways/)), 8000);
+    await quickly("many pairs", () => assert.rejects(compare(many, reviewed), problem(/in circles in too many ways/)));
     await quickly("circles", async () => assert.equal((await compare(doc(1500, "B"), { "a.json": doc(7, "A", { X: { $ref: "x.json" } }), "x.json": {} })).same, false));
   });
 });

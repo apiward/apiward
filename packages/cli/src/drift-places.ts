@@ -4,8 +4,9 @@ import { at as nodeAt, encodePointer, get, type ApiGraph, type Node, type Object
 const SHOWN = 20;
 /** More than a description of 50 MB needs. References that lead in circles can make many more pairs. */
 const MOST_STEPS = 20_000_000;
-/** Of nodes that references bring together, and that are remembered. */
-const MOST_PAIRS = 1_000_000;
+/** Pairs that references bring together. With the same content, most nodes meet only one other. */
+const ENOUGH_PAIRS = 100_000;
+const MOST_PER_NODE = 4;
 const MOST_HOPS = 100;
 
 const CIRCLES = "their references lead in circles in too many ways";
@@ -48,6 +49,7 @@ export function differentPlaces(before: ApiGraph, after: ApiGraph, follow: boole
   };
   const left: Pair[] = [{ a: before.entry?.root, b: after.entry?.root, at: undefined, hops: 0 }];
   const seen = new Map<Node, Set<Node>>();
+  const met = new Set<Node>();
   /** What only the published one has in its components: it can come from another file. */
   const added: { readonly at: Step | undefined; readonly node: Node | undefined; readonly name: string }[] = [];
   const used = new Set<string>();
@@ -59,7 +61,8 @@ export function differentPlaces(before: ApiGraph, after: ApiGraph, follow: boole
     if (known === undefined) seen.set(a, (known = new Set()));
     if (known.has(b)) return;
     known.add(b);
-    if (++pairs > MOST_PAIRS) throw new PlacesProblem(CIRCLES);
+    met.add(b);
+    if (++pairs > ENOUGH_PAIRS && pairs > MOST_PER_NODE * Math.max(seen.size, met.size)) throw new PlacesProblem(CIRCLES);
     left.push({ a, b, at, hops });
   };
 
