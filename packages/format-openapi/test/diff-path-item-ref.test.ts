@@ -178,4 +178,15 @@ describe("diff: a path item with a $ref and more next to it", () => {
     const files = (type: string): Files => ({ "a.json": { swagger: "2.0", info: { title: "A", version: "1" }, consumes: ["multipart/form-data"], paths: { "/p": { parameters: [{ in: "body", name: "b", schema: {} }], post: { parameters: [{ in: "formData", name: "f", type }], responses } } } } });
     assert.equal((await changes(files("string"), files("integer"))).length, 1);
   });
+
+  it("knows for each file whether the other version could read it", async () => {
+    const q = query("q", "string", { required: true });
+    const files = (item: object, more: Files): Files => ({ "a.json": { openapi: "3.1.0", info: { title: "A", version: "1" }, paths: { "/p": item } }, ...more });
+    // One more file on the way, and a change in one that could be read
+    const before = files({ $ref: "x.json", get: op() }, { "x.json": { $ref: "gone.json", parameters: [] } });
+    const after = files({ $ref: "mid.json", get: op() }, { "mid.json": { $ref: "x.json", parameters: [] }, "x.json": { parameters: [q] } });
+    assert.deepEqual(await changes(before, after), ["request-parameter-required-added GET /p query q"]);
+    // Nothing next to the reference, and another file is the first one now
+    assert.deepEqual(await changes(files({ $ref: "mid.json" }, { "mid.json": { $ref: "x.json", get: op() } }), files({ $ref: "x.json" }, { "x.json": { parameters: [q], get: op() } })), []);
+  });
 });

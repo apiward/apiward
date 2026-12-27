@@ -161,4 +161,26 @@ describe("text made to be slow: changes", () => {
       assert.deepEqual(changes, [], what);
     }
   });
+
+  it("path items with a $ref that is lost in one version", async () => {
+    const n = 3000;
+    const each = (make: (i: number) => object, key = (i: number) => `/p${i}`) => Object.fromEntries(Array.from({ length: n }, (_, i) => [key(i), make(i)]));
+    const responses = { 200: { description: "OK" } };
+    const load = (api: object, more: Record<string, string> = {}) => openapiPack.assemble("mem:///a.json", new MemoryHost({ "mem:///a.json": JSON.stringify({ openapi: "3.1.0", info: { title: "A", version: "1" }, ...api }), ...more }));
+    const big = { paths: each(() => ({ $ref: "missing.json", post: { requestBody: { $ref: "#/components/requestBodies/Big" }, responses } })), components: { requestBodies: { Big: { content: { "application/json": { schema: { type: "object", properties: each(() => ({}), (i) => `n${i}`) } } } } } } };
+    const chain = (broken: number, to: string) => ({
+      paths: each(() => ({ get: { responses, callbacks: { c: { $ref: "#/components/callbacks/C" } } } })),
+      components: { callbacks: { C: { "{$url}": { $ref: "#/components/pathItems/i0", post: { responses } } } }, pathItems: each((i) => ({ $ref: i === broken ? to : `#/components/pathItems/i${i + 1}`, "x-a": 1 }), (i) => `i${i}`) },
+    });
+    const shapes: Record<string, [before: object, after: object, more?: Record<string, string>]> = {
+      "a huge body": [big, big, { "mem:///missing.json": "{}" }],
+      "a shared callback with a long chain": [chain(n - 1, "a-missing.json"), chain(n / 2, "b-missing.json")],
+    };
+    for (const [what, [b, a, more]] of Object.entries(shapes)) {
+      const [before, after] = [await load(b), await load(a, more)];
+      const start = cpuTime();
+      quick(what, () => diffApis(before, after, openapiPack), 3000);
+      if (process.env["SHOW"]) console.log(what, Math.round(cpuTime() - start));
+    }
+  });
 });

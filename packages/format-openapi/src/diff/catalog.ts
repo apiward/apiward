@@ -106,14 +106,16 @@ interface Operation {
   readonly loc: Located;
   /** What is next to a `$ref` comes before what that leads to. */
   readonly pathItems: readonly Located[];
-  /** How many parts of the other version could be read in this one. Nobody knows whether what comes from later ones is new. */
-  readonly known: number;
+  /** Parts of the other version that couldn't be read in this one. Nobody knows whether what comes from them is new. */
+  readonly unread: ReadonlySet<number>;
   /** OAS 3.1 webhook: the API sends the request and receives the response, so directions flip. */
   readonly webhook: boolean;
 }
 
 /** What can have parameters for it. A later one counts instead of an earlier one. */
 const ownersOf = ({ pathItems, loc }: Pick<Operation, "pathItems" | "loc">): readonly { readonly at: Located; readonly part: number }[] => [...pathItems.map((at, part) => ({ at, part })).toReversed(), { at: loc, part: -1 }];
+
+const NONE: ReadonlySet<number> = new Set();
 
 /** A `$ref` of a path item that can't be followed, where the way to it starts, and what is on it. */
 type LostItem = NonNullable<ReturnType<typeof lostRef>> & { readonly from: Located; readonly parts: readonly Located[] };
@@ -225,7 +227,7 @@ class OpenApiDiff {
       const is = lostAfter.get(key);
       if (is !== undefined && !newlyLost.has(key)) this.unresolved(at.loc, is.at.loc, template);
     }
-    for (const [bo, ao] of m.matched) this.operation(...this.known(bo, ao, lostBefore.get(bo.key)?.at, lostAfter.get(ao.key)?.at));
+    for (const [bo, ao] of m.matched) this.operation(...this.withUnread(bo, ao, lostBefore.get(bo.key)?.at, lostAfter.get(ao.key)?.at));
     for (const { dir, changes } of this.schemas.extensions()) this.schemaChanges(changes, dir, "", "", "", ""); // all about a named schema
     for (const c of this.texts?.changes() ?? []) this.push(c);
     this.securitySchemes();
@@ -247,22 +249,47 @@ class OpenApiDiff {
     return address(this.before, was) === address(this.after, is);
   }
 
+  private readonly placesOf = new WeakMap<LostItem, ReadonlySet<string>>();
+
+  /** The places of all parts that could be read. */
+  private places(graph: ApiGraph, item: LostItem): ReadonlySet<string> {
+    let known = this.placesOf.get(item);
+    if (known === undefined) this.placesOf.set(item, (known = new Set(item.parts.map((part) => this.placeOf(graph, part)))));
+    return known;
+  }
+
+  private readonly newlyLost = new WeakMap<LostItem, Map<LostItem, boolean>>();
+
   /** Whether something can't be read that could be read before, and not only what was lost already. */
   private isNewlyLost(was: LostItem | undefined, is: LostItem): boolean {
     if (was === undefined) return true;
-    if (this.isSameLost(was, is)) return false;
-    const left = new Set(is.parts.map((part) => this.placeOf(this.after, part)));
-    const { doc, pointer } = was.from;
-    left.add(`${fromEntry(this.before, doc.uri)}#${encodePointer(pointer)}`); // the path itself, whatever its name is now
-    return was.parts.some((part) => !left.has(this.placeOf(this.before, part)));
+    let known = this.newlyLost.get(is);
+    if (known === undefined) this.newlyLost.set(is, (known = new Map()));
+    let result = known.get(was);
+    if (result === undefined) {
+      this.count(was.parts.length, "path items");
+      const left = this.places(this.after, is);
+      const itself = `${fromEntry(this.before, was.from.doc.uri)}#${encodePointer(was.from.pointer)}`; // whatever its name is now
+      result = !this.isSameLost(was, is) && [...this.places(this.before, was)].some((place) => place !== itself && !left.has(place));
+      known.set(was, result);
+    }
+    return result;
   }
 
-  /** The operations, with how many parts of the other one each of them could read. */
-  private known(bo: Operation, ao: Operation, was: LostItem | undefined, is: LostItem | undefined): [Operation, Operation] {
+  /** The operations, with the parts of the other one that each of them couldn't read. */
+  private withUnread(bo: Operation, ao: Operation, was: LostItem | undefined, is: LostItem | undefined): [Operation, Operation] {
     if ((was === undefined && is === undefined) || (was !== undefined && is !== undefined && this.isSameLost(was, is))) return [bo, ao];
-    let same = 1;
-    while (same < bo.pathItems.length && same < ao.pathItems.length && this.placeOf(this.before, bo.pathItems[same] as Located) === this.placeOf(this.after, ao.pathItems[same] as Located)) same++;
-    return [was === undefined ? bo : { ...bo, known: same }, is === undefined ? ao : { ...ao, known: same }];
+    const unread = (graph: ApiGraph, op: Operation, read: ReadonlySet<string>) => {
+      const itself = `#${encodePointer([op.webhook ? "webhooks" : "paths", op.template])}`;
+      return new Set(op.pathItems.flatMap((part, i) => {
+        const place = this.placeOf(graph, part);
+        return place === itself || read.has(place) ? [] : [i];
+      }));
+    };
+    return [
+      was === undefined ? bo : { ...bo, unread: unread(this.after, ao, this.places(this.before, was)) },
+      is === undefined ? ao : { ...ao, unread: unread(this.before, bo, this.places(this.after, is)) },
+    ];
   }
 
   private push(c: RawChange): void {
@@ -431,7 +458,7 @@ class OpenApiDiff {
       const [x, y] = [this.ownAddresses(op.was), this.ownAddresses(op.is)];
       if (x === undefined && y === undefined) return; // compared for the whole API
       // The other version has none that can be read, and nobody knows whether it has the same ones
-      if ((y === undefined && x !== undefined && x.part >= op.is.known) || (x === undefined && y !== undefined && y.part >= op.was.known)) return;
+      if ((y === undefined && x !== undefined && op.is.unread.has(x.part)) || (x === undefined && y !== undefined && op.was.unread.has(y.part))) return;
       [was, is] = [x?.servers ?? wasRoot, y?.servers ?? isRoot];
       if (was !== undefined && is !== undefined && was === wasRoot && is === isRoot) return;
     }
@@ -668,7 +695,7 @@ class OpenApiDiff {
       for (const { method, path, node: op, item } of found) {
         if (op.kind !== "object") continue;
         const key = webhook ? `webhook ${e.key}` : normalizeTemplate(e.key);
-        ops.push({ method, template: e.key, key, loc: loc(item, path, op), pathItems, known: Infinity, webhook });
+        ops.push({ method, template: e.key, key, loc: loc(item, path, op), pathItems, unread: NONE, webhook });
       }
     }
     return ops;
@@ -766,7 +793,7 @@ class OpenApiDiff {
   }
 
   private lostParams(graph: ApiGraph, op: Operation, other: Operation): NonNullable<ReturnType<typeof lostRef>>[] {
-    return ownersOf(op).filter(({ part }) => part < other.known).flatMap(({ at: owner }) => {
+    return ownersOf(op).filter(({ part }) => !other.unread.has(part)).flatMap(({ at: owner }) => {
       const list = get(owner.node, "parameters");
       return list?.kind === "array" ? list.items.flatMap((item, i) => lostRef(graph, derefPure(graph, loc(owner, ["parameters", i], item))) ?? []) : [];
     });
@@ -775,7 +802,7 @@ class OpenApiDiff {
   private parameters(bo: Operation, ao: Operation, group: string, opSubject: string): void {
     const [bps, aps] = this.alignQuery(this.params(this.before, bo), this.params(this.after, ao));
     const all = matchBy(bps, aps, (p) => p.key);
-    const isKnown = (other: Operation) => (p: Param) => (p.part ?? -1) < other.known;
+    const isKnown = (other: Operation) => (p: Param) => !other.unread.has(p.part ?? -1);
     const m = { matched: all.matched, removed: all.removed.filter(isKnown(ao)), added: all.added.filter(isKnown(bo)) };
     // A parameter whose `$ref` can't be followed has no name: there is no telling which one it is
     const lost = matchBy(this.lostParams(this.before, bo, ao), this.lostParams(this.after, ao, bo), (at) => String(toValue(at.loc.node)));
@@ -874,9 +901,10 @@ class OpenApiDiff {
   /** Without what the other version couldn't read, unless it has a field with the same name. */
   private knownBody(graph: ApiGraph, op: Operation, other: Operation, fieldsOfOther: () => ReadonlySet<string> | undefined): Located | undefined {
     const node = get(op.loc.node, "requestBody");
-    if (node === undefined || other.known === Infinity) return this.body(graph, op.loc);
-    const fields = fieldsOfOther();
-    const known = knownBodyOf(node, (part, name) => part < other.known || fields?.has(name) === true);
+    if (node === undefined || other.unread.size === 0) return this.body(graph, op.loc);
+    // Only read for a body from several parts
+    let fields: ReadonlySet<string> | undefined;
+    const known = knownBodyOf(node, (part, name) => !other.unread.has(part) || (fields ??= fieldsOfOther() ?? new Set()).has(name));
     return known && derefPure(graph, loc(op.loc, ["requestBody"], known));
   }
 
@@ -1434,6 +1462,13 @@ function queryFormat(graph: ApiGraph, param: Located): string | undefined {
 /** The properties of a querystring form, as `query` parameters; undefined if it's more than a plain list of them. */
 /** The names of the properties in a body, such as the fields of a form. */
 function fieldsOf(graph: ApiGraph, body: Located): ReadonlySet<string> {
+  let known = fieldsOfBodies.get(body.node);
+  if (known === undefined) fieldsOfBodies.set(body.node, (known = readFields(graph, body)));
+  return known;
+}
+const fieldsOfBodies = new WeakMap<Node, ReadonlySet<string>>();
+
+function readFields(graph: ApiGraph, body: Located): ReadonlySet<string> {
   const content = get(body.node, "content");
   return new Set(content?.kind !== "object" ? [] : content.entries.flatMap((e) => {
     const media = derefPure(graph, loc(body, ["content", e.key], e.value));
