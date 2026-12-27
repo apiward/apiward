@@ -1,0 +1,60 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { diffApis, MemoryHost } from "@apiward/engine";
+import { openapiPack } from "../src/index.ts";
+
+const responses = { 200: { description: "OK" } };
+const query = (name: string, type: string, more: object = {}) => ({ name, in: "query", schema: { type }, ...more });
+const op = (...parameters: object[]) => ({ parameters, responses });
+type Files = Readonly<Record<string, object>>;
+const changes = async (before: Files, after: Files) => {
+  const host = (files: Files) => new MemoryHost(Object.fromEntries(Object.entries(files).map(([name, value]) => [`mem:///${name}`, JSON.stringify(value)])));
+  const load = (files: Files) => openapiPack.assemble("mem:///a.json", host(files));
+  const result = diffApis(await load(before), await load(after), openapiPack);
+  assert.deepEqual(result.toolErrors, []);
+  return result.changes.map((c) => `${c.kind} ${c.subject}`).sort();
+};
+const api = (beside: object, target: object, openapi = "3.1.0"): Files => ({ "a.json": { openapi, info: { title: "A", version: "1" }, paths: { "/p": { $ref: "x.json", ...beside } } }, "x.json": target });
+const TYPE = "type-changed GET /p query q";
+
+describe("diff: a path item with a $ref and more next to it", () => {
+  it("compares what the $ref leads to, whatever is next to it", async () => {
+    const target = (type: string) => ({ get: op(query("q", type)) });
+    for (const beside of [{}, { summary: "S" }, { "x-internal": true }, { servers: [{ url: "https://a.example" }] }, { parameters: [query("other", "string")] }, { post: op() }]) {
+      assert.deepEqual(await changes(api(beside, target("string")), api(beside, target("integer"))), [TYPE], JSON.stringify(beside));
+      assert.deepEqual(await changes(api(beside, target("string")), api(beside, {})), ["operation-removed GET /p"], JSON.stringify(beside));
+    }
+  });
+
+  it("is the same as one that has everything", async () => {
+    const split = api({ post: op(query("b", "string")), parameters: [query("s", "string")], servers: [{ url: "https://a.example" }] }, { get: op(query("q", "string")), parameters: [query("t", "string")] });
+    const whole: Files = { "a.json": { openapi: "3.1.0", info: { title: "A", version: "1" }, paths: { "/p": { servers: [{ url: "https://a.example" }], parameters: [query("s", "string"), query("t", "string")], get: op(query("q", "string")), post: op(query("b", "string")) } } } };
+    assert.deepEqual([await changes(split, whole), await changes(whole, split)], [[], []]);
+  });
+
+  it("takes what is next to it if both have the same", async () => {
+    const both = (beside: string, target: string) => api({ get: op(query("q", beside)), parameters: [query("s", beside)] }, { get: op(query("q", target)), parameters: [query("s", target)] });
+    assert.deepEqual(await changes(both("string", "string"), both("string", "integer")), []);
+    assert.deepEqual(await changes(both("string", "string"), both("integer", "string")), [TYPE, "type-changed GET /p query s"]);
+  });
+
+  it("follows several, and says if one leads nowhere", async () => {
+    const chain = (type: string) => ({ ...api({ post: op() }, { $ref: "y.json", put: op() }), "y.json": { get: op(query("q", type)) } });
+    assert.deepEqual(await changes(chain("string"), chain("integer")), [TYPE]);
+    const { "y.json": _, ...lost } = chain("string");
+    assert.deepEqual((await changes(chain("string"), lost)).map((c) => c.split(" ")[0]), ["reference-lost"]);
+    const circle = api({ post: op() }, { $ref: "a.json#/paths/~1p", get: op(query("q", "string")) });
+    assert.deepEqual(await changes(circle, circle), []);
+  });
+
+  it("does so for Swagger 2.0, webhooks and callbacks", async () => {
+    const swagger = (type: string): Files => ({ "a.json": { swagger: "2.0", info: { title: "A", version: "1" }, paths: { "/p": { $ref: "x.json", post: { responses } } } }, "x.json": { get: { parameters: [{ name: "q", in: "query", type }], responses } } });
+    assert.deepEqual(await changes(swagger("string"), swagger("integer")), [TYPE]);
+    assert.deepEqual(await changes(swagger("string"), api({ post: op() }, { get: op(query("q", "string")) })), []);
+    const body = (type: string) => ({ post: { requestBody: { content: { "application/json": { schema: { type: "object", properties: { n: { type } } } } } }, responses } });
+    const webhook = (type: string): Files => ({ "a.json": { openapi: "3.1.0", info: { title: "A", version: "1" }, webhooks: { w: { $ref: "x.json", "x-a": 1 } } }, "x.json": body(type) });
+    assert.equal((await changes(webhook("string"), webhook("integer"))).length, 1);
+    const callback = (type: string): Files => ({ "a.json": { openapi: "3.1.0", info: { title: "A", version: "1" }, paths: { "/p": { get: { responses, callbacks: { c: { "{$request.query.u}": { $ref: "x.json", "x-a": 1 } } } } } } }, "x.json": body(type) });
+    assert.equal((await changes(callback("string"), callback("integer"))).length, 1);
+  });
+});

@@ -1,3 +1,4 @@
+import { operationsOfParts, partsOf } from "../path-item.ts";
 import { at, encodePointer, get, getString, type ApiGraph, type ChangeSide, type Document, type Entry, type Located, type Node, type PointerSegment, type ScalarValue } from "@apiward/engine";
 import { isOpenApiGraph, refDocumentUri, splitRef } from "../assemble.ts";
 import { operationsOf } from "../types.ts";
@@ -203,6 +204,17 @@ class Converter {
   private pathItem(use: Located): Node {
     const item = this.follow(use);
     if (item === undefined) return this.lost(use);
+    const parts = partsOf(this.graph, use);
+    if (parts.length > 1) {
+      // What is next to a reference counts instead of what it leads to, and a later parameter instead of an earlier one
+      const owners = parts.toReversed().map((part) => ({ part, listed: this.parameters(part) }));
+      const lists = owners.map(({ part, listed }) => this.parameterList(part, listed)).filter((list) => list !== undefined);
+      const all = owners.flatMap(({ listed }) => listed);
+      return this.object(use, [
+        ["parameters", lists.length === 0 ? undefined : this.list(use, lists.flatMap((list) => (list.kind === "array" ? list.items : [])))],
+        ...operationsOfParts(parts, "2.0").map(({ path, node: op, item: { doc, pointer } }): Field => [path[0] as string, this.operation({ doc, node: op, pointer: [...pointer, ...path] }, all)]),
+      ]);
+    }
     const shared = this.parameters(item);
     const node = this.object(item, [
       ["parameters", this.parameterList(item, shared)],
