@@ -64,7 +64,7 @@ The value itself can't be given as an option, because others on the computer can
 
 - It doesn't follow redirects, which could lead credentials to somebody else. Use the address that it leads to.
 - It doesn't take `http://` addresses, except of this computer or with `--allow-http`.
-- It doesn't fetch files that the published description refers to. If it refers to a file next to it, it can't be compared: publish it as one file.
+- It doesn't fetch files that the published description refers to. Publish it as one file.
 - It stops after 30 seconds, or 50 MB.
 
-If your own description has several files, only what it means for clients is compared, and the output says so. Differences in examples aren't found then.
+If your own description has several files, the published one has their content in other places. Then `paths`, `webhooks` and `components` are only compared by what they mean for clients, and the output says so: another example, or other `servers` of a single operation, isn't found. The rest, such as `info`, `servers` and `tags` of the whole API, is compared by value as always.

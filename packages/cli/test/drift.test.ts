@@ -66,7 +66,7 @@ describe("what is published is what was reviewed", () => {
     const report = await compare(api({ type: "integer" }));
     assert.equal(report.same, false);
     assert.ok(report.result.changes.some((c) => c.class === "breaking"));
-    assert.deepEqual(report.places?.first, ["/paths/~1a/get/responses/200/content/application~1json/schema/type"]);
+    assert.deepEqual(report.places.first, ["/paths/~1a/get/responses/200/content/application~1json/schema/type"]);
     assert.match(driftText(report), /✖ breaking [^]*1 place with another value:[^]*✖ What is published isn't/);
   });
 
@@ -87,11 +87,40 @@ describe("what is published is what was reviewed", () => {
   it("compared by its meaning if the reviewed one has several files", async () => {
     const split = { "a.json": api({ $ref: "x.json" }), "x.json": { type: "string" } };
     const report = await compare(api(), split);
-    assert.deepEqual([report.same, report.places], [true, undefined]);
-    assert.match(driftText(report), /several files is only compared by what it means/);
+    assert.deepEqual([report.same, report.split, report.places], [true, true, { count: 0, first: [] }]);
+    assert.match(driftText(report), /several files, so paths and components are only compared/);
     const differs = await compare(api({ type: "integer" }), split);
     assert.equal(differs.same, false);
-    assert.match(driftText(differs), /^a and .*\n  sha256:0\n\n(?:  [✖⚠·] .*\n)+\n  A description in several files .*\n\n✖ .*\n$/);
+    assert.match(driftText(differs), /^a and .*\n  sha256:0\n\n(?:  [✖⚠·] .*\n)+\n  The reviewed description has several files.*\n\n✖ .*\n$/);
+  });
+
+  it("also outside of the paths if the reviewed one has several files", async () => {
+    const split = { "a.json": api({ $ref: "x.json" }, { servers: [{ url: "https://a.example.com" }] }), "x.json": { type: "string" } };
+    const report = await compare(api(undefined, { servers: [{ url: "https://b.example.com" }], components: { schemas: {} } }), split);
+    assert.deepEqual([report.same, report.places], [false, { count: 1, first: ["/servers/0/url"] }]);
+  });
+
+  it("with the same content, wherever its references lead", async () => {
+    // Data that looks like a reference, a file that nobody has, and the file itself by its name
+    for (const [i, doc] of [api({ type: "object", example: { $ref: "pet.json" } }), api({ $ref: "gone.json" }), { ...api({ $ref: "a.json#/components/schemas/X" }), components: { schemas: { X: { type: "string" } } } }].entries()) {
+      for (const text of [JSON.stringify(doc), JSON.stringify(doc, null, 2), `# YAML\n${JSON.stringify(doc)}`]) assert.equal((await compare(text, { "a.json": doc })).same, true, `${i} ${text}`);
+      const { info, ...rest } = doc;
+      const other = await compare({ ...rest, info: { ...info, version: "2" } }, { "a.json": doc });
+      assert.deepEqual([other.same, other.places.first, other.result.changes.map((c) => c.kind)], [false, ["/info/version"], i === 1 ? ["reference-unresolved"] : []], String(i));
+    }
+  });
+
+  it("for GraphQL too", async () => {
+    const graphql = (reviewed: string, text: string) => compareWithPublished({ id: "a", entry: "mem:///a.graphql" }, { url: "https://api.example.com/schema", text, digest: "" }, [graphqlPack], new MemoryHost({ "mem:///a.graphql": reviewed }), { today: "2026-01-01", root: "mem:///" });
+    const query = "type Query { a: Int }";
+    const long = `${"# made by a tool\n".repeat(400)}${query}`;
+    assert.equal((await graphql(long, long)).same, true);
+    assert.equal((await graphql(query, long)).same, true);
+    for (const twice of [`${query} type Query { secret: String }`, "type Query { a: Int a: String }", `${query} extend type Query { b: Int } extend type Query { c: Int }`]) {
+      assert.equal((await graphql(query, twice)).same, false, twice);
+      assert.equal((await graphql(twice, twice)).same, true, twice);
+    }
+    for (const page of ["", " \n", "<html>Sign in</html>", '{"error":"no"}']) await assert.rejects(graphql(query, page), DriftProblem, page);
   });
 
   it("is never said of something that can't be read", async () => {
@@ -99,14 +128,16 @@ describe("what is published is what was reviewed", () => {
     await assert.rejects(compare(JSON.stringify(api()).slice(0, -9)), problem(/can't be compared/));
     const page = { url: "https://api.example.com/schema.graphql", text: "<html>Sign in</html>", digest: "" };
     await assert.rejects(compareWithPublished({ id: "a", entry: "mem:///a.graphql" }, page, [graphqlPack], new MemoryHost({ "mem:///a.graphql": "type Query { a: Int }" }), { today: "2026-01-01", root: "mem:///" }), problem(/schema\.graphql can't be read/));
-    await assert.rejects(compare(api({ $ref: "x.json" })), problem(/publish it as one file/));
+    await assert.rejects(compare(api({ $ref: "x.json" }), { "a.json": api({ $ref: "x.json" }), "x.json": { type: "string" } }), problem(/refers to x\.json, which isn't fetched; publish it as one file/));
     await assert.rejects(compare(api(), {}), DriftProblem);
   });
 
   it("is never said if a file of the reviewed one is missing or broken", async () => {
     const reviewed = api({ type: "object", properties: { x: { $ref: "x.json" } } });
     const published = api({ type: "object", properties: { x: { type: "integer" } } });
-    await assert.rejects(compare(published, { "a.json": reviewed }), problem(/^a can't be read completely.* x\.json, which doesn't exist/));
+    const two = { ...reviewed, components: { schemas: { Y: { $ref: "y.json" } } } };
+    await assert.rejects(compare(published, { "a.json": two, "y.json": {} }), problem(/^a can't be read completely.* x\.json, which doesn't exist/));
+    assert.equal((await compare(published, { "a.json": reviewed })).same, false);
     const host = new MemoryHost({ "mem:///a.json": JSON.stringify(reviewed), "mem:///x.json": '{"type"' });
     await assert.rejects(compareWithPublished({ id: "a", entry: "mem:///a.json" }, { url: URL_, text: JSON.stringify(published), digest: "" }, [openapiPack], host, { today: "2026-01-01", root: "mem:///" }), problem(/^a can't be read completely/));
   });
@@ -126,7 +157,10 @@ describe("what is published is what was reviewed", () => {
   });
 
   it("without following what a published file refers to on this computer", async () => {
-    for (const $ref of ["mem:///x.json", "file:///x.json"]) await assert.rejects(compare(api({ $ref }), { "a.json": api({ type: "integer" }), "x.json": { type: "integer" } }), problem(/publish it as one file/), $ref);
+    for (const $ref of ["mem:///x.json", "file:///x.json"]) {
+      const { same, result } = await compare(api({ $ref }), { "a.json": api({ type: "integer" }), "x.json": { type: "integer" } });
+      assert.deepEqual([same, result.changes.map((c) => c.kind)], [false, ["reference-lost"]], $ref);
+    }
   });
 });
 
