@@ -18,6 +18,12 @@ const error = (text: string) => {
   return d;
 };
 
+describe("graphql parser: a wrong first character", () => {
+  it("is a syntax error like any other", () => {
+    assert.match(error("<html>Sign in</html>").message, /Unexpected character "<"/);
+  });
+});
+
 describe("graphql parser: tree shape", () => {
   it("keys definitions by name with stable pointers", () => {
     const v = value(`
