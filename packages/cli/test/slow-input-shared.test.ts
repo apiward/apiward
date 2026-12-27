@@ -13,8 +13,10 @@ describe("text made to be slow: what thousands of operations share", () => {
       const { issues } = await check([{ id: "a", entry: "mem:///a.json" }], { host: new MemoryHost({ "mem:///a.json": JSON.stringify(api) }), packs: [openapiPack] });
       const ms = cpuTime() - start;
       assert.ok(ms < most, `${ms.toFixed(0)} ms`);
+      places = issues.map((i) => i.location.pointer);
       return issues.map((i) => i.message);
     };
+    let places: string[] = [];
     const shared = { $ref: "#/components/pathItems/x" };
     const more = (messages: readonly string[]) => messages.flatMap((m) => /^([\d,]+) more path parameters/.exec(m)?.[1]?.replaceAll(",", "") ?? []).map(Number);
     assert.deepEqual(await time(each((i) => [`/p${i}`, shared]), 2000), []);
@@ -22,10 +24,28 @@ describe("text made to be slow: what thousands of operations share", () => {
     const lacking = await time({ ...each((i) => [`/p${i}/{a}`, shared]), "/z/{id}/{id}": twice }, 5000);
     const [n = 0] = more(lacking);
     assert.equal(n + lacking.filter((m) => m.includes("uses {a} but declares no")).length, 100_000_000);
-    // Everything else is still checked, and one more is another problem for a baseline
+    assert.ok(places.includes("/components/pathItems/x"));
+    // Everything else is still checked, and a new problem is reported at its own path
     assert.ok(lacking.some((m) => m.includes("uses {id} more than once")) && lacking.some((m) => m.includes('"id" must be marked')));
-    assert.deepEqual(more(await time({ ...each((i) => [`/p${i}/{a}`, shared]), "/new/{id}": { get: twice.get } }, 5000)), [n + 1]);
+    assert.deepEqual(more(await time({ ...each((i) => [`/p${i}/{a}`, shared]), "/new/{id}": { get: twice.get } }, 5000)).sort((a, b) => a - b), [1, n]);
     assert.equal(more(await time({ [`/${Array.from({ length: 10_000 }, (_, i) => `{a${i}}`).join("/")}`]: shared }, 5000)).length, 1);
+  });
+
+  it("path parameters that are declared thousands of times, or have long names", async () => {
+    const each = (n: number, make: (i: number) => [string, object]) => Object.fromEntries(Array.from({ length: n }, (_, i) => make(i)));
+    const time = async (what: string, api: object, most: number) => {
+      const start = cpuTime();
+      const { issues } = await check([{ id: "a", entry: "mem:///a.json" }], { host: new MemoryHost({ "mem:///a.json": JSON.stringify({ openapi: "3.2.0", info: { title: "A", version: "1" }, ...api }) }), packs: [openapiPack] });
+      assert.ok(cpuTime() - start < most, `${what}: ${(cpuTime() - start).toFixed(0)} ms`);
+      return issues.length;
+    };
+    const responses = { 200: { description: "" } };
+    const id = (name: string) => ({ name, in: "path", required: true, schema: {} });
+    const uses = (n: number, path: (i: number) => string) => each(n, (i) => [path(i), { $ref: "#/components/pathItems/x" }]);
+    const x = { additionalOperations: each(10_000, (i) => [`M${i}`, { parameters: [{ $ref: "#/components/parameters/id" }], responses }]) };
+    assert.equal(await time("declared", { paths: uses(10_000, (i) => `/p${i}/{id}`), components: { parameters: { id: id("id") }, pathItems: { x } } }, 4000), 0);
+    assert.ok((await time("long name", { paths: uses(10_000, (i) => `/p${i}`), components: { pathItems: { x: { parameters: [id("n".repeat(1_000_000))], get: { responses } } } } }, 3000)) < 20);
+    await time("twice", { paths: { [`/${Array.from({ length: 50_000 }, (_, i) => `{a${i}}`).join("/")}/{a49999}`]: {} } }, 3000);
   });
 
   it("security, servers, callbacks and anchors that thousands of operations share", async () => {

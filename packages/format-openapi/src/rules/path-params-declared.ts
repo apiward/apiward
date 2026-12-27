@@ -54,6 +54,7 @@ class Item {
   readonly params = new Map<string, PathParam[]>();
   private operations = 0;
   private count = 0;
+  private readonly found = new Map<string, (readonly OperationNode[])[]>();
   /** How many operations have a parameter with this name themselves. */
   private readonly having = new Map<string, number>();
   private readonly shared: ReadonlySet<string>;
@@ -102,7 +103,10 @@ class Item {
 
   /** The operations that lack a parameter with this name, in lists. */
   lacking(name: string): (readonly OperationNode[])[] {
-    return this.shared.has(name) ? [] : [...this.groups.values()].flatMap(({ names, operations }) => (names.has(name) ? [] : [operations]));
+    if (this.lackingCount(name) === 0) return [];
+    const found = this.found.get(name) ?? [...this.groups.values()].flatMap(({ names, operations }) => (names.has(name) ? [] : [operations]));
+    this.found.set(name, found);
+    return found;
   }
 }
 
@@ -146,7 +150,13 @@ export function pathParamsDeclared(family: Family): Rule {
         Paths: (paths, visit) => {
           if (!isObject(paths)) return;
           let left = MOST_REPORTED;
-          let more = 0;
+          /** By path item, so that a waiver for it counts for them too. */
+          const more = new Map<Node, { readonly item: Located; count: number }>();
+          const leaveOut = (item: Located, count: number) => {
+            const known = more.get(item.node);
+            if (known === undefined) more.set(item.node, { item, count });
+            else known.count += count;
+          };
           /** False once there are too many. The others are counted. */
           const hasRoom = (pointer: readonly PointerSegment[], template: string) => {
             if (left > 0) left -= 100 + template.length + pointer.reduce((n: number, segment) => n + String(segment).length, 0);
@@ -158,7 +168,8 @@ export function pathParamsDeclared(family: Family): Rule {
             const names = [...template.matchAll(/\{([^{}]+)\}/g)].map((m) => m[1] as string);
             const inTemplate = new Set(names);
             if (family === "3.2" && inTemplate.size < names.length) {
-              const twice = names.find((n, i) => names.indexOf(n) !== i);
+              const before = new Set<string>();
+              const twice = names.find((n) => before.size === before.add(n).size);
               ctx.report(visit, { message: `Path "${template}" uses {${twice}} more than once`, onKey: template });
             }
             const item = deref(ctx, { doc: visit.doc, node: entry.value, pointer: [...visit.pointer, template] });
@@ -171,14 +182,14 @@ export function pathParamsDeclared(family: Family): Rule {
               for (const same of known.params.values()) same.forEach(checkRequired);
             }
             if (left <= 0) {
-              more += known.wrong(inTemplate);
+              leaveOut(item, known.wrong(inTemplate));
               continue;
             }
             for (const [name, same] of known.params) {
               if (inTemplate.has(name)) continue;
               for (const [i, p] of same.entries()) {
-                if (!hasRoom(p.pointer, template)) {
-                  more += same.length - i;
+                if (!hasRoom(p.pointer, template + name)) {
+                  leaveOut(item, same.length - i);
                   break;
                 }
                 ctx.reportAt(p.doc, p.pointer, p.node, `Path parameter "${name}" does not appear in the path template "${template}"`);
@@ -186,12 +197,12 @@ export function pathParamsDeclared(family: Family): Rule {
             }
             for (const name of inTemplate) {
               if (left <= 0) {
-                more += known.lackingCount(name);
+                leaveOut(item, known.lackingCount(name));
                 continue;
               }
               for (const operations of known.lacking(name)) for (const [i, op] of operations.entries()) {
                 if (!hasRoom([...item.pointer, ...op.path], template)) {
-                  more += operations.length - i;
+                  leaveOut(item, operations.length - i);
                   break;
                 }
                 ctx.reportAt(
@@ -218,7 +229,7 @@ export function pathParamsDeclared(family: Family): Rule {
             }
           }
           // The number makes it another problem for a baseline once there are others
-          if (more > 0) ctx.report(visit, { message: `${more.toLocaleString("en-US")} more path parameters are missing or unused than can be listed` });
+          for (const { item, count } of more.values()) if (count > 0) ctx.reportAt(item.doc, item.pointer, item.node, `${count.toLocaleString("en-US")} more path parameters are missing or unused than can be listed; correct the listed ones first`);
         },
       },
       end: () => shared.forEach(checkRequired),
