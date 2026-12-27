@@ -31,7 +31,13 @@ interface Listed {
   readonly use: Located;
   /** Undefined if its `$ref` leads nowhere. */
   readonly target: Located | undefined;
+  /** Which part of the path item it is in, if that has several. */
+  readonly part?: number;
 }
+
+const partOfBodies = new WeakMap<Node, number>();
+/** The last part of the path item that the body of an operation comes from; -1 if that is the operation. */
+export const partOfBody = (body: Node | undefined): number => (body && partOfBodies.get(body)) ?? -1;
 
 type Field = readonly [key: string, value: Node | undefined];
 
@@ -44,12 +50,12 @@ const child = (l: Located, ...path: PointerSegment[]): Located | undefined => {
 function nearestBodies(lists: readonly (readonly Listed[])[]): Listed[] {
   const found = new Map<string, Listed>();
   let kind: string | undefined;
-  for (const list of lists) {
+  for (const [part, list] of lists.entries()) {
     for (const p of list) {
       const where = getString(p.target?.node, "in");
       kind ??= where;
       const key = where === "body" ? "" : getString(p.target?.node, "name") ?? "";
-      if (where === kind && !found.has(key)) found.set(key, p);
+      if (where === kind && !found.has(key)) found.set(key, { ...p, part });
     }
   }
   return [...found.values()];
@@ -246,28 +252,40 @@ class Converter {
     return known;
   }
 
-  /** One path item of what is next to a `$ref` and what that leads to. */
+  /** What is next to a `$ref` and what that leads to, converted one by one. The body of an operation can come from any of them. */
   private joined(use: Located, parts: readonly Located[]): Node {
     const operations = operationsOfParts(parts, "2.0");
     this.partsLeft -= costOf(parts, operations.length);
     if (this.partsLeft < 0) throw new DiffProblem("the operations have too many path items to compare them all");
     const read = parts.map((part) => this.partOf(part));
-    // A later parameter counts instead of an earlier one
-    const lists = read.toReversed().flatMap(({ parameters }) => parameters);
     const bodies = nearestBodies(read.map(({ bodies }) => bodies));
     const last = parts.at(-1) as Located;
     const ref = child(last, "$ref");
     const lost = ref !== undefined && this.graph.resolve(last.doc, String(getString(last.node, "$ref")), last.node) === undefined ? get(this.lost(last), "$ref") : undefined;
-    return this.object(use, [
-      ["parameters", lists.length === 0 ? undefined : this.list(use, lists)],
-      ...operations.map(({ path, node, item: { doc, pointer } }): Field => [path[0] as string, this.operation({ doc, node, pointer: [...pointer, ...path] }, bodies)]),
-      ["$ref", ref && lost && this.from(ref, lost)],
-    ]);
+    let to = ref && lost && this.from(ref, lost);
+    let node = use.node;
+    for (const [i, part] of [...parts.entries()].toReversed()) {
+      const parameters = read[i]?.parameters ?? [];
+      node = this.object(part, [
+        ["parameters", parameters.length === 0 ? undefined : this.list(part, parameters)],
+        ...operations.filter(({ item }) => item === part).map(({ path, node: op }): Field => [path[0] as string, this.operation({ doc: part.doc, node: op, pointer: [...part.pointer, ...path] }, bodies)]),
+        ["x-part", this.scalar(part, true)], // so that each one stays a part
+        ["$ref", to],
+      ]);
+      if (i === 0) break;
+      const key = `${CONVERTED}${this.converted.size}`;
+      this.converted.set(key, { doc: this.document(node), node, pointer: [] });
+      to = this.scalar(child(parts[i - 1] as Located, "$ref") ?? part, key);
+    }
+    return node;
   }
 
   private operation(op: Located, shared: readonly Listed[]): Node {
     if (op.node.kind !== "object") return op.node;
     const own = this.parameters(op);
+    const body = this.requestBody(op, own, shared);
+    const isBody = own.some(({ target }) => getString(target?.node, "in") === "body");
+    if (body !== undefined && !isBody) partOfBodies.set(body, Math.max(-1, ...shared.map((p) => p.part ?? -1)));
     return this.object(op, [
       ["operationId", this.keep(child(op, "operationId"))],
       ["summary", this.keep(child(op, "summary"))],
@@ -276,7 +294,7 @@ class Converter {
       ["security", this.keep(child(op, "security"))],
       ["servers", this.servers({ doc: this.entry, pointer: [], node: this.entry.root }, op)],
       ["parameters", this.parameterList(op, own)],
-      ["requestBody", this.requestBody(op, own, shared)],
+      ["requestBody", body],
       ["responses", this.entries(child(op, "responses"), (l, key) => (key.startsWith("x-") ? undefined : this.response(l, op)))],
     ]);
   }

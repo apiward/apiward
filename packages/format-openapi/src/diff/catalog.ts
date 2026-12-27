@@ -21,7 +21,7 @@ import { DescriptionDiffer } from "./descriptions.ts";
 import { OPENAPI_CHANGE_KINDS } from "./kinds.ts";
 import { canHaveText, derefPure, json, lostRef, plainProperties, propertiesOf, SchemaDiffer, shapeOf, typesAt, type Dir as Side, type SchemaChange } from "./schema.ts";
 import { costOf, operationsOfParts, partsOf } from "../path-item.ts";
-import { asOpenApi3, UNKNOWN_MEDIA_TYPE } from "./swagger.ts";
+import { asOpenApi3, partOfBody, UNKNOWN_MEDIA_TYPE } from "./swagger.ts";
 
 /** Media type without parameters, lower-cased: "application/json; charset=utf-8" → "application/json". */
 function essence(mediaType: string): string {
@@ -55,7 +55,7 @@ interface Requests {
   readonly list: readonly { readonly key: string; readonly expression: string; readonly deprecated: boolean; readonly loc: Located }[];
   readonly expressions: ReadonlySet<string>;
   /** Path items that can't be followed, by their expression. */
-  readonly lost: ReadonlyMap<string, NonNullable<ReturnType<typeof lostRef>>>;
+  readonly lost: ReadonlyMap<string, LostItem>;
 }
 /** An address with its variables filled in isn't longer. */
 const LONGEST_ADDRESS = 10_000;
@@ -105,14 +105,23 @@ interface Operation {
   readonly loc: Located;
   /** What is next to a `$ref` comes before what that leads to. */
   readonly pathItems: readonly Located[];
+  /** How many of them can be read. In the other version, nobody knows whether what comes from later ones is new. */
+  readonly known: number;
   /** OAS 3.1 webhook: the API sends the request and receives the response, so directions flip. */
   readonly webhook: boolean;
 }
 
 /** What can have parameters for it. A later one counts instead of an earlier one. */
-const ownersOf = ({ pathItems, loc }: Pick<Operation, "pathItems" | "loc">): readonly Located[] => [...pathItems.toReversed(), loc];
+const ownersOf = ({ pathItems, loc }: Pick<Operation, "pathItems" | "loc">): readonly { readonly at: Located; readonly part: number }[] => [...pathItems.map((at, part) => ({ at, part })).toReversed(), { at: loc, part: -1 }];
+
+/** A `$ref` of a path item that can't be followed, and how many parts come before what it leads to. */
+type LostItem = NonNullable<ReturnType<typeof lostRef>> & { readonly parts: number };
+/** Whether something can't be read that could be read before. The same reference, or another one as far away, was lost already. */
+const isNewlyLost = (was: LostItem | undefined, is: LostItem) => was === undefined || (is.parts < was.parts && toValue(was.loc.node) !== toValue(is.loc.node));
 
 interface Param {
+  /** Which part of the path item it is in; -1 for the operation. */
+  readonly part?: number;
   readonly key: string;
   readonly name: string;
   readonly in: string;
@@ -176,12 +185,13 @@ class OpenApiDiff {
     const lostBefore = this.lostPaths(this.before);
     const lostAfter = this.lostPaths(this.after);
     for (const [key, { template, at }] of lostAfter) {
-      if (lostBefore.has(key)) continue; // what is next to the reference is still compared
+      if (!isNewlyLost(lostBefore.get(key)?.at, at)) continue; // what is next to the reference is still compared
       const had = bOps.find((o) => o.key === key);
       if (had !== undefined) this.push({ kind: "reference-lost", direction: "both", message: `${template} ${at.detail}`, subject: template, group: template, before: had.pathItems.at(-1) ?? had.loc, after: at.loc });
     }
     for (const op of m.removed) {
-      if (lostAfter.has(op.key) && !lostBefore.has(op.key)) continue;
+      const lost = lostAfter.get(op.key);
+      if (lost !== undefined && isNewlyLost(lostBefore.get(op.key)?.at, lost.at)) continue;
       const deprecated = get(op.loc.node, "deprecated");
       const wasDeprecated = deprecated?.kind === "scalar" && deprecated.value === true;
       this.push({
@@ -202,7 +212,7 @@ class OpenApiDiff {
     if (called.length === 0 || called.some(([x, y]) => this.ownAddresses(x) === undefined && this.ownAddresses(y) === undefined)) this.servers(b, a);
     for (const [key, { template, at }] of lostBefore) {
       const is = lostAfter.get(key);
-      if (is !== undefined) this.unresolved(at.loc, is.at.loc, template);
+      if (is !== undefined && !isNewlyLost(at, is.at)) this.unresolved(at.loc, is.at.loc, template);
     }
     for (const [bo, ao] of m.matched) this.operation(bo, ao);
     for (const { dir, changes } of this.schemas.extensions()) this.schemaChanges(changes, dir, "", "", "", ""); // all about a named schema
@@ -362,10 +372,10 @@ class OpenApiDiff {
     return [...out];
   }
 
-  private ownAddresses({ loc: at, pathItems }: Operation): Servers | undefined {
-    for (const place of [at, ...pathItems]) {
-      const found = this.addresses(place);
-      if (found !== undefined) return found;
+  private ownAddresses(op: Operation): { readonly servers: Servers; readonly part: number } | undefined {
+    for (const { at, part } of ownersOf(op).toReversed()) {
+      const servers = this.addresses(at);
+      if (servers !== undefined) return { servers, part };
     }
     return undefined;
   }
@@ -377,7 +387,8 @@ class OpenApiDiff {
     if (op !== undefined) {
       const [x, y] = [this.ownAddresses(op.was), this.ownAddresses(op.is)];
       if (x === undefined && y === undefined) return; // compared for the whole API
-      [was, is] = [x ?? wasRoot, y ?? isRoot];
+      if ((x?.part ?? -1) >= op.is.known || (y?.part ?? -1) >= op.was.known) return;
+      [was, is] = [x?.servers ?? wasRoot, y?.servers ?? isRoot];
       if (was !== undefined && is !== undefined && was === wasRoot && is === isRoot) return;
     }
     if (was === undefined) return; // nobody was told an address
@@ -505,14 +516,14 @@ class OpenApiDiff {
     let known = this.requestsOf.get(callback.node);
     if (known === undefined) {
       const list: Requests["list"][number][] = [];
-      const lost = new Map<string, NonNullable<ReturnType<typeof lostRef>>>();
+      const lost = new Map<string, LostItem>();
       for (const e of callback.node.kind === "object" ? callback.node.entries : []) {
         if (e.key.startsWith("x-") || e.key === "$ref") continue;
         const parts = partsOf(graph, loc(callback, [e.key], e.value));
         const operations = operationsOfParts(parts);
         this.count(costOf(parts, operations.length), "path items");
         const at = lostRef(graph, parts.at(-1) as Located);
-        if (at !== undefined) lost.set(e.key, at);
+        if (at !== undefined) lost.set(e.key, { ...at, parts: parts.length });
         for (const { method, path, node, item } of operations) {
           if (node.kind === "object") list.push({ key: `${method} ${e.key}`, expression: e.key, deprecated: isTrue(get(node, "deprecated")), loc: loc(item, path, node) });
         }
@@ -549,12 +560,15 @@ class OpenApiDiff {
       this.count((was.list.length + is.list.length + is.lost.size) * PAYLOAD_COST, "callbacks");
       for (const [expression, at] of is.lost) {
         const had = was.lost.get(expression);
-        if (had !== undefined) this.unresolved(had.loc, at.loc, group);
+        if (had !== undefined && !isNewlyLost(had, at)) this.unresolved(had.loc, at.loc, group);
         else if (was.expressions.has(expression)) this.push({ kind: "reference-lost", direction: "output", message: `Callback "${y.name}" (${expression}) of ${group} ${at.detail}`, subject, group, before: x.loc, after: at.loc });
       }
       const r = matchBy(was.list, is.list, (o) => o.key);
       for (const [expression, at] of was.lost) if (!is.lost.has(expression) && !is.expressions.has(expression)) removed(y.name, ` (${expression})`, [], at.loc, y.loc);
-      for (const o of r.removed) if (!is.lost.has(o.expression) || was.lost.has(o.expression)) removed(y.name, ` (${o.key})`, [o], o.loc, y.loc);
+      for (const o of r.removed) {
+        const lost = is.lost.get(o.expression);
+        if (lost === undefined || !isNewlyLost(was.lost.get(o.expression), lost)) removed(y.name, ` (${o.key})`, [o], o.loc, y.loc);
+      }
       for (const o of r.added) if (!was.lost.has(o.expression)) added(y.name, ` (${o.key})`, x.loc, o.loc);
       for (const [p, q] of r.matched) {
         this.parameterTexts({ template: "", loc: p.loc, pathItems: [] }, { template: "", loc: q.loc, pathItems: [] }, `${group} callback "${y.name}"`, `${subject} ${q.key}`);
@@ -567,8 +581,8 @@ class OpenApiDiff {
   }
 
   /** Paths and webhooks whose `$ref` can't be followed, by the key of their operations. */
-  private lostPaths(graph: ApiGraph): Map<string, { template: string; at: NonNullable<ReturnType<typeof lostRef>> }> {
-    const out = new Map<string, { template: string; at: NonNullable<ReturnType<typeof lostRef>> }>();
+  private lostPaths(graph: ApiGraph): Map<string, { template: string; at: LostItem }> {
+    const out = new Map<string, { template: string; at: LostItem }>();
     const root = graph.entry;
     for (const section of ["paths", "webhooks"] as const) {
       const paths = root && get(root.root, section);
@@ -577,7 +591,7 @@ class OpenApiDiff {
         const parts = partsOf(graph, { doc: root, pointer: [section, e.key], node: e.value });
         this.count(costOf(parts, 0), "path items");
         const at = lostRef(graph, parts.at(-1) as Located);
-        if (at !== undefined) out.set(section === "webhooks" ? `webhook ${e.key}` : normalizeTemplate(e.key), { template: e.key, at });
+        if (at !== undefined) out.set(section === "webhooks" ? `webhook ${e.key}` : normalizeTemplate(e.key), { template: e.key, at: { ...at, parts: parts.length } });
       }
     }
     return out;
@@ -605,10 +619,11 @@ class OpenApiDiff {
       const pathItems = partsOf(graph, { doc: root, pointer: [section, e.key], node: e.value });
       const found = operationsOfParts(pathItems);
       this.count(costOf(pathItems, found.length), "path items");
+      const known = lostRef(graph, pathItems.at(-1) as Located) === undefined ? Infinity : pathItems.length;
       for (const { method, path, node: op, item } of found) {
         if (op.kind !== "object") continue;
         const key = webhook ? `webhook ${e.key}` : normalizeTemplate(e.key);
-        ops.push({ method, template: e.key, key, loc: loc(item, path, op), pathItems, webhook });
+        ops.push({ method, template: e.key, key, loc: loc(item, path, op), pathItems, known, webhook });
       }
     }
     return ops;
@@ -662,7 +677,7 @@ class OpenApiDiff {
   private params(graph: ApiGraph, op: Pick<Operation, "template" | "loc" | "pathItems">): Param[] {
     const positions = templateParams(op.template);
     const byKey = new Map<string, Param>();
-    for (const ownerLoc of ownersOf(op)) {
+    for (const { at: ownerLoc, part } of ownersOf(op)) {
       const list = get(ownerLoc.node, "parameters");
       if (list?.kind !== "array") continue;
       list.items.forEach((item, i) => {
@@ -678,7 +693,7 @@ class OpenApiDiff {
           if (idx >= 0) key = `path:#${idx}`;
         }
         if (where === "querystring") key = where; // at most one, and its name is never sent
-        byKey.set(key, { key, name, in: where, loc: p, use }); // operation level overrides path level
+        byKey.set(key, { key, name, in: where, loc: p, use, part }); // operation level overrides path level
       });
     }
     return [...byKey.values()];
@@ -705,8 +720,8 @@ class OpenApiDiff {
     return bq !== undefined ? [[...others(b), ...form], a] : [b, [...others(a), ...form]];
   }
 
-  private lostParams(graph: ApiGraph, op: Operation): NonNullable<ReturnType<typeof lostRef>>[] {
-    return ownersOf(op).flatMap((owner) => {
+  private lostParams(graph: ApiGraph, op: Operation, other: Operation): NonNullable<ReturnType<typeof lostRef>>[] {
+    return ownersOf(op).filter(({ part }) => part < other.known).flatMap(({ at: owner }) => {
       const list = get(owner.node, "parameters");
       return list?.kind === "array" ? list.items.flatMap((item, i) => lostRef(graph, derefPure(graph, loc(owner, ["parameters", i], item))) ?? []) : [];
     });
@@ -714,14 +729,16 @@ class OpenApiDiff {
 
   private parameters(bo: Operation, ao: Operation, group: string, opSubject: string): void {
     const [bps, aps] = this.alignQuery(this.params(this.before, bo), this.params(this.after, ao));
-    const m = matchBy(bps, aps, (p) => p.key);
+    const all = matchBy(bps, aps, (p) => p.key);
+    const isKnown = (other: Operation) => (p: Param) => (p.part ?? -1) < other.known;
+    const m = { matched: all.matched, removed: all.removed.filter(isKnown(ao)), added: all.added.filter(isKnown(bo)) };
     // A parameter whose `$ref` can't be followed has no name: there is no telling which one it is
-    const lost = matchBy(this.lostParams(this.before, bo), this.lostParams(this.after, ao), (at) => String(toValue(at.loc.node)));
+    const lost = matchBy(this.lostParams(this.before, bo, ao), this.lostParams(this.after, ao, bo), (at) => String(toValue(at.loc.node)));
     const [lostBefore, lostAfter] = [lost.removed, lost.added];
     const became = lostAfter.slice(0, lostBefore.length).map((at, i) => [lostBefore[i] as typeof at, at] as const);
     for (const [was, is] of [...lost.matched, ...became]) this.unresolved(was.loc, is.loc, group);
     // Each one can be one that is new, or a `$ref` that was repaired without a change to report
-    const refs = (op: Operation) => ownersOf(op).flatMap(({ node }) => { const list = get(node, "parameters"); return list?.kind === "array" ? list.items.flatMap((x) => getString(x, "$ref") ?? []) : []; });
+    const refs = (op: Operation) => ownersOf(op).flatMap(({ at: { node } }) => { const list = get(node, "parameters"); return list?.kind === "array" ? list.items.flatMap((x) => getString(x, "$ref") ?? []) : []; });
     const unknown = lostBefore.slice(lostAfter.length);
     const old = new Set(unknown.length === 0 ? [] : refs(bo));
     const repaired = unknown.length === 0 ? 0 : refs(ao).filter((ref) => !old.has(ref)).length;
@@ -786,6 +803,8 @@ class OpenApiDiff {
   // Bodies and responses
 
   private requestBody(bo: Operation, ao: Operation, group: string, opSubject: string): void {
+    const part = (op: Operation) => partOfBody(get(op.loc.node, "requestBody"));
+    if (part(bo) >= ao.known || part(ao) >= bo.known) return;
     const bb = this.body(this.before, bo.loc);
     const ab = this.body(this.after, ao.loc);
     const subject = `${opSubject} request`;

@@ -32,10 +32,10 @@ export function costOf(parts: readonly Target[], operations: number): number {
   return parameters * (1 + operations);
 }
 
-/** The operations of all parts, each method once. */
+/** The operations of all parts, each method once. An empty one next to a reference says nothing. */
 export function operationsOfParts(parts: readonly Target[], family?: Family): (PathItemOperation & { readonly item: Target })[] {
   if (parts.length === 1) return parts.flatMap((item) => operationsOf(item.node, family).map((o) => ({ ...o, item })));
   const found = new Map<string, PathItemOperation & { readonly item: Target }>();
-  for (const item of parts) for (const o of operationsOf(item.node, family)) if (!found.has(o.method)) found.set(o.method, { ...o, item });
+  for (const item of parts) for (const o of operationsOf(item.node, family)) if (o.node.kind === "object" && !found.has(o.method)) found.set(o.method, { ...o, item });
   return [...found.values()];
 }

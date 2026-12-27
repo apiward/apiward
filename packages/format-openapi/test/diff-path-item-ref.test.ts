@@ -87,4 +87,35 @@ describe("diff: a path item with a $ref and more next to it", () => {
     const callback = (item: object): Files => ({ "a.json": { openapi: "3.1.0", info, paths: { "/p": { get: { responses, callbacks: { c: { "{$request.query.u}": { $ref: "x.json", "x-a": 1, ...item } } } } } } }, "x.json": { $ref: gone, put: op() } });
     assert.deepEqual((await changes(callback(post), callback({}))).map((c) => c.split(" ")[0]), ["callback-removed"]);
   });
+
+  it("doesn't take what couldn't be read before for new, or the other way around", async () => {
+    const info = { title: "A", version: "1" };
+    const beside = { get: { responses } };
+    const behind3 = { parameters: [query("q", "string", { required: true })], servers: [{ url: "https://b.example" }], put: op() };
+    const three = (target?: object): Files => ({ "a.json": { openapi: "3.1.0", info, servers: [{ url: "https://a.example" }], paths: { "/p": { $ref: "x.json", ...beside } } }, ...(target && { "x.json": target }) });
+    const two = (target?: object): Files => ({ "a.json": { swagger: "2.0", info, paths: { "/p": { $ref: "x.json", ...beside } } }, ...(target && { "x.json": target }) });
+    const behind2 = [{ in: "query", name: "q", type: "string", required: true }, { in: "body", name: "b", required: true, schema: { type: "string" } }];
+    for (const [without, whole] of [[three(), three(behind3)], [two(), two({ parameters: behind2 })]] as const) {
+      assert.deepEqual(await changes(without, whole), []);
+      assert.deepEqual(await changes(whole, without), ["reference-lost /p"]);
+    }
+    // What is next to the reference was known
+    const more = three(behind3);
+    const known: Files = { ...more, "a.json": { ...more["a.json"], paths: { "/p": { $ref: "x.json", ...beside, parameters: [query("n", "string", { required: true })] } } } };
+    assert.deepEqual(await changes(three(), known), ["request-parameter-required-added GET /p query n"]);
+  });
+
+  it("says that a $ref is lost if a later one was lost before", async () => {
+    const target = { $ref: "https://remote.example/y.json", parameters: [query("q", "string")], get: { ...op(), deprecated: true } };
+    const { "x.json": _, ...without } = api({ post: op() }, target);
+    assert.deepEqual(await changes(api({ post: op() }, target), without), ["reference-lost /p"]);
+    const callback = (files: Files): Files => ({ ...files, "a.json": { openapi: "3.1.0", info: { title: "A", version: "1" }, paths: { "/p": { get: { responses, callbacks: { c: { "{$request.query.u}": { $ref: "x.json", post: op() } } } } } } } });
+    assert.deepEqual((await changes(callback({ "x.json": target }), callback({}))).map((c) => c.split(" ")[0]), ["reference-lost"]);
+  });
+
+  it("isn't misled by an empty operation next to the $ref", async () => {
+    const swagger = (type: string): Files => ({ "a.json": { swagger: "2.0", info: { title: "A", version: "1" }, paths: { "/p": { $ref: "x.json", get: null } } }, "x.json": { get: { parameters: [{ name: "q", in: "query", type }], responses } } });
+    assert.deepEqual(await changes(swagger("string"), swagger("integer")), [TYPE]);
+    assert.deepEqual(await changes(api({ get: null }, { get: op(query("q", "string")) }), api({ get: null }, { get: op(query("q", "integer")) })), [TYPE]);
+  });
 });
