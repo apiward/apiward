@@ -1,27 +1,36 @@
 /** The credentials that each operation asks for. OpenAPI has them for the whole API, and an operation can have its own instead. */
 import type { AccessVisitor, AccessOperation, AccessRequirement, AccessScheme, AccessWay, ApiAccess, ApiGraph } from "@apiward/engine";
-import { operationsIn, pathsIn } from "./mock/index.ts";
+import { operationsIn } from "./mock/index.ts";
 import { isObj, Places, text, type Place } from "./mock/place.ts";
 import { schemeOf } from "./mock/security.ts";
 import type { Family } from "./types.ts";
+
+/** Far more than any real API has. Paths can share operations, so a short file can have endlessly many. */
+const MOST_OPERATIONS = 50_000;
+const MOST_NAMES = 2_000_000;
+const MOST_BESIDE = 20;
 
 export function accessOf(graph: ApiGraph, family: Family, visitor?: AccessVisitor): ApiAccess {
   const places = new Places(graph, family);
   const schemes = new Map<string, AccessScheme | null>();
   const requirements: AccessRequirement[] = [];
   const problems = new Set<string>();
-  const unlisted = (problem: string) => {
+  const unlisted = (problem: string, path?: string, besides?: readonly string[]) => {
+    if (problems.has(problem)) return;
     problems.add(problem);
-    visitor?.unlisted(problem);
+    visitor?.unlisted(problem, path, besides);
   };
+  /** Scopes and schemes that were read. With YAML aliases, a short file can have endlessly many. */
+  let names = 0;
   const wrong = (what: string) => void problems.add(`${what}, so the list can be wrong; apiward check says where`);
 
   const wayOf = (way: object): AccessWay =>
     Object.entries(way).map(([scheme, scopes]) => {
       if (!schemes.has(scheme)) schemes.set(scheme, aboutScheme(schemeOf(places, scheme)));
-      const names = Array.isArray(scopes) ? scopes.filter((s) => typeof s === "string") : [];
-      if (!Array.isArray(scopes) || names.length < scopes.length) wrong("the scopes of a security scheme aren't a list of texts");
-      return { scheme, scopes: names };
+      const texts = Array.isArray(scopes) ? scopes.filter((s) => typeof s === "string") : [];
+      names += 1 + texts.length;
+      if (!Array.isArray(scopes) || texts.length < scopes.length) wrong("the scopes of a security scheme aren't a list of texts");
+      return { scheme, scopes: texts };
     });
   const read = (security: unknown): AccessRequirement => {
     if (security === undefined) return { access: "unsaid", ways: [] };
@@ -59,35 +68,49 @@ export function accessOf(graph: ApiGraph, family: Family, visitor?: AccessVisito
   };
 
   const own = (place: Place) => (isObj(place.value) ? place.value["security"] : undefined);
-  const paths = pathsIn(places, family);
-  const operations = paths.flatMap(({ path, operations: found }) =>
-    found.map(([method, place]): AccessOperation => {
+  /** By the path item, which thousands of paths can share. */
+  const methods = new Map<unknown, readonly (readonly [string, Place])[]>();
+  const operationsOf = (item: Place) => {
+    const found = methods.get(item.value) ?? [...new Map(operationsIn(places, item, family))];
+    methods.set(item.value, found);
+    return found;
+  };
+  const operations: AccessOperation[] = [];
+  const isFull = () => operations.length >= MOST_OPERATIONS || names > MOST_NAMES;
+  const written = places.at(places.root, "paths");
+  if (written === undefined && isObj(places.root.value) && places.root.value["paths"] !== undefined) unlisted("the paths can't be read, so they aren't listed");
+  for (const [path, value] of Object.entries(isObj(written?.value) ? written.value : {})) {
+    if (path.startsWith("x-")) continue;
+    if (isFull()) {
+      unlisted("the API is too large, so not all of its operations are listed");
+      break;
+    }
+    const item = path.startsWith("/") ? places.at(written, path) : undefined;
+    if (item === undefined) {
+      unlisted(`the operations of ${path} can't be read, so they aren't listed`, path);
+      continue;
+    }
+    for (const [method, place] of operationsOf(item)) {
+      if (isFull()) break;
       const id = text(place, "operationId");
       const said = own(place);
       const requirement = requirementOf(said === undefined ? own(places.root) : said);
       const required = requirements[requirement] as AccessRequirement;
       const operation = { ...(id !== undefined ? { id } : {}), method, path, access: required.access, requirement, inherited: said === undefined };
+      operations.push(operation);
       visitor?.operation(operation, required, { uri: place.uri, pointer: said === undefined ? place.pointer : [...place.pointer, "security"], tags: tagsOf(place) });
-      return operation;
-    }));
-
-  const listed = new Set(paths.map((p) => p.path));
-  const written = places.at(places.root, "paths");
-  if (written === undefined && isObj(places.root.value) && places.root.value["paths"] !== undefined) unlisted("the paths can't be read, so they aren't listed");
-  for (const [path, item] of Object.entries(isObj(written?.value) ? written.value : {})) {
-    if (path.startsWith("x-")) continue;
-    if (!listed.has(path)) unlisted(`the operations of ${path} can't be read, so they aren't listed`);
-    else {
-      // Tools disagree on what is next to a reference, and there can be several one after the other
-      const beside: string[] = [];
-      let at: Place | undefined = { uri: written?.uri ?? "", pointer: [...(written?.pointer ?? []), path], value: item };
-      for (let hops = 0; at !== undefined && isObj(at.value) && typeof at.value["$ref"] === "string" && hops < 32; hops++) {
-        beside.push(...operationsIn(places, at, family).map(([method]) => method));
-        at = places.resolve(at.uri, at.value["$ref"], at.pointer);
-      }
-      if (beside.length > 0) unlisted(`${path} has a $ref and operations next to it, which aren't listed: ${beside.join(", ")}`);
     }
+    // Tools disagree on what is next to a reference, and there can be several one after the other
+    const beside: string[] = [];
+    let at: Place | undefined = { uri: written?.uri ?? "", pointer: [...(written?.pointer ?? []), path], value };
+    for (let hops = 0; at !== undefined && isObj(at.value) && typeof at.value["$ref"] === "string" && hops < 32; hops++) {
+      beside.push(...operationsOf(at).slice(0, MOST_BESIDE + 1).map(([method]) => method));
+      at = places.resolve(at.uri, at.value["$ref"], at.pointer);
+    }
+    const isCut = beside.length > MOST_BESIDE;
+    if (beside.length > 0) unlisted(`${path} has a $ref and operations next to it, which aren't listed: ${beside.slice(0, MOST_BESIDE).join(", ")}${isCut ? ", …" : ""}`, path, isCut ? undefined : beside);
   }
+  if (operations.length > 0 && isFull()) unlisted("the API is too large, so not all of its operations are listed");
   for (const [name, scheme] of schemes) if (scheme === null) problems.add(`there is no security scheme ${JSON.stringify(name)}`);
   return { operations, requirements, schemes: Object.fromEntries(schemes), problems: [...problems] };
 }

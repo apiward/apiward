@@ -63,7 +63,22 @@ export function accessPolicy(classes: readonly AccessClass[], read: FormatPack["
             const problem = problems.get(key);
             if (problem !== undefined) report(place.uri, place.pointer, `${method} ${path} is "${found.name}" in the access policy, which needs ${needsText(found.needs)}, but ${problem}`);
           },
-          unlisted: (problem) => report(graph.entry?.uri ?? "", ["paths"], `The access policy can't be checked everywhere: ${problem}`),
+          unlisted: (problem, path, methods) => {
+            // It doesn't matter what they ask for if each class that they can be in lets them be public
+            const segments = path === undefined ? undefined : segmentsOf(path);
+            const mayBePublic = (method?: string): boolean => {
+              for (const c of mine) {
+                if (method !== undefined && c.methods?.has(method.toUpperCase()) === false) continue;
+                if (segments !== undefined && c.paths?.some((p) => wild(p, segments, "**", fitsName)) === false) continue;
+                if (c.needs !== "nothing") return false;
+                const isSure = (c.methods === undefined || method !== undefined) && (c.paths === undefined || segments !== undefined) && c.tags === undefined;
+                if (isSure) return true;
+              }
+              return false;
+            };
+            if ((methods ?? [undefined]).every((m) => mayBePublic(m))) return;
+            report(graph.entry?.uri ?? "", ["paths"], `The access policy can't be checked everywhere: ${problem}`);
+          },
         });
       },
     }),

@@ -436,6 +436,8 @@ async function runProject(files: string[], opts: CheckFlags, from: Host = host, 
   for (const { run } of views) for (const uri of [...run.packFiles, ...run.modules.map((m) => m.module)]) inputs?.addFile(uri);
   const here = pathToFileURL(cwd).href.replace(/\/?$/, "/");
   if (others.size > 0) {
+    const named = (config.access ?? []).filter((c) => c.apis !== undefined).map((c) => c.name);
+    if (named.length > 0) notes.push(`${[...others].join(", ")}: not an API of the config, so access there can take another class than one with apis (${named.join(", ")})`);
     // Places in these are relative to this folder, as without a config. Those of the project's APIs have to match their baselines
     const part = (v: (typeof views)[number], other: boolean) => {
       const apis = v.run.apis.filter((a) => others.has(a.id) === other);

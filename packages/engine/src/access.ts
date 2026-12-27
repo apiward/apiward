@@ -49,8 +49,8 @@ export interface ApiAccess {
 /** Told about each operation while the list is made, with what the list leaves out. */
 export interface AccessVisitor {
   operation(operation: AccessOperation, requirement: AccessRequirement, place: AccessPlace): void;
-  /** Operations that are there and not in the list, as a sentence. */
-  unlisted(problem: string): void;
+  /** Operations that are there and not in the list, as a sentence. Without `path` or `methods`, nobody knows which. */
+  unlisted(problem: string, path?: string, methods?: readonly string[]): void;
 }
 
 /** Where it is: its own `security`, or the operation if it inherits that. */

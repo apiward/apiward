@@ -261,7 +261,9 @@ describe("rule sets in the service", () => {
     assert.deepEqual([failed.status, failed.body.pass], [200, false]);
     assert.equal(count((await all("/v1/rules")).body), 1);
     assert.equal(count((await (await serve({ ".apiward.yaml": "extends: []\n" }))("/v1/rules")).body), 0);
-    const named = await serve(policy("  open: { apis: [shop], needs: nothing }\n"));
+    const files = policy("  open: { apis: [shop], needs: nothing }\n");
+    const named = await serve({ ".apiward.yaml": `${files[".apiward.yaml"]}rulesets: { lint: { rules: { apiward/access-policy: off } } }\n` });
+    assert.equal((await named("/v1/check", { spec: open, ruleset: "lint" })).status, 200);
     const without = await named("/v1/check", { spec: open });
     assert.deepEqual([without.status, without.body.code], [400, "MISSING_FIELD"]);
     assert.deepEqual([(await named("/v1/check", { spec: open, api: "shop" })).body.pass, (await named("/v1/check", { spec: open, api: "other" })).body.pass], [true, false]);

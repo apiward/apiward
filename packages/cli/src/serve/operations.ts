@@ -1,5 +1,7 @@
 /** What the service can do with the files in a request. Nothing here touches a disk or the network. */
 import {
+  ACCESS_POLICY,
+  severityFor,
   check,
   diffApis,
   diffExitCode,
@@ -286,7 +288,8 @@ async function checkSource(source: Source, name: string | undefined, rules: Rule
 
 /** `all`: the rules of the project, with the ones in TypeScript started. */
 export async function checkWith(source: Source, name: string | undefined, rules: Rules, all: readonly Rule[]): Promise<CheckResult> {
-  const named = source.pack.access === undefined || name !== undefined ? [] : (rules.config?.access ?? []).flatMap((c) => (c.apis !== undefined ? [c.name] : []));
+  const isOff = severityFor(rules.run.overrides.get(ACCESS_POLICY.id) ?? ACCESS_POLICY.severity, rules.context) === "off";
+  const named = isOff || source.pack.access === undefined || name !== undefined ? [] : (rules.config?.access ?? []).flatMap((c) => (c.apis !== undefined ? [c.name] : []));
   if (named.length > 0) throw bad("MISSING_FIELD", `"api" is missing: the access policy here depends on it (${named.join(", ")})`);
   return check([specOf(source, name, rules)], optionsOf(source, rules, all));
 }

@@ -98,6 +98,28 @@ describe("the access policy", () => {
     assert.ok(found.every((m) => m.startsWith("The access policy can't be checked everywhere: ")), found.join("\n"));
   });
 
+  it("doesn't mind what it can't see where everything may be public", async () => {
+    const description = api({ "/items": { $ref: "p.json", post: op([]) } });
+    const others = { "p.json": { get: op([{ key: [] }]) } };
+    const count = async (...classes: AccessClass[]) => (await messages(classes, description, "shop", others)).length;
+    const rest = { name: "rest", needs: "credentials" } as const;
+    assert.equal(await count({ name: "open", paths: ["/items/**"], needs: "nothing" }, rest), 0);
+    assert.equal(await count({ name: "open", paths: ["/items/**"], methods: ["POST"], needs: "nothing" }, rest), 0);
+    assert.equal(await count({ name: "open", paths: ["/items/**"], methods: ["GET"], needs: "nothing" }, rest), 1);
+    assert.equal(await count({ name: "open", tags: ["open"], needs: "nothing" }, rest), 1);
+    assert.equal(await count({ name: "all", needs: "nothing" }), 0);
+  });
+
+  it("stops with thousands of paths that share thousands of operations", async () => {
+    const each = (make: (i: number) => [string, object]) => Object.fromEntries(Array.from({ length: 10_000 }, (_, i) => make(i)));
+    const shared = api(each((i) => [`/p${i}`, { $ref: "#/components/pathItems/x" }]) as Record<string, unknown>, { openapi: "3.2.0", components: { securitySchemes, pathItems: { x: { additionalOperations: each((i) => [`M${i}`, op([])]) } } } });
+    const graph = await openapiPack.assemble("mem:///a.json", new MemoryHost({ "mem:///a.json": JSON.stringify(shared) }));
+    const rule = accessPolicy([{ name: "rest", needs: "credentials" }], openapiPack.access);
+    let last = "";
+    quick("shared operations", () => rule.create({ graph, api: { id: "a", format: "openapi", version: "3.2.0" }, reportAt: (_d: unknown, _p: unknown, _n: unknown, message: string) => void (last = message) } as never).end?.());
+    assert.match(last, /can't be checked everywhere: the API is too large/);
+  });
+
   it("takes no longer with patterns and descriptions made for that", async () => {
     const long = "/a".repeat(2000);
     const paths = Object.fromEntries(Array.from({ length: 50 }, (_, i) => [`${long}/${"b".repeat(2000)}${i}`, { get: op([]) }]));
@@ -146,6 +168,17 @@ describe("access in .apiward.yaml", () => {
     writeFileSync(join(dir, ".apiward.yaml"), "extends: []\napis: { g: { files: [g.graphql], gate: { mandatory: [apiward/access-policy] } } }\naccess: { rest: { needs: credentials } }\n");
     const graphql = run("check");
     assert.deepEqual([graphql.status, /"apiward\/access-policy" checks nothing for GraphQL/.test(graphql.err)], [3, true], graphql.err);
+    writeFileSync(join(dir, "g.graphql"), "type Query { a: Int }\n");
+    writeFileSync(join(dir, ".apiward.yaml"), "extends: []\napis: { g: { entry: g.graphql, gate: { mandatory: [apiward/access-policy] } } }\naccess: { rest: { needs: credentials } }\n");
+    assert.match(run("check").err, /checks nothing for GraphQL/);
+    // The project's gate is for the others too, also if only this one is checked
+    writeFileSync(join(dir, ".apiward.yaml"), "extends: []\ngate: { mandatory: [apiward/access-policy] }\napis: { g: { files: [g.graphql] }, shop: { entry: a.json } }\naccess: { rest: { needs: credentials } }\n");
+    assert.equal(run("check", "--config", ".apiward.yaml", "g.graphql").status, 0);
+    // A file that isn't an API of the config
+    writeFileSync(join(dir, "copy.json"), JSON.stringify(api({ "/a": { get: op([]) } })));
+    config("", "access: { inside: { apis: [shop], needs: credentials }, rest: { needs: nothing } }\n");
+    const copy = run("check", "--config", ".apiward.yaml", "copy.json");
+    assert.match(copy.err + copy.out, /copy\.json: not an API of the config, so access there can take another class than one with apis \(inside\)/);
     // Another rule set doesn't take it away
     writeFileSync(join(dir, ".apiward.yaml"), "apis: { shop: { entry: a.json, ruleset: gateway } }\nrulesets: { gateway: { extends: [] } }\naccess: { rest: { needs: credentials } }\n");
     assert.equal(run("check").status, 1);
