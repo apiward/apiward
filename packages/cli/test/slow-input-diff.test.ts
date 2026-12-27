@@ -141,4 +141,12 @@ describe("text made to be slow: changes", () => {
       assert.deepEqual(toolErrors, ["the operations have too many path items to compare them all"], what);
     }
   });
+
+  it("a path item of Swagger 2.0 with hundreds of thousands of form fields", async () => {
+    const field = (i: number) => ({ name: `f${i}`, in: "formData", type: "string" });
+    const load = (title: string) => openapiPack.assemble("mem:///a.json", new MemoryHost({ "mem:///a.json": JSON.stringify({ swagger: "2.0", info: { title, version: "1" }, paths: { "/p": { parameters: Array.from({ length: 200_000 }, (_, i) => field(i)), post: { responses: {} } } } }) }));
+    const [before, after] = [await load("A"), await load("B")];
+    const { changes } = quick("form fields", () => diffApis(before, after, openapiPack), 5000);
+    assert.deepEqual(changes, []);
+  });
 });

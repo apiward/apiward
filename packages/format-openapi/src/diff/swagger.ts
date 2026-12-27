@@ -285,7 +285,7 @@ class Converter {
     const own = this.parameters(op);
     const body = this.requestBody(op, own, shared);
     const isBody = own.some(({ target }) => getString(target?.node, "in") === "body");
-    if (body !== undefined && !isBody) partOfBodies.set(body, Math.max(-1, ...shared.map((p) => p.part ?? -1)));
+    if (body !== undefined && !isBody) partOfBodies.set(body, shared.reduce((last, p) => Math.max(last, p.part ?? -1), -1));
     return this.object(op, [
       ["operationId", this.keep(child(op, "operationId"))],
       ["summary", this.keep(child(op, "summary"))],
