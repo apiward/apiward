@@ -238,11 +238,24 @@ export function hasAnchors(version: string): boolean {
   return /^3\.[1-9]/.test(version);
 }
 
-/** What a discriminator names in other files. `Dog` is the name of a component, and `Dog.yaml` a file. */
-export function mappedFiles(discriminator: Node): string[] {
+/** `Dog.yaml` or `schemas.json#/Dog`, and not `Dog`, `#/components/schemas/Dog` or an address. */
+export const isMappedFile = (value: string): boolean => /^(?![a-z][a-z\d+.-]*:)[^#]+\.(?:json|ya?ml)(?:#|$)/i.test(value);
+
+const schemasOf = (entry: Document | undefined): Node | undefined => get(get(entry?.root, "components"), "schemas");
+
+/** What a discriminator names in other files, in its `mapping` or as the default. The name of a component can look like a file. */
+export function mappedFiles(entry: Document | undefined, discriminator: Node): string[] {
   const mapping = get(discriminator, "mapping");
   const values = [...(mapping?.kind === "object" ? mapping.entries.map((e) => e.value) : []), get(discriminator, "defaultMapping")];
-  return values.flatMap((v) => (isString(v) && /^[^#]*(?:\/|\.(?:json|ya?ml)(?:#|$))/i.test(v.value) ? [v.value] : []));
+  return values.flatMap((v) => (isString(v) && isMappedFile(v.value) && get(schemasOf(entry), v.value) === undefined ? [v.value] : []));
+}
+
+/** The schema that a value of a `mapping` names: a component, or else what it leads to as a reference. */
+export function mappingTarget(graph: ApiGraph, from: Document, value: Node | undefined): Target | undefined {
+  if (!isString(value)) return undefined;
+  const node = get(schemasOf(graph.entry), value.value);
+  if (node !== undefined) return { doc: graph.entry as Document, node, pointer: ["components", "schemas", value.value] };
+  return /[#/.]/.test(value.value) ? graph.resolve(from, value.value, value) : undefined;
 }
 
 /**
@@ -251,7 +264,7 @@ export function mappedFiles(discriminator: Node): string[] {
  * With `schemas`, every `$dynamicRef` of a schema as well, and the `$id` around a reference counts: `base` is what it
  * makes of `address`, that of the document. In data and extensions both mean nothing.
  */
-function collectRefs(root: Node, schemas: boolean, address: string): { readonly refs: readonly { readonly ref: string; readonly inExtension: boolean; readonly base?: Base | undefined }[]; readonly ids: boolean } {
+function collectRefs(root: Node, schemas: boolean, address: string, entry: Document | undefined): { readonly refs: readonly { readonly ref: string; readonly inExtension: boolean; readonly base?: Base | undefined }[]; readonly ids: boolean } {
   const refs: { ref: string; inExtension: boolean; base?: Base | undefined }[] = [];
   let ids = false;
   /** `names`: its keys are names. `extended`: except those with `x-`. `data`: it is a value, such as an example. */
@@ -270,7 +283,7 @@ function collectRefs(root: Node, schemas: boolean, address: string): { readonly 
         if (e.key === "$ref" && e.value.kind === "scalar" && typeof e.value.value === "string") refs.push({ ref: e.value.value, inExtension, base });
         else if (schemas && !names && !data && !inExtension && e.key === "$dynamicRef" && isString(e.value)) refs.push({ ref: e.value.value, inExtension, base });
         else stack.push({ node: e.value, key: e.key, inExtension: inExtension || ((!names || extended === true) && e.key.startsWith("x-")), names: !names && NAMES.has(e.key), extended: e.key === "responses" && key !== "components", data: data || (!names && DATA.has(e.key)), base });
-        if (e.key === "discriminator" && !names && !data && !inExtension) for (const ref of mappedFiles(e.value)) refs.push({ ref, inExtension, base });
+        if (e.key === "discriminator" && !names && !data && !inExtension) for (const ref of mappedFiles(entry, e.value)) refs.push({ ref, inExtension, base });
         if (e.key === "security" && e.value.kind === "array") {
           for (const r of e.value.items) if (r.kind === "object") refs.push(...r.entries.map((x) => x.key).filter((k) => k.includes("/")).map((ref) => ({ ref, inExtension })));
         }
@@ -326,7 +339,7 @@ export async function assemble(
       selfOf.set(doc, self);
       if (!bySelf.has(self)) bySelf.set(self, doc);
     }
-    const { refs, ids } = collectRefs(doc.root, withAnchors, self ?? uri);
+    const { refs, ids } = collectRefs(doc.root, withAnchors, self ?? uri, documents.get(entryUri));
     withIds ||= ids;
     for (const { ref, inExtension, base } of refs) {
       const { uriPart } = splitRef(ref);

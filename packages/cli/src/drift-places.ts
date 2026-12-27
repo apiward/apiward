@@ -1,5 +1,6 @@
 /** Where two descriptions have another content, however it is written and spread over files. */
 import { at as nodeAt, encodePointer, get, type ApiGraph, type Node, type ObjectNode, type PointerSegment, type Range, type ScalarNode, type Target } from "@apiward/engine";
+import { isMappedFile, mappingTarget } from "@apiward/format-openapi";
 
 const SHOWN = 20;
 /** More than a description of 50 MB needs. References that lead in circles can make many more pairs. */
@@ -89,7 +90,8 @@ export function differentPlaces(before: ApiGraph, after: ApiGraph, follow: boole
       continue;
     }
     if (follow && hops < MOST_HOPS) {
-      const [x, y] = [followBefore(a), followAfter(b)];
+      const isMapped = a.kind === "scalar" && at?.up !== undefined && (at.key === "defaultMapping" ? at.up.key : at.up.key === "mapping" ? at.up.up?.key : undefined) === "discriminator";
+      const [x, y] = [followBefore(a, isMapped), followAfter(b, isMapped)];
       if (x !== undefined && y !== undefined && a.kind === b.kind) {
         use(y.target);
         // What is beside a reference can also be beside another one that it leads to
@@ -97,8 +99,8 @@ export function differentPlaces(before: ApiGraph, after: ApiGraph, follow: boole
         goOn(x.whole, y.whole, isBare ? stepsOf(y.target.pointer) : at, hops + 1);
         continue;
       }
-      if (a.kind === "scalar" && at?.up?.key === "mapping" && at.up.up?.key === "discriminator") {
-        if (x === undefined && typeof a.value === "string" && /^(?![a-z][a-z\d+.-]*:)[^#]+\.(?:json|ya?ml)(?:#|$)/i.test(a.value)) throw new PlacesProblem(`the reviewed one names ${a.value} in a discriminator, which can't be found`);
+      if (isMapped) {
+        if (x === undefined && a.kind === "scalar" && typeof a.value === "string" && isMappedFile(a.value)) throw new PlacesProblem(`the reviewed one names ${a.value} in a discriminator, which can't be found`);
         // The same text, but only one leads somewhere
         if (x !== undefined && y === undefined) {
           differs(at, b);
@@ -180,12 +182,12 @@ const otherFile = (node: Node): string | undefined => {
 };
 
 /** What a discriminator takes for each variant: the name of the schema, unless a mapping has it. */
-function impliedNames(schema: ObjectNode, key: string, follow: (node: Node) => Followed | undefined): (string | undefined)[] {
+function impliedNames(schema: ObjectNode, key: string, follow: Follow): (string | undefined)[] {
   const variants = get(schema, key);
   if (variants?.kind !== "array") return [];
   const mapping = get(get(schema, "discriminator"), "mapping");
   const values = mapping?.kind === "object" ? mapping.entries.map((e) => e.value) : [];
-  const mapped = new Set(values.map((v) => follow(v)?.target.node));
+  const mapped = new Set(values.map((v) => follow(v, true)?.target.node));
   const names = new Set(values.map((v) => (v.kind === "scalar" ? v.value : undefined)));
   return variants.items.map((variant) => {
     const target = follow(variant)?.target;
@@ -206,7 +208,10 @@ interface Followed {
   readonly whole: Node;
 }
 
-function follower(graph: ApiGraph): (node: Node) => Followed | undefined {
+/** `isMapped`: the text is a value of a discriminator's mapping, which can also be the name of a component. */
+type Follow = (node: Node, isMapped?: boolean) => Followed | undefined;
+
+function follower(graph: ApiGraph): Follow {
   const known = new Map<Node, Followed | undefined>();
   const targetOf = (node: Node): Target | undefined => {
     const text = node.kind === "scalar" ? node.value : refOf(node);
@@ -221,8 +226,9 @@ function follower(graph: ApiGraph): (node: Node) => Followed | undefined {
     }
     return false;
   };
-  const find = (node: Node): Followed | undefined => {
-    const target = targetOf(node);
+  const find = (node: Node, isMapped: boolean): Followed | undefined => {
+    const from = graph.documents.get(node.range.file);
+    const target = isMapped ? from && mappingTarget(graph, from, node) : targetOf(node);
     if (target !== undefined && !ends(target.node)) return undefined;
     if (target === undefined || node.kind !== "object" || node.entries.length === 1) return target && { target, isMixed: false, whole: target.node };
     const beside = node.entries.filter((e) => e.key !== "$ref");
@@ -235,10 +241,10 @@ function follower(graph: ApiGraph): (node: Node) => Followed | undefined {
     // A key can be there twice then, which is something else than having it once
     return { target, isMixed: true, whole: { kind: "object", range: target.node.range, entries: [...own.filter((e) => !isReplaced(e.key, e.value)), ...beside] } };
   };
-  return (node) => {
+  return (node, isMapped = false) => {
     // Most texts name nothing, and there are many
-    if (node.kind === "array" || (node.kind === "scalar" ? typeof node.value !== "string" || !/^[^\s#]*(?:#|\.(?:json|ya?ml)$)/i.test(node.value) : refOf(node) === undefined)) return undefined;
-    if (!known.has(node)) known.set(node, find(node));
+    if (!isMapped && (node.kind === "array" || (node.kind === "scalar" ? typeof node.value !== "string" || !/^[^\s#]*(?:#|\.(?:json|ya?ml)$)/i.test(node.value) : refOf(node) === undefined))) return undefined;
+    if (!known.has(node)) known.set(node, find(node, isMapped));
     return known.get(node);
   };
 }

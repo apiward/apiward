@@ -1,6 +1,6 @@
 import { at, detailsOf, DiffProblem, encodePointer, get, isString, matchBy, MOST_DETAIL, PairGuard, PairMemo, toValue, type ApiGraph, type ArrayNode, type ChangeDetails, type Located, type Node, type ObjectNode } from "@apiward/engine";
 
-import { isOpenApiGraph, isUnchecked, splitRef } from "../assemble.ts";
+import { isMappedFile, isOpenApiGraph, isUnchecked, mappingTarget, splitRef } from "../assemble.ts";
 
 /** `answer`: what receivers of a webhook or callback answer. The API accepts it like a request, but it is a response. */
 export type Dir = "input" | "output" | "answer";
@@ -850,7 +850,9 @@ export class SchemaDiffer {
         const now = after.get(name);
         return now === undefined ? [] : [{ name, b: loc, a: now }];
       });
-      own.push(...this.mapped(b, a));
+      const { found, lost } = this.mapped(b, a, dir);
+      own.push(...found);
+      if (lost.length > 0) out.push({ dir, changes: lost });
       if (own.length === 0) continue;
       // What changed in the parent has been reported there
       const known = new Set(this.compare(b, a, dir).map(key));
@@ -864,16 +866,33 @@ export class SchemaDiffer {
     return out;
   }
 
-  /** The schemas that both versions of a `mapping` name for the same value. In other files, nothing else can lead to them. */
-  private mapped(b: Located, a: Located): { readonly name: string; readonly b: Located; readonly a: Located }[] {
-    const [was, is] = [b, a].map(({ node }) => get(get(node, "discriminator"), "mapping"));
-    if (was?.kind !== "object") return [];
-    return was.entries.flatMap(({ key, value }) => {
-      const now = get(is, key);
-      if (!isString(value) || !isString(now) || !/[#/.]/.test(value.value) || !/[#/.]/.test(now.value)) return [];
-      const [from, to] = [this.before.resolve(b.doc, value.value, value), this.after.resolve(a.doc, now.value, now)];
-      return from === undefined || to === undefined ? [] : [{ name: baseName(now.value), b: from, a: to }];
-    });
+  /**
+   * The schemas that both versions of a `mapping` name for the same value. In other files, nothing else can lead to
+   * them. `lost` has those that only the old version leads to.
+   */
+  private mapped(b: Located, a: Located, dir: Dir): { readonly found: { readonly name: string; readonly b: Located; readonly a: Located }[]; readonly lost: SchemaChange[] } {
+    const found: { name: string; b: Located; a: Located }[] = [];
+    const lost: SchemaChange[] = [];
+    const values = ({ node }: Located) => {
+      const discriminator = get(node, "discriminator");
+      const mapping = get(discriminator, "mapping");
+      const all = mapping?.kind === "object" ? mapping.entries.map((e) => [["mapping", e.key], e.value] as const) : [];
+      const fallback = get(discriminator, "defaultMapping");
+      return new Map([...all, ...(fallback === undefined ? [] : [[["defaultMapping"], fallback] as const])].map(([path, value]) => [path.join("/"), { path, value }]));
+    };
+    const is = values(a);
+    for (const [key, { path, value }] of values(b)) {
+      const now = is.get(key)?.value;
+      if (!isString(value) || !isString(now)) continue;
+      const [from, to] = [mappingTarget(this.before, b.doc, value), mappingTarget(this.after, a.doc, now)];
+      const [was, at] = [child(b, ["discriminator", ...path], value), child(a, ["discriminator", ...path], now)];
+      if (from !== undefined && to !== undefined) {
+        const [x, y] = [derefPure(this.before, from), derefPure(this.after, to)];
+        if (this.walked.get(x.node, y.node, dir) !== true) found.push({ name: baseName(now.value), b: x, a: y });
+      } else if (from !== undefined) lost.push({ kind: "reference-lost", path: [], detail: `can't be compared: "${now.value}" in the discriminator doesn't lead anywhere`, before: was, after: at, anchor: baseName(now.value) });
+      else if (to === undefined && isMappedFile(now.value)) this.unresolved.push({ before: was, after: at });
+    }
+    return { found, lost };
   }
 
   private readonly families = new WeakMap<Node, Map<Node, { readonly name: string; readonly loc: Located }[]>>();
@@ -989,6 +1008,7 @@ export class SchemaDiffer {
           this.step(WALK_STEP);
         }
         this.note(r, dir);
+        if (anchoring) this.walked.set(r.b.node, r.a.node, dir, true);
         if (anchoring && get(r.b.node, "discriminator") !== undefined) this.parents.push({ b: r.b, a: r.a, dir });
         let { way, anchor } = item;
         const name = anchoring && item.depth > 0 ? this.componentName(r.a, this.after) : undefined;
@@ -1021,6 +1041,8 @@ export class SchemaDiffer {
   private readonly unchanged = new PairMemo<true>();
 
   private readonly noted = new PairGuard();
+  /** Pairs whose changes were reported where they are used. */
+  private readonly walked = new PairMemo<true>();
 
   /** Keeps the references that lead nowhere. Only of pairs that belong together: to match variants, others are compared as well. */
   private note(pair: PairResult, dir: Dir): void {

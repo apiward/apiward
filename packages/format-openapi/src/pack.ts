@@ -54,9 +54,9 @@ export const openapiPack: FormatPack = {
     const ref = get(node, "$dynamicRef");
     return isString(ref) ? { key: "$dynamicRef", ref: ref.value } : undefined;
   },
-  alsoNames(node, type) {
+  alsoNames(graph, node, type) {
     const discriminator = type === "Schema" ? get(node, "discriminator") : undefined;
-    return discriminator && mappedFiles(discriminator);
+    return discriminator && mappedFiles(graph.entry, discriminator);
   },
   compliance: (version) => complianceRules(family(version)),
   recommended: (version) => recommendedRules(family(version)),

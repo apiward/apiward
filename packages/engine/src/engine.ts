@@ -497,7 +497,7 @@ function walk(
     }
     const ref = pack.refOf(node);
     if (ref !== undefined) return refer(ref);
-    const names = pack.alsoNames?.(node, type);
+    const names = pack.alsoNames?.(graph, node, type);
     if (names !== undefined) for (const name of names) {
       if (graph.resolve(doc, name, node) === undefined) continue; // a rule of the format says so
       const target = refer(name, "discriminator");

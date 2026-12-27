@@ -1,5 +1,5 @@
 import { get, isArray, isObject, isString, keysTo, MOST_HOPS, type ApiGraph, type ApiReferences, type ApiUse, type Node, type PointerSegment, type Reference, type Step, type Target, type TraceHopSource } from "@apiward/engine";
-import { hasAnchors } from "./assemble.ts";
+import { hasAnchors, mappingTarget } from "./assemble.ts";
 import { operationsOf, typesFor, type Family } from "./types.ts";
 
 /** Uses that are listed: thousands of paths can share a path item with thousands of operations. */
@@ -15,14 +15,7 @@ export function referencesOf(graph: ApiGraph, family: Family, version: string): 
   const { types, root } = typesFor(family);
   /** The first place of each node, by its type. */
   const seen = new Map<Node, Map<string, { readonly start: Target; readonly step: Step }>>();
-  const schemas = get(get(graph.entry.root, "components"), "schemas");
   const entry = graph.entry;
-
-  const named = (from: Target["doc"], value: string): Target | undefined => {
-    const node = isObject(schemas) ? get(schemas, value) : undefined;
-    if (node !== undefined) return { doc: entry, node, pointer: ["components", "schemas", value] };
-    return /[#/.]/.test(value) ? graph.resolve(from, value) : undefined;
-  };
 
   const starts: { readonly start: Target; readonly type: string }[] = [{ start: { doc: entry, node: entry.root, pointer: [] }, type: root }];
   // The list grows: what a reference leads to comes after the document that has it
@@ -59,9 +52,9 @@ export function referencesOf(graph: ApiGraph, family: Family, version: string): 
           if (isString(dynamic)) refer(["$dynamicRef"], graph.resolve(start.doc, dynamic.value, node));
           const discriminator = get(node, "discriminator");
           const mapping = get(discriminator, "mapping");
-          if (isObject(mapping)) for (const e of mapping.entries) if (isString(e.value)) refer(["discriminator", "mapping", e.key], named(start.doc, e.value.value));
+          if (isObject(mapping)) for (const e of mapping.entries) if (isString(e.value)) refer(["discriminator", "mapping", e.key], mappingTarget(graph, start.doc, e.value));
           const fallback = family === "3.2" ? get(discriminator, "defaultMapping") : undefined;
-          if (isString(fallback)) refer(["discriminator", "defaultMapping"], named(start.doc, fallback.value));
+          if (isString(fallback)) refer(["discriminator", "defaultMapping"], mappingTarget(graph, start.doc, fallback));
         }
         for (let i = node.entries.length - 1; i >= 0; i--) {
           const e = node.entries[i] as (typeof node.entries)[number];

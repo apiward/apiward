@@ -180,6 +180,10 @@ describe("what is published is what was reviewed", () => {
       const published = (more?: object) => api({ $ref: "#/components/schemas/Pet" }, { components: { schemas: { Pet: pet("#/components/schemas/Dog"), Dog: dog("#/components/schemas/Pet", more) } } });
       assert.equal((await compare(published(), split)).same, true);
       assert.deepEqual((await compare(published({ title: "D" }), split)).places.first, ["/components/schemas/Dog/title"]);
+      // The name of a component, and a file with a space
+      const plain = { ...published(), components: { schemas: { Pet: pet("Dog"), Dog: dog("#/components/schemas/Pet") } } };
+      assert.equal((await compare(plain, split)).same, true);
+      assert.equal((await compare(published(), { "a.json": split["a.json"], "Pet.json": pet("Big Dog.json"), "Big%20Dog.json": dog("Pet.json"), "Big Dog.json": dog("Pet.json") })).same, true);
       const { "Dog.json": _, ...without } = split;
       await assert.rejects(compare(published(), without), problem(/names Dog\.json in a discriminator, which can't be found/));
     });
