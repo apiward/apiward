@@ -46,6 +46,45 @@ function pathParams(ctx: RuleContext, owner: Located, known: Map<Node, readonly 
   return out;
 }
 
+/** What a path item declares, whatever paths refer to it. */
+interface Item {
+  /** Its own path parameters and those of its operations, each once. */
+  readonly params: readonly PathParam[];
+  /** The operations that lack a parameter with this name. */
+  readonly lacking: (name: string) => readonly OperationNode[];
+}
+
+type OperationNode = ReturnType<typeof operationsOf>[number];
+
+function readItem(ctx: RuleContext, item: Located, family: Family, known: Map<Node, readonly PathParam[]>): Item {
+  const shared = pathParams(ctx, item, known);
+  const params = new Map(shared.map((p) => [p.node, p]));
+  const operations: { readonly op: OperationNode; readonly names: ReadonlySet<string> }[] = [];
+  for (const op of operationsOf(item.node, family)) {
+    if (!isObject(op.node)) continue;
+    const own = pathParams(ctx, { doc: item.doc, node: op.node, pointer: [...item.pointer, ...op.path] }, known);
+    for (const p of own) if (!params.has(p.node)) params.set(p.node, p);
+    operations.push({ op, names: own.length === 0 ? NONE : new Set(own.map((p) => p.name)) });
+  }
+  const sharedNames = new Set(shared.map((p) => p.name));
+  const found = new Map<string, readonly OperationNode[]>();
+  return {
+    params: [...params.values()],
+    lacking: (name) => {
+      const before = found.get(name);
+      if (before !== undefined) return before;
+      const list = sharedNames.has(name) ? [] : operations.flatMap(({ op, names }) => (names.has(name) ? [] : [op]));
+      found.set(name, list);
+      return list;
+    },
+  };
+}
+
+/** Characters of places and paths. A short file can have endlessly many. */
+const MOST_REPORTED = 5_000_000;
+
+const NONE: ReadonlySet<string> = new Set();
+
 export function pathParamsDeclared(family: Family): Rule {
   return {
     meta: complianceMeta(
@@ -58,6 +97,7 @@ export function pathParamsDeclared(family: Family): Rule {
       const reported = new Set<Node>();
       const shared: PathParam[] = [];
       const known = new Map<Node, readonly PathParam[]>();
+      const items = new Map<Node, Item>();
       const checkRequired = (p: PathParam) => {
         const required = get(p.node, "required");
         if ((required?.kind === "scalar" && required.value === true) || reported.has(p.node)) return;
@@ -79,7 +119,16 @@ export function pathParamsDeclared(family: Family): Rule {
         },
         Paths: (paths, visit) => {
           if (!isObject(paths)) return;
+          let left = MOST_REPORTED;
+          /** False once there are too many, which is said instead. */
+          const hasRoom = (pointer: readonly PointerSegment[], template: string) => {
+            if (left <= 0) return false;
+            left -= 100 + template.length + pointer.reduce((n: number, segment) => n + String(segment).length, 0);
+            if (left <= 0) ctx.report(visit, { message: "More path parameters are missing or unused than can be reported" });
+            return left > 0;
+          };
           for (const entry of paths.entries) {
+            if (left <= 0) break;
             if (!entry.key.startsWith("/")) continue;
             const template = entry.key;
             const names = [...template.matchAll(/\{([^{}]+)\}/g)].map((m) => m[1] as string);
@@ -91,25 +140,18 @@ export function pathParamsDeclared(family: Family): Rule {
             const item = deref(ctx, { doc: visit.doc, node: entry.value, pointer: [...visit.pointer, template] });
             if (item === undefined || !isObject(item.node)) continue;
 
-            const shared = pathParams(ctx, item, known);
-            const checked = new Set<Node>();
-            const checkDeclared = (p: PathParam) => {
-              if (checked.has(p.node)) return;
-              checked.add(p.node);
-              if (!inTemplate.has(p.name)) {
+            // Thousands of paths can refer to one path item with thousands of operations
+            const { params, lacking } = items.get(item.node) ?? readItem(ctx, item, family, known);
+            if (!items.has(item.node)) items.set(item.node, { params, lacking });
+            for (const p of params) {
+              if (!inTemplate.has(p.name) && hasRoom(p.pointer, template)) {
                 ctx.reportAt(p.doc, p.pointer, p.node, `Path parameter "${p.name}" does not appear in the path template "${template}"`);
               }
               checkRequired(p);
-            };
-            shared.forEach(checkDeclared);
-
-            for (const op of operationsOf(item.node, family)) {
-              if (!isObject(op.node)) continue;
-              const own = pathParams(ctx, { doc: item.doc, node: op.node, pointer: [...item.pointer, ...op.path] }, known);
-              own.forEach(checkDeclared);
-              const declared = new Set([...shared, ...own].map((p) => p.name));
-              for (const name of inTemplate) {
-                if (declared.has(name)) continue;
+            }
+            for (const name of inTemplate) {
+              for (const op of lacking(name)) {
+                if (!hasRoom([...item.pointer, ...op.path], template)) break;
                 ctx.reportAt(
                   item.doc,
                   [...item.pointer, ...op.path.slice(0, -1)],

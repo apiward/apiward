@@ -1,10 +1,26 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { diffApis, MemoryHost } from "@apiward/engine";
+import { check, diffApis, MemoryHost } from "@apiward/engine";
 import { openapiPack } from "@apiward/format-openapi";
 import { cpuTime } from "./slow-input.ts";
 
 describe("text made to be slow: what thousands of operations share", () => {
+  it("a path item with thousands of operations that thousands of paths share", async () => {
+    const each = (make: (i: number) => [string, object]) => Object.fromEntries(Array.from({ length: 10_000 }, (_, i) => make(i)));
+    const time = async (path: (i: number) => string) => {
+      const api = { openapi: "3.2.0", info: { title: "A", version: "1" }, paths: each((i) => [path(i), { $ref: "#/components/pathItems/x" }]), components: { pathItems: { x: { additionalOperations: each((i) => [`M${i}`, { responses: { 200: { description: "" } } }]) } } } };
+      const start = cpuTime();
+      const { issues } = await check([{ id: "a", entry: "mem:///a.json" }], { host: new MemoryHost({ "mem:///a.json": JSON.stringify(api) }), packs: [openapiPack] });
+      return { ms: cpuTime() - start, messages: issues.map((i) => i.message) };
+    };
+    const fine = await time((i) => `/p${i}`);
+    assert.deepEqual(fine.messages, []);
+    assert.ok(fine.ms < 2000, `${fine.ms.toFixed(0)} ms`);
+    const lacking = await time((i) => `/p${i}/{a}`);
+    assert.ok(lacking.ms < 5000, `${lacking.ms.toFixed(0)} ms with a parameter that is missing everywhere`);
+    assert.ok(lacking.messages.includes("More path parameters are missing or unused than can be reported"));
+  });
+
   it("security, servers, callbacks and anchors that thousands of operations share", async () => {
     const each = <T>(n: number, make: (i: number) => T) => Array.from({ length: n }, (_, i) => make(i));
     const api = (n: number, operation: (i: number) => object, rest: object = {}) =>
