@@ -1,6 +1,7 @@
 import {
   detailsOf,
   DiffProblem,
+  encodePointer,
   get,
   getString,
   isString,
@@ -20,8 +21,8 @@ import { operationsOf } from "../types.ts";
 import { DescriptionDiffer } from "./descriptions.ts";
 import { OPENAPI_CHANGE_KINDS } from "./kinds.ts";
 import { canHaveText, derefPure, json, lostRef, plainProperties, propertiesOf, SchemaDiffer, shapeOf, typesAt, type Dir as Side, type SchemaChange } from "./schema.ts";
-import { costOf, operationsOfParts, partsOf } from "../path-item.ts";
-import { asOpenApi3, knownBodyOf, UNKNOWN_MEDIA_TYPE } from "./swagger.ts";
+import { costOf, operationsOfParts, partsOf, sizeOf } from "../path-item.ts";
+import { asOpenApi3, knownBodyOf, originOf, UNKNOWN_MEDIA_TYPE } from "./swagger.ts";
 
 /** Media type without parameters, lower-cased: "application/json; charset=utf-8" → "application/json". */
 function essence(mediaType: string): string {
@@ -105,7 +106,7 @@ interface Operation {
   readonly loc: Located;
   /** What is next to a `$ref` comes before what that leads to. */
   readonly pathItems: readonly Located[];
-  /** How many of them can be read. In the other version, nobody knows whether what comes from later ones is new. */
+  /** How many parts of the other version could be read in this one. Nobody knows whether what comes from later ones is new. */
   readonly known: number;
   /** OAS 3.1 webhook: the API sends the request and receives the response, so directions flip. */
   readonly webhook: boolean;
@@ -114,9 +115,19 @@ interface Operation {
 /** What can have parameters for it. A later one counts instead of an earlier one. */
 const ownersOf = ({ pathItems, loc }: Pick<Operation, "pathItems" | "loc">): readonly { readonly at: Located; readonly part: number }[] => [...pathItems.map((at, part) => ({ at, part })).toReversed(), { at: loc, part: -1 }];
 
-/** A `$ref` of a path item that can't be followed, and where the way to it starts. */
-type LostItem = NonNullable<ReturnType<typeof lostRef>> & { readonly from: Located };
-const isSameRef = (was: LostItem, is: LostItem) => toValue(was.loc.node) === toValue(is.loc.node);
+/** A `$ref` of a path item that can't be followed, where the way to it starts, and what is on it. */
+type LostItem = NonNullable<ReturnType<typeof lostRef>> & { readonly from: Located; readonly parts: readonly Located[] };
+
+/** An address as a path from the folder of the entry document. */
+function fromEntry(graph: ApiGraph, uri: string): string {
+  const entry = graph.entry?.uri ?? "";
+  if (uri === entry) return "";
+  const [base, to] = [entry.split("/").slice(0, -1), uri.split("/")];
+  if (base.slice(0, 3).join("/") !== to.slice(0, 3).join("/")) return uri; // another host
+  let same = 3;
+  while (same < base.length && same < to.length - 1 && base[same] === to[same]) same++;
+  return [...base.slice(same).map(() => ".."), ...to.slice(same)].join("/");
+}
 
 interface Param {
   /** Which part of the path item it is in; -1 for the operation. */
@@ -185,10 +196,10 @@ class OpenApiDiff {
     const lostAfter = this.lostPaths(this.after);
     const newlyLost = new Set<string>();
     for (const [key, { template, at }] of lostAfter) {
-      if (!this.isNewlyLost(lostBefore.get(key)?.at, at)) continue; // what is next to the reference is still compared
-      newlyLost.add(key);
       const had = bOps.find((o) => o.key === key);
-      if (had !== undefined) this.push({ kind: "reference-lost", direction: "both", message: `${template} ${at.detail}`, subject: template, group: template, before: had.pathItems.at(-1) ?? had.loc, after: at.loc });
+      if (had === undefined || !this.isNewlyLost(lostBefore.get(key)?.at, at)) continue; // what is next to the reference is still compared
+      newlyLost.add(key);
+      this.push({ kind: "reference-lost", direction: "both", message: `${template} ${at.detail}`, subject: template, group: template, before: had.pathItems.at(-1) ?? had.loc, after: at.loc });
     }
     for (const op of m.removed) {
       if (newlyLost.has(op.key)) continue;
@@ -214,12 +225,7 @@ class OpenApiDiff {
       const is = lostAfter.get(key);
       if (is !== undefined && !newlyLost.has(key)) this.unresolved(at.loc, is.at.loc, template);
     }
-    for (const [bo, ao] of m.matched) {
-      const [was, is] = [lostBefore.get(bo.key)?.at, lostAfter.get(ao.key)?.at];
-      // With the same lost reference in both, all that is before it can be compared
-      if (was !== undefined && is !== undefined && isSameRef(was, is)) this.operation({ ...bo, known: Infinity }, { ...ao, known: Infinity });
-      else this.operation(bo, ao);
-    }
+    for (const [bo, ao] of m.matched) this.operation(...this.known(bo, ao, lostBefore.get(bo.key)?.at, lostAfter.get(ao.key)?.at));
     for (const { dir, changes } of this.schemas.extensions()) this.schemaChanges(changes, dir, "", "", "", ""); // all about a named schema
     for (const c of this.texts?.changes() ?? []) this.push(c);
     this.securitySchemes();
@@ -227,21 +233,36 @@ class OpenApiDiff {
     return this.out;
   }
 
-  /** Whether something can't be read that could be read before, and not only what was lost already. */
-  private isNewlyLost(was: LostItem | undefined, is: LostItem): boolean {
-    return was === undefined || (!isSameRef(was, is) && this.steps(this.after, is.from) < this.steps(this.before, was.from));
+  /** The place of a part of a path item, seen from the entry document, so that both versions can be in different folders. */
+  private placeOf(graph: ApiGraph, part: Located): string {
+    const { doc, pointer } = originOf(part);
+    return `${fromEntry(graph, doc.uri)}#${encodePointer(pointer)}`;
   }
 
-  /** How many references can be followed from a path item. */
-  private steps(graph: ApiGraph, from: Located): number {
-    const passed = new Set<Node>();
-    for (let l: Located | undefined = from; l !== undefined && !passed.has(l.node); ) {
-      passed.add(l.node);
-      const ref = getString(l.node, "$ref");
-      l = ref === undefined ? undefined : graph.resolve(l.doc, ref, l.node);
-    }
-    this.count(passed.size, "path items");
-    return passed.size;
+  private isSameLost(was: LostItem, is: LostItem): boolean {
+    const address = (graph: ApiGraph, { loc: { doc, node } }: LostItem) => {
+      const { uriPart, fragment } = splitRef(String(toValue(node)));
+      return `${fromEntry(graph, uriPart === "" ? originOf({ doc, node, pointer: [] }).doc.uri : refDocumentUri(doc.uri, uriPart) ?? uriPart)}#${fragment}`;
+    };
+    return address(this.before, was) === address(this.after, is);
+  }
+
+  /** Whether something can't be read that could be read before, and not only what was lost already. */
+  private isNewlyLost(was: LostItem | undefined, is: LostItem): boolean {
+    if (was === undefined) return true;
+    if (this.isSameLost(was, is)) return false;
+    const left = new Set(is.parts.map((part) => this.placeOf(this.after, part)));
+    const { doc, pointer } = was.from;
+    left.add(`${fromEntry(this.before, doc.uri)}#${encodePointer(pointer)}`); // the path itself, whatever its name is now
+    return was.parts.some((part) => !left.has(this.placeOf(this.before, part)));
+  }
+
+  /** The operations, with how many parts of the other one each of them could read. */
+  private known(bo: Operation, ao: Operation, was: LostItem | undefined, is: LostItem | undefined): [Operation, Operation] {
+    if ((was === undefined && is === undefined) || (was !== undefined && is !== undefined && this.isSameLost(was, is))) return [bo, ao];
+    let same = 1;
+    while (same < bo.pathItems.length && same < ao.pathItems.length && this.placeOf(this.before, bo.pathItems[same] as Located) === this.placeOf(this.after, ao.pathItems[same] as Located)) same++;
+    return [was === undefined ? bo : { ...bo, known: same }, is === undefined ? ao : { ...ao, known: same }];
   }
 
   private push(c: RawChange): void {
@@ -547,7 +568,7 @@ class OpenApiDiff {
         const operations = operationsOfParts(parts);
         this.count(costOf(parts, operations.length), "path items");
         const at = lostRef(graph, parts.at(-1) as Located);
-        if (at !== undefined) lost.set(e.key, { ...at, from });
+        if (at !== undefined) lost.set(e.key, { ...at, from, parts });
         for (const { method, path, node, item } of operations) {
           if (node.kind === "object") list.push({ key: `${method} ${e.key}`, expression: e.key, deprecated: isTrue(get(node, "deprecated")), loc: loc(item, path, node) });
         }
@@ -582,11 +603,11 @@ class OpenApiDiff {
       if (this.lost(x.loc, y.loc, "output", `Callback "${y.name}"`, group, subject)) continue;
       const [was, is] = [this.requests(this.before, x.loc), this.requests(this.after, y.loc)];
       this.count((was.list.length + is.list.length + is.lost.size) * PAYLOAD_COST, "callbacks");
-      const newlyLost = new Set([...is.lost].filter(([expression, at]) => this.isNewlyLost(was.lost.get(expression), at)).map(([expression]) => expression));
+      const newlyLost = new Set([...is.lost].filter(([expression, at]) => was.expressions.has(expression) && this.isNewlyLost(was.lost.get(expression), at)).map(([expression]) => expression));
       for (const [expression, at] of is.lost) {
         const had = was.lost.get(expression);
         if (had !== undefined && !newlyLost.has(expression)) this.unresolved(had.loc, at.loc, group);
-        else if (was.expressions.has(expression)) this.push({ kind: "reference-lost", direction: "output", message: `Callback "${y.name}" (${expression}) of ${group} ${at.detail}`, subject, group, before: x.loc, after: at.loc });
+        else if (newlyLost.has(expression)) this.push({ kind: "reference-lost", direction: "output", message: `Callback "${y.name}" (${expression}) of ${group} ${at.detail}`, subject, group, before: x.loc, after: at.loc });
       }
       const r = matchBy(was.list, is.list, (o) => o.key);
       for (const [expression, at] of was.lost) if (!is.lost.has(expression) && !is.expressions.has(expression)) removed(y.name, ` (${expression})`, [], at.loc, y.loc);
@@ -614,7 +635,7 @@ class OpenApiDiff {
         const parts = partsOf(graph, from);
         this.count(costOf(parts, 0), "path items");
         const at = lostRef(graph, parts.at(-1) as Located);
-        if (at !== undefined) out.set(section === "webhooks" ? `webhook ${e.key}` : normalizeTemplate(e.key), { template: e.key, at: { ...at, from } });
+        if (at !== undefined) out.set(section === "webhooks" ? `webhook ${e.key}` : normalizeTemplate(e.key), { template: e.key, at: { ...at, from, parts } });
       }
     }
     return out;
@@ -642,11 +663,12 @@ class OpenApiDiff {
       const pathItems = partsOf(graph, { doc: root, pointer: [section, e.key], node: e.value });
       const found = operationsOfParts(pathItems);
       this.count(costOf(pathItems, found.length), "path items");
-      const known = lostRef(graph, pathItems.at(-1) as Located) === undefined ? Infinity : pathItems.length;
+      if (pathItems[0]?.node !== e.value) this.count(sizeOf(found), "path items");
+      else if (pathItems.length > 1) this.count(sizeOf(found.filter(({ item }) => item !== pathItems[0])), "path items");
       for (const { method, path, node: op, item } of found) {
         if (op.kind !== "object") continue;
         const key = webhook ? `webhook ${e.key}` : normalizeTemplate(e.key);
-        ops.push({ method, template: e.key, key, loc: loc(item, path, op), pathItems, known, webhook });
+        ops.push({ method, template: e.key, key, loc: loc(item, path, op), pathItems, known: Infinity, webhook });
       }
     }
     return ops;

@@ -131,6 +131,9 @@ describe("text made to be slow: changes", () => {
     const shapes: Record<string, object> = {
       "a chain": each((i) => (i === 0 ? { get: { responses } } : { $ref: `#/paths/~1p${i - 1}`, parameters: [parameter(i)] })),
       "a shared one with many parameters": { ...each(() => ({ $ref: "#/paths/~1all", "x-a": 1 })), "/all": { parameters: Array.from({ length: n }, (_, i) => parameter(i)), get: { responses }, put: { responses } } },
+      "a shared operation with many parameters": { ...each(() => ({ $ref: "#/paths/~1all" })), "/all": { get: { parameters: Array.from({ length: n }, (_, i) => parameter(i)), responses } } },
+      "the same with more next to the reference": { ...each(() => ({ $ref: "#/paths/~1all", "x-a": 1 })), "/all": { get: { parameters: Array.from({ length: n }, (_, i) => parameter(i)), responses } } },
+      "a shared operation with many answers": { ...each(() => ({ $ref: "#/paths/~1all" })), "/all": { get: { responses: Object.fromEntries(Array.from({ length: n }, (_, i) => [`x${i}`, { description: "" }])) } } },
     };
     for (const [what, paths] of Object.entries(shapes)) for (const version of [{ swagger: "2.0" }, { openapi: "3.1.0" }]) {
       const load = (title: string) => openapiPack.assemble("mem:///a.json", new MemoryHost({ "mem:///a.json": JSON.stringify({ ...version, info: { title, version: "1" }, paths }) }));

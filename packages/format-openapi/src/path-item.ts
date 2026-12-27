@@ -32,6 +32,14 @@ export function costOf(parts: readonly Target[], operations: number): number {
   return parameters * (1 + operations);
 }
 
+/** How much is in operations that several paths can share: each path reads it again. */
+export function sizeOf(operations: readonly PathItemOperation[]): number {
+  return operations.reduce((n, { node }) => {
+    const [parameters, responses] = [get(node, "parameters"), get(node, "responses")];
+    return n + 1 + (parameters?.kind === "array" ? parameters.items.length : 0) + (responses?.kind === "object" ? responses.entries.length : 0);
+  }, 0);
+}
+
 /** The operations of all parts, each method once. An empty one next to a reference says nothing. */
 export function operationsOfParts(parts: readonly Target[], family?: Family): (PathItemOperation & { readonly item: Target })[] {
   if (parts.length === 1) return parts.flatMap((item) => operationsOf(item.node, family).map((o) => ({ ...o, item })));

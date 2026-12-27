@@ -152,4 +152,30 @@ describe("diff: a path item with a $ref and more next to it", () => {
     const swagger = (type: string): Files => ({ "a.json": { swagger: "2.0", info: { title: "A", version: "1" }, paths: { "/p": { $ref: "x.json" } } }, "x.json": { $ref: "https://remote.example/y.json", get: { parameters: [{ name: "q", in: "query", type }], responses } } });
     assert.deepEqual(await changes(swagger("string"), swagger("integer")), [TYPE]);
   });
+
+  it("goes by the files that references lead to, and not by how they are written", async () => {
+    const gone = "https://remote.example/y.json";
+    const kinds = async (before: Files, after: Files) => (await changes(before, after)).map((c) => c.split(" ")[0]);
+    for (const version of [{ openapi: "3.1.0" }, { swagger: "2.0" }]) {
+      const files = (item: object, more: Files = {}): Files => ({ "a.json": { ...version, info: { title: "A", version: "1" }, paths: { "/p": item } }, ...more });
+      const what = JSON.stringify(version);
+      const old = { $ref: gone, get: { responses, deprecated: true } };
+      // Deleted, also with a new file on the way
+      assert.deepEqual(await kinds(files({ $ref: "x.json" }, { "x.json": old }), files({ $ref: "x.json" })), ["reference-lost"], what);
+      assert.deepEqual(await kinds(files({ $ref: "x.json" }, { "x.json": old }), files({ $ref: "mid.json" }, { "mid.json": { $ref: "x.json" } })), ["reference-lost"], what);
+      // Without an operation that was known
+      assert.deepEqual(await kinds(files({ $ref: "x.json" }, { "x.json": { $ref: gone } }), files({ $ref: "x.json" })), ["reference-unresolved"], what);
+      // Moved to another folder, and the same file is missing
+      const get = { get: { responses } };
+      assert.ok(!(await kinds(files({ $ref: "paths/p.json" }, { "paths/p.json": { $ref: "gone.json", ...get } }), files({ $ref: "paths/gone.json", ...get }))).includes("reference-lost"), what);
+      // A repair that removes a file on the way
+      const q = version.openapi === undefined ? { name: "q", in: "query", type: "string", required: true } : query("q", "string", { required: true });
+      assert.deepEqual(await kinds(files({ $ref: "mid.json", ...get }, { "mid.json": { $ref: "x.json", parameters: [] } }), files({ $ref: "x.json", ...get }, { "x.json": { parameters: [q] } })), [], what);
+    }
+  });
+
+  it("compares the form of a Swagger 2.0 operation although its path has a body", async () => {
+    const files = (type: string): Files => ({ "a.json": { swagger: "2.0", info: { title: "A", version: "1" }, consumes: ["multipart/form-data"], paths: { "/p": { parameters: [{ in: "body", name: "b", schema: {} }], post: { parameters: [{ in: "formData", name: "f", type }], responses } } } } });
+    assert.equal((await changes(files("string"), files("integer"))).length, 1);
+  });
 });

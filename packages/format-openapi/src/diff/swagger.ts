@@ -1,6 +1,6 @@
 import { at, DiffProblem, encodePointer, get, getString, type ApiGraph, type ChangeSide, type Document, type Entry, type Located, type Node, type PointerSegment, type ScalarValue } from "@apiward/engine";
 import { isOpenApiGraph, refDocumentUri, splitRef } from "../assemble.ts";
-import { costOf, operationsOfParts, partsOf } from "../path-item.ts";
+import { costOf, operationsOfParts, partsOf, sizeOf } from "../path-item.ts";
 import { operationsOf } from "../types.ts";
 
 /**
@@ -22,8 +22,8 @@ const FLOWS: Readonly<Record<string, string>> = { implicit: "implicit", password
 const COLLECTION_STYLES: Readonly<Record<string, string>> = { ssv: "spaceDelimited", tsv: "tabDelimited", pipes: "pipeDelimited" };
 /** Fields of a parameter, header or item that aren't about its value. */
 const NOT_SCHEMA = new Set(["name", "in", "required", "description", "collectionFormat", "allowEmptyValue", "deprecated"]);
-/** Parts of path items to join: many paths can share a long chain of references. */
-const MOST_PARTS = 1_000_000;
+/** Parameters and responses to convert again: many paths can share an operation, or a long chain of references. */
+const MOST_PARTS = 200_000;
 /** References to converted objects, which aren't in any file. */
 const CONVERTED = "swagger2:";
 
@@ -34,6 +34,10 @@ interface Listed {
   /** Which part of the path item it is in, if that has several. */
   readonly part?: number;
 }
+
+const origins = new WeakMap<Node, Located>();
+/** Where a converted path item was written; others are where they are. */
+export const originOf = (l: Located): Located => origins.get(l.node) ?? l;
 
 type IsKnown = (part: number, name: string) => boolean;
 const bodiesOfParts = new WeakMap<Node, (isKnown: IsKnown) => Node | undefined>();
@@ -234,15 +238,23 @@ class Converter {
     const parts = partsOf(this.graph, use);
     if (parts.length > 1 || (item === undefined && operationsOfParts(parts, "2.0").length > 0)) return this.joined(use, parts);
     if (item === undefined) return this.lost(use);
+    if (item !== use) this.spend(sizeOf(operationsOf(item.node, "2.0")));
     const shared = this.parameters(item);
     const node = this.object(item, [
       ["parameters", this.parameterList(item, shared)],
       ...operationsOf(item.node, "2.0").map(({ path, node: op }): Field => [path[0] as string, this.operation({ doc: item.doc, node: op, pointer: [...item.pointer, ...path] }, shared)]),
     ]);
+    origins.set(node, item);
     return item === use ? node : this.reference(use, node);
   }
 
   private partsLeft = MOST_PARTS;
+
+  private spend(cost: number): void {
+    this.partsLeft -= cost;
+    if (this.partsLeft < 0) throw new DiffProblem("the operations have too many path items to compare them all");
+  }
+
   private readonly partsRead = new Map<Node, { readonly parameters: readonly Node[]; readonly bodies: readonly Listed[] }>();
 
   /** The parameters of a part, converted once: many paths can lead to it. */
@@ -260,8 +272,7 @@ class Converter {
   /** What is next to a `$ref` and what that leads to, converted one by one. The body of an operation can come from any of them. */
   private joined(use: Located, parts: readonly Located[]): Node {
     const operations = operationsOfParts(parts, "2.0");
-    this.partsLeft -= costOf(parts, operations.length);
-    if (this.partsLeft < 0) throw new DiffProblem("the operations have too many path items to compare them all");
+    this.spend(costOf(parts, operations.length) + sizeOf(operations));
     const read = parts.map((part) => this.partOf(part));
     const bodies = nearestBodies(read.map(({ bodies }) => bodies));
     const last = parts.at(-1) as Located;
@@ -277,6 +288,7 @@ class Converter {
         ["x-part", this.scalar(part, true)], // so that each one stays a part
         ["$ref", to],
       ]);
+      origins.set(node, part);
       if (i === 0) break;
       const key = `${CONVERTED}${this.converted.size}`;
       this.converted.set(key, { doc: this.document(node), node, pointer: [] });
@@ -384,7 +396,7 @@ class Converter {
 
   private requestBody(op: Located, own: readonly Listed[], shared: readonly Listed[]): Node | undefined {
     const isIn = (where: string) => (p: Listed) => getString(p.target?.node, "in") === where;
-    const body = own.find(isIn("body")) ?? shared.find(isIn("body"));
+    const body = own.find(isIn("body")) ?? (own.some(isIn("formData")) ? undefined : shared.find(isIn("body")));
     const consumes = this.mediaTypes(op, "consumes");
     if (body?.target !== undefined) {
       const { use, target } = body;
