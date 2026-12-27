@@ -192,10 +192,15 @@ async function verdicts(service: Service, specs: readonly Wanted[], without: (re
       async (all) => {
         for (const i of members) {
           const { api, source } = specs[i] as Wanted;
-          const result = await checkWith(source, api, rules, all);
-          const checked = checkReport(result, rules.config);
-          const gate = gateFor(rules.config, api);
-          out[i] = { pass: checked.pass, reasons: [...ruleReasons(checked, gate === undefined ? undefined : failedRules(result.issues, gate)), ...checked.problems], issues: checked.issues };
+          try {
+            const result = await checkWith(source, api, rules, all);
+            const checked = checkReport(result, rules.config);
+            const gate = gateFor(rules.config, api);
+            out[i] = { pass: checked.pass, reasons: [...ruleReasons(checked, gate === undefined ? undefined : failedRules(result.issues, gate)), ...checked.problems], issues: checked.issues };
+          } catch (err) {
+            if (!(err instanceof RequestProblem)) throw err;
+            out[i] = without(err.message);
+          }
         }
       },
       { timeoutMs: rules.ruleTimeoutMs },

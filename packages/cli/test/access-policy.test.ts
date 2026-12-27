@@ -52,6 +52,15 @@ describe("the access policy", () => {
     assert.deepEqual(await of([]), ["it is public"]);
   });
 
+  it("isn't accepted by a baseline once there is another weak way", async () => {
+    const admin = [{ name: "admin", needs: [{ oauth: ["admin"] }] }] as const;
+    const of = async (security: unknown) => (await issues(admin, api({ "/a": { get: op(security) } })))[0]?.fingerprint;
+    const long = Array.from({ length: 100 }, (_, i) => `scope-${i}`);
+    assert.notEqual(await of([{ key: [] }]), await of([{ key: [] }, { guest: [] }]));
+    assert.notEqual(await of([{ key: long }]), await of([{ key: long }, { zoo: [] }]));
+    assert.equal(await of([{ key: [] }, { guest: [] }]), await of([{ guest: [] }, { key: [] }]));
+  });
+
   it("takes the first class that fits", async () => {
     const classes: AccessClass[] = [
       { name: "admin", tags: ["admin"], needs: [{ oauth: [] }] },
@@ -83,6 +92,9 @@ describe("the access policy", () => {
   it("says what it can't see", async () => {
     const found = await messages([{ name: "rest", needs: "credentials" }], api({ "/a": { $ref: "p.json", post: op([]) }, "/b": { $ref: "gone.json" } }), "shop", { "p.json": { get: op([{ key: [] }]) } });
     assert.equal(found.length, 2);
+    // Next to the second of two references
+    const chain = await messages([{ name: "rest", needs: "credentials" }], api({ "/a": { $ref: "p.json" } }), "shop", { "p.json": { $ref: "q.json", post: op([]) }, "q.json": { get: op([{ key: [] }]) } });
+    assert.deepEqual(chain.map((m) => /next to it, which aren't listed: POST/.test(m)), [true]);
     assert.ok(found.every((m) => m.startsWith("The access policy can't be checked everywhere: ")), found.join("\n"));
   });
 
@@ -94,6 +106,12 @@ describe("the access policy", () => {
     let found = 0;
     quick("patterns", () => rule.create({ graph, api: { id: "a", format: "openapi", version: "3.1.0" }, reportAt: () => void found++ } as never).end?.());
     assert.equal(found, 50);
+    // One long list of tags for many operations
+    const shared = { ...api({}), components: { pathItems: { x: { get: op([], { tags: Array.from({ length: 50_000 }, (_, i) => `t${i}`) }) } } }, paths: Object.fromEntries(Array.from({ length: 10_000 }, (_, i) => [`/p${i}`, { $ref: "#/components/pathItems/x" }])) };
+    const many = await openapiPack.assemble("mem:///a.json", new MemoryHost({ "mem:///a.json": JSON.stringify(shared) }));
+    const tagged = accessPolicy([{ name: "x", tags: ["none"], needs: "nothing" }, { name: "y", tags: ["other"], needs: "nothing" }], openapiPack.access);
+    quick("tags", () => tagged.create({ graph: many, api: { id: "a", format: "openapi", version: "3.1.0" }, reportAt: () => void found++ } as never).end?.());
+    assert.equal(found, 10_050);
   });
 });
 
@@ -102,7 +120,7 @@ describe("access in .apiward.yaml", () => {
   it("is checked", () => {
     assert.deepEqual(problems("{ a: { paths: [/x], needs: nothing }, b: { needs: [{ oauth: [a] }] } }"), []);
     assert.match(problems("{ a: { needs: credentials }, b: { needs: nothing } }").join(), /access\.b: nothing is left for it, because a before it/);
-    for (const wrong of ["{}", "{ a: {} }", "{ a: { needs: public } }", "{ a: { needs: [] } }", "{ a: { needs: [{}] } }", "{ a: { path: [/x], needs: nothing } }", "{ a: { paths: [x], needs: nothing } }", "{ 1: { needs: nothing } }"]) assert.notDeepEqual(problems(wrong), [], wrong);
+    for (const wrong of ["{}", "{ a: {} }", "{ a: { needs: public } }", "{ a: { needs: [] } }", "{ a: { needs: [{}] } }", "{ a: { path: [/x], needs: nothing } }", "{ a: { paths: [x], needs: nothing } }", "{ 1: { needs: nothing } }", "{ a: { methods: ['*'], needs: nothing } }"]) assert.notDeepEqual(problems(wrong), [], wrong);
   });
 
   it("is used by check and explain, with severities, waivers and gates", () => {
@@ -119,6 +137,15 @@ describe("access in .apiward.yaml", () => {
     assert.equal(run("check").status, 0);
     config("gate: { mandatory: [apiward/access-policy] }\n");
     assert.equal(run("check").status, 1);
+    config("", "access: { pay: { apis: [shp, 's*'], needs: nothing }, rest: { needs: credentials } }\n");
+    const typo = run("check");
+    assert.match(typo.err + typo.out, /access\.pay: no API is called "shp" in \.apiward\.yaml/);
+    assert.doesNotMatch(typo.err + typo.out, /"s\*"/);
+    // The policy says nothing about GraphQL
+    writeFileSync(join(dir, "g.graphql"), "type Query { a: Int }\n");
+    writeFileSync(join(dir, ".apiward.yaml"), "extends: []\napis: { g: { files: [g.graphql], gate: { mandatory: [apiward/access-policy] } } }\naccess: { rest: { needs: credentials } }\n");
+    const graphql = run("check");
+    assert.deepEqual([graphql.status, /"apiward\/access-policy" checks nothing for GraphQL/.test(graphql.err)], [3, true], graphql.err);
     // Another rule set doesn't take it away
     writeFileSync(join(dir, ".apiward.yaml"), "apis: { shop: { entry: a.json, ruleset: gateway } }\nrulesets: { gateway: { extends: [] } }\naccess: { rest: { needs: credentials } }\n");
     assert.equal(run("check").status, 1);

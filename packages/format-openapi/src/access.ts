@@ -50,6 +50,14 @@ export function accessOf(graph: ApiGraph, family: Family, visitor?: AccessVisito
     return at;
   };
 
+  const tagLists = new Map<unknown, readonly string[]>();
+  const tagsOf = ({ value }: Place): readonly string[] => {
+    const tags = isObj(value) ? value["tags"] : undefined;
+    const found = tagLists.get(tags) ?? (Array.isArray(tags) ? tags.filter((t) => typeof t === "string") : []);
+    tagLists.set(tags, found);
+    return found;
+  };
+
   const own = (place: Place) => (isObj(place.value) ? place.value["security"] : undefined);
   const paths = pathsIn(places, family);
   const operations = paths.flatMap(({ path, operations: found }) =>
@@ -59,7 +67,7 @@ export function accessOf(graph: ApiGraph, family: Family, visitor?: AccessVisito
       const requirement = requirementOf(said === undefined ? own(places.root) : said);
       const required = requirements[requirement] as AccessRequirement;
       const operation = { ...(id !== undefined ? { id } : {}), method, path, access: required.access, requirement, inherited: said === undefined };
-      visitor?.operation(operation, required, { uri: place.uri, pointer: said === undefined ? place.pointer : [...place.pointer, "security"], tags: () => tagsOf(place) });
+      visitor?.operation(operation, required, { uri: place.uri, pointer: said === undefined ? place.pointer : [...place.pointer, "security"], tags: tagsOf(place) });
       return operation;
     }));
 
@@ -69,19 +77,19 @@ export function accessOf(graph: ApiGraph, family: Family, visitor?: AccessVisito
   for (const [path, item] of Object.entries(isObj(written?.value) ? written.value : {})) {
     if (path.startsWith("x-")) continue;
     if (!listed.has(path)) unlisted(`the operations of ${path} can't be read, so they aren't listed`);
-    else if (isObj(item) && item["$ref"] !== undefined) {
-      // Tools disagree on what is next to a reference
-      const beside = operationsIn(places, { uri: written?.uri ?? "", pointer: [...(written?.pointer ?? []), path], value: item }, family).map(([method]) => method);
+    else {
+      // Tools disagree on what is next to a reference, and there can be several one after the other
+      const beside: string[] = [];
+      let at: Place | undefined = { uri: written?.uri ?? "", pointer: [...(written?.pointer ?? []), path], value: item };
+      for (let hops = 0; at !== undefined && isObj(at.value) && typeof at.value["$ref"] === "string" && hops < 32; hops++) {
+        beside.push(...operationsIn(places, at, family).map(([method]) => method));
+        at = places.resolve(at.uri, at.value["$ref"], at.pointer);
+      }
       if (beside.length > 0) unlisted(`${path} has a $ref and operations next to it, which aren't listed: ${beside.join(", ")}`);
     }
   }
   for (const [name, scheme] of schemes) if (scheme === null) problems.add(`there is no security scheme ${JSON.stringify(name)}`);
   return { operations, requirements, schemes: Object.fromEntries(schemes), problems: [...problems] };
-}
-
-function tagsOf({ value }: Place): string[] {
-  const tags = isObj(value) ? value["tags"] : undefined;
-  return Array.isArray(tags) ? tags.filter((t) => typeof t === "string") : [];
 }
 
 function aboutScheme(scheme: Place | undefined): AccessScheme | null {

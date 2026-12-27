@@ -1,4 +1,4 @@
-import type { AccessClass } from "../access-policy.ts";
+import { fitsName, type AccessClass } from "../access-policy.ts";
 import { resolveUri } from "../host.ts";
 import { at, positionAt, toValue, type Document, type Node, type Position, type PointerSegment } from "../model.ts";
 import { readsCompanions, type ApiSpec, type CheckOptions } from "../engine.ts";
@@ -94,6 +94,8 @@ export interface ProjectConfig {
   readonly doc: Document;
   /** Fields that are set and do nothing yet, such as "mock". */
   readonly unused: readonly string[];
+  /** Names in the access policy that fit no API here. */
+  readonly unmatched: readonly string[];
 }
 
 /** A problem in the config file itself (exit code 3). */
@@ -199,6 +201,7 @@ export function loadConfig(text: string, uri: string, options: { readonly settin
       remote: { allow: raw.remote?.allow ?? false, hosts: raw.remote?.hosts ?? [] },
       output: raw.output ?? {},
       doc,
+      unmatched: classes.flatMap(([name, c]) => (c.apis ?? []).filter((pattern) => !apis.some((a) => fitsName(pattern, a.id))).map((pattern) => `access.${name}: no API is called ${JSON.stringify(pattern)}`)),
       unused: [
         ...["formats", "shared", "remote", "output", "mock"].filter((f) => Object.hasOwn(raw, f)),
         ...Object.entries(raw.apis ?? {}).flatMap(([id, a]) => ["generated"].filter((f) => Object.hasOwn(a, f)).map((f) => `apis.${id}.${f}`)),
@@ -224,9 +227,10 @@ export function viewPointer(view: ProjectConfig): string[] {
   return view.ruleset === undefined ? [] : ["rulesets", view.ruleset];
 }
 
-/** What to tell about fields that are accepted and do nothing yet. */
+/** What to tell about fields that are accepted and do nothing yet, and names of APIs that aren't there. */
 export function unusedFields(config: ProjectConfig): string[] {
-  return config.unused.map((f) => `${f} in ${config.uri.replace(/^.*\//, "")} does nothing yet`);
+  const file = config.uri.replace(/^.*\//, "");
+  return [...config.unused.map((f) => `${f} in ${file} does nothing yet`), ...config.unmatched.map((what) => `${what} in ${file}`)];
 }
 
 /** What to tell about `kong:` files that no rule looks at. `apis`: those that are checked, and `options` what they are checked with. */

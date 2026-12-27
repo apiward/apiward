@@ -57,5 +57,6 @@ export interface AccessVisitor {
 export interface AccessPlace {
   readonly uri: string;
   readonly pointer: readonly PointerSegment[];
-  readonly tags: () => readonly string[];
+  /** The same list for operations that share it. */
+  readonly tags: readonly string[];
 }

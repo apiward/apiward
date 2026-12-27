@@ -58,9 +58,9 @@ The first class that fits an operation counts, so begin with the special ones. A
 | Field | |
 |---|---|
 | `paths` | As in the description, without the path of the server. `*` stands for one part of a path or for some of it, `**` for any number of parts: `/admin/**` is `/admin` and all below. The names of parameters don't matter: `/orders/{id}` is `/orders/{orderId}` too |
-| `methods` | Such as `[GET, HEAD]` |
+| `methods` | Such as `[GET, HEAD]`. Left out: all |
 | `tags` | One of them is enough. Whoever writes the description chooses the tags, so `paths` are safer for what may be public |
-| `apis` | Names of APIs in the config, such as `[shop, "*-internal"]` |
+| `apis` | Names of APIs in the config, such as `[shop, "*-internal"]`. A request to [`apiward serve`](service.md) has to have `api` then |
 | `needs` | `nothing`: it may be public, and doesn't have to be. `credentials`: any, but not optional. Or a list like `security` in OpenAPI, with the names of the schemes |
 
 All filters of a class have to fit. With `needs: [{ oauth: [admin] }, { key: [], mtls: [] }]`, each way that the operation offers has to have the scope `admin` of `oauth`, or both `key` and `mtls`. It can ask for more.

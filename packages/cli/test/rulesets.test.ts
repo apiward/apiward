@@ -252,6 +252,24 @@ describe("rule sets in the service", () => {
     assert.equal((await call("/v1/rules?ruleset=king")).status, 404);
   });
 
+  it("uses the access policy, and asks for the name if it depends on that", async () => {
+    const policy = (more: string) => ({ ".apiward.yaml": `extends: []\naccess:\n${more}  rest: { needs: credentials }\n` });
+    const open = SPEC().replace("security: [{ key: [] }]", "security: []");
+    const count = (body: Json) => body.rules.filter((r: Json) => r.id === "apiward/access-policy").length;
+    const all = await serve(policy(""));
+    const failed = await all("/v1/check", { spec: open });
+    assert.deepEqual([failed.status, failed.body.pass], [200, false]);
+    assert.equal(count((await all("/v1/rules")).body), 1);
+    assert.equal(count((await (await serve({ ".apiward.yaml": "extends: []\n" }))("/v1/rules")).body), 0);
+    const named = await serve(policy("  open: { apis: [shop], needs: nothing }\n"));
+    const without = await named("/v1/check", { spec: open });
+    assert.deepEqual([without.status, without.body.code], [400, "MISSING_FIELD"]);
+    assert.deepEqual([(await named("/v1/check", { spec: open, api: "shop" })).body.pass, (await named("/v1/check", { spec: open, api: "other" })).body.pass], [true, false]);
+    // One without a name doesn't stop a try of new rules
+    const tried = await named("/v1/rules/test", { rules: "extends: []\n", specs: [{ spec: open }, { api: "shop", spec: open }] });
+    assert.equal(tried.status, 200, JSON.stringify(tried.body));
+  });
+
   it("only gives a rule set to the APIs it is for", async () => {
     const call = await serve({ ".apiward.yaml": `${CONFIG.replace("    gate:", '    onlyFor: ["*-gateway", "shop.v?"]\n    gate:')}apis:\n  listed: { ruleset: kong }\n` });
     const ask = async (request: object) => {
