@@ -1,8 +1,7 @@
 import { diffApis, get, type ApiGraph, type Change, type Document, type Node } from "@apiward/engine";
 import { gatewayChangeCatalog } from "./diff/catalog.ts";
-import { derefPure } from "./diff/schema.ts";
 import { openapiPack } from "./pack.ts";
-import { operationsOf } from "./types.ts";
+import { operationsOfParts, partsOf } from "./path-item.ts";
 
 /**
  * Compares what a gateway publishes with the backend behind it. Unlike two versions of one API, they differ
@@ -83,7 +82,7 @@ function operations(graph: ApiGraph): number {
   let n = 0;
   for (const e of paths.entries) {
     if (!e.key.startsWith("/")) continue;
-    n += operationsOf(derefPure(graph, { doc, pointer: ["paths", e.key], node: e.value }).node).filter((o) => o.node.kind === "object").length;
+    n += operationsOfParts(partsOf(graph, { doc, pointer: ["paths", e.key], node: e.value })).filter((o) => o.node.kind === "object").length;
   }
   return n;
 }

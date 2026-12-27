@@ -1,6 +1,6 @@
-import { operationsOfParts, partsOf } from "../path-item.ts";
-import { at, encodePointer, get, getString, type ApiGraph, type ChangeSide, type Document, type Entry, type Located, type Node, type PointerSegment, type ScalarValue } from "@apiward/engine";
+import { at, DiffProblem, encodePointer, get, getString, type ApiGraph, type ChangeSide, type Document, type Entry, type Located, type Node, type PointerSegment, type ScalarValue } from "@apiward/engine";
 import { isOpenApiGraph, refDocumentUri, splitRef } from "../assemble.ts";
+import { costOf, operationsOfParts, partsOf } from "../path-item.ts";
 import { operationsOf } from "../types.ts";
 
 /**
@@ -22,6 +22,8 @@ const FLOWS: Readonly<Record<string, string>> = { implicit: "implicit", password
 const COLLECTION_STYLES: Readonly<Record<string, string>> = { ssv: "spaceDelimited", tsv: "tabDelimited", pipes: "pipeDelimited" };
 /** Fields of a parameter, header or item that aren't about its value. */
 const NOT_SCHEMA = new Set(["name", "in", "required", "description", "collectionFormat", "allowEmptyValue", "deprecated"]);
+/** Parts of path items to join: many paths can share a long chain of references. */
+const MOST_PARTS = 1_000_000;
 /** References to converted objects, which aren't in any file. */
 const CONVERTED = "swagger2:";
 
@@ -37,6 +39,21 @@ const child = (l: Located, ...path: PointerSegment[]): Located | undefined => {
   const node = at(l.node, path);
   return node === undefined ? undefined : { doc: l.doc, node, pointer: [...l.pointer, ...path] };
 };
+
+/** The parameters that make up the body. The first list with a body, or with fields of a form, says which of both it is. */
+function nearestBodies(lists: readonly (readonly Listed[])[]): Listed[] {
+  const found = new Map<string, Listed>();
+  let kind: string | undefined;
+  for (const list of lists) {
+    for (const p of list) {
+      const where = getString(p.target?.node, "in");
+      kind ??= where;
+      const key = where === "body" ? "" : getString(p.target?.node, "name") ?? "";
+      if (where === kind && !found.has(key)) found.set(key, p);
+    }
+  }
+  return [...found.values()];
+}
 
 export function asOpenApi3(graph: ApiGraph): SwaggerView | undefined {
   const entry = graph.entry;
@@ -203,24 +220,49 @@ class Converter {
 
   private pathItem(use: Located): Node {
     const item = this.follow(use);
-    if (item === undefined) return this.lost(use);
     const parts = partsOf(this.graph, use);
-    if (parts.length > 1) {
-      // What is next to a reference counts instead of what it leads to, and a later parameter instead of an earlier one
-      const owners = parts.toReversed().map((part) => ({ part, listed: this.parameters(part) }));
-      const lists = owners.map(({ part, listed }) => this.parameterList(part, listed)).filter((list) => list !== undefined);
-      const all = owners.flatMap(({ listed }) => listed);
-      return this.object(use, [
-        ["parameters", lists.length === 0 ? undefined : this.list(use, lists.flatMap((list) => (list.kind === "array" ? list.items : [])))],
-        ...operationsOfParts(parts, "2.0").map(({ path, node: op, item: { doc, pointer } }): Field => [path[0] as string, this.operation({ doc, node: op, pointer: [...pointer, ...path] }, all)]),
-      ]);
-    }
+    if (parts.length > 1 || (item === undefined && operationsOf(use.node, "2.0").length > 0)) return this.joined(use, parts);
+    if (item === undefined) return this.lost(use);
     const shared = this.parameters(item);
     const node = this.object(item, [
       ["parameters", this.parameterList(item, shared)],
       ...operationsOf(item.node, "2.0").map(({ path, node: op }): Field => [path[0] as string, this.operation({ doc: item.doc, node: op, pointer: [...item.pointer, ...path] }, shared)]),
     ]);
     return item === use ? node : this.reference(use, node);
+  }
+
+  private partsLeft = MOST_PARTS;
+  private readonly partsRead = new Map<Node, { readonly parameters: readonly Node[]; readonly bodies: readonly Listed[] }>();
+
+  /** The parameters of a part, converted once: many paths can lead to it. */
+  private partOf(part: Located): { readonly parameters: readonly Node[]; readonly bodies: readonly Listed[] } {
+    let known = this.partsRead.get(part.node);
+    if (known === undefined) {
+      const listed = this.parameters(part);
+      const list = this.parameterList(part, listed);
+      const isBody = ({ target }: Listed) => ["body", "formData"].includes(getString(target?.node, "in") ?? "");
+      this.partsRead.set(part.node, (known = { parameters: list?.kind === "array" ? list.items : [], bodies: listed.filter(isBody) }));
+    }
+    return known;
+  }
+
+  /** One path item of what is next to a `$ref` and what that leads to. */
+  private joined(use: Located, parts: readonly Located[]): Node {
+    const operations = operationsOfParts(parts, "2.0");
+    this.partsLeft -= costOf(parts, operations.length);
+    if (this.partsLeft < 0) throw new DiffProblem("the operations have too many path items to compare them all");
+    const read = parts.map((part) => this.partOf(part));
+    // A later parameter counts instead of an earlier one
+    const lists = read.toReversed().flatMap(({ parameters }) => parameters);
+    const bodies = nearestBodies(read.map(({ bodies }) => bodies));
+    const last = parts.at(-1) as Located;
+    const ref = child(last, "$ref");
+    const lost = ref !== undefined && this.graph.resolve(last.doc, String(getString(last.node, "$ref")), last.node) === undefined ? get(this.lost(last), "$ref") : undefined;
+    return this.object(use, [
+      ["parameters", lists.length === 0 ? undefined : this.list(use, lists)],
+      ...operations.map(({ path, node, item: { doc, pointer } }): Field => [path[0] as string, this.operation({ doc, node, pointer: [...pointer, ...path] }, bodies)]),
+      ["$ref", ref && lost && this.from(ref, lost)],
+    ]);
   }
 
   private operation(op: Located, shared: readonly Listed[]): Node {

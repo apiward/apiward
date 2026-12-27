@@ -20,7 +20,7 @@ import { operationsOf } from "../types.ts";
 import { DescriptionDiffer } from "./descriptions.ts";
 import { OPENAPI_CHANGE_KINDS } from "./kinds.ts";
 import { canHaveText, derefPure, json, lostRef, plainProperties, propertiesOf, SchemaDiffer, shapeOf, typesAt, type Dir as Side, type SchemaChange } from "./schema.ts";
-import { operationsOfParts, partsOf } from "../path-item.ts";
+import { costOf, operationsOfParts, partsOf } from "../path-item.ts";
 import { asOpenApi3, UNKNOWN_MEDIA_TYPE } from "./swagger.ts";
 
 /** Media type without parameters, lower-cased: "application/json; charset=utf-8" → "application/json". */
@@ -176,11 +176,12 @@ class OpenApiDiff {
     const lostBefore = this.lostPaths(this.before);
     const lostAfter = this.lostPaths(this.after);
     for (const [key, { template, at }] of lostAfter) {
+      if (lostBefore.has(key)) continue; // what is next to the reference is still compared
       const had = bOps.find((o) => o.key === key);
       if (had !== undefined) this.push({ kind: "reference-lost", direction: "both", message: `${template} ${at.detail}`, subject: template, group: template, before: had.pathItems.at(-1) ?? had.loc, after: at.loc });
     }
     for (const op of m.removed) {
-      if (lostAfter.has(op.key)) continue;
+      if (lostAfter.has(op.key) && !lostBefore.has(op.key)) continue;
       const deprecated = get(op.loc.node, "deprecated");
       const wasDeprecated = deprecated?.kind === "scalar" && deprecated.value === true;
       this.push({
@@ -508,10 +509,11 @@ class OpenApiDiff {
       for (const e of callback.node.kind === "object" ? callback.node.entries : []) {
         if (e.key.startsWith("x-") || e.key === "$ref") continue;
         const parts = partsOf(graph, loc(callback, [e.key], e.value));
-        if (parts.length > 1) this.count(parts.length, "path items");
+        const operations = operationsOfParts(parts);
+        this.count(costOf(parts, operations.length), "path items");
         const at = lostRef(graph, parts.at(-1) as Located);
         if (at !== undefined) lost.set(e.key, at);
-        for (const { method, path, node, item } of operationsOfParts(parts)) {
+        for (const { method, path, node, item } of operations) {
           if (node.kind === "object") list.push({ key: `${method} ${e.key}`, expression: e.key, deprecated: isTrue(get(node, "deprecated")), loc: loc(item, path, node) });
         }
       }
@@ -552,7 +554,7 @@ class OpenApiDiff {
       }
       const r = matchBy(was.list, is.list, (o) => o.key);
       for (const [expression, at] of was.lost) if (!is.lost.has(expression) && !is.expressions.has(expression)) removed(y.name, ` (${expression})`, [], at.loc, y.loc);
-      for (const o of r.removed) if (!is.lost.has(o.expression)) removed(y.name, ` (${o.key})`, [o], o.loc, y.loc);
+      for (const o of r.removed) if (!is.lost.has(o.expression) || was.lost.has(o.expression)) removed(y.name, ` (${o.key})`, [o], o.loc, y.loc);
       for (const o of r.added) if (!was.lost.has(o.expression)) added(y.name, ` (${o.key})`, x.loc, o.loc);
       for (const [p, q] of r.matched) {
         this.parameterTexts({ template: "", loc: p.loc, pathItems: [] }, { template: "", loc: q.loc, pathItems: [] }, `${group} callback "${y.name}"`, `${subject} ${q.key}`);
@@ -572,7 +574,9 @@ class OpenApiDiff {
       const paths = root && get(root.root, section);
       if (root === undefined || paths?.kind !== "object") continue;
       for (const e of paths.entries) {
-        const at = lostRef(graph, partsOf(graph, { doc: root, pointer: [section, e.key], node: e.value }).at(-1) as Located);
+        const parts = partsOf(graph, { doc: root, pointer: [section, e.key], node: e.value });
+        this.count(costOf(parts, 0), "path items");
+        const at = lostRef(graph, parts.at(-1) as Located);
         if (at !== undefined) out.set(section === "webhooks" ? `webhook ${e.key}` : normalizeTemplate(e.key), { template: e.key, at });
       }
     }
@@ -599,8 +603,9 @@ class OpenApiDiff {
       if (!webhook && !e.key.startsWith("/")) continue;
       if (e.key.startsWith("x-")) continue;
       const pathItems = partsOf(graph, { doc: root, pointer: [section, e.key], node: e.value });
-      if (pathItems.length > 1) this.count(pathItems.length, "path items");
-      for (const { method, path, node: op, item } of operationsOfParts(pathItems)) {
+      const found = operationsOfParts(pathItems);
+      this.count(costOf(pathItems, found.length), "path items");
+      for (const { method, path, node: op, item } of found) {
         if (op.kind !== "object") continue;
         const key = webhook ? `webhook ${e.key}` : normalizeTemplate(e.key);
         ops.push({ method, template: e.key, key, loc: loc(item, path, op), pathItems, webhook });

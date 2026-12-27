@@ -22,6 +22,16 @@ export function partsOf(graph: ApiGraph, item: Target): readonly Target[] {
   return parts;
 }
 
+/** How much there is to read when each operation looks at all parts. Nothing without a reference that has more next to it. */
+export function costOf(parts: readonly Target[], operations: number): number {
+  if (parts.length === 1) return 0;
+  const parameters = parts.reduce((n, { node }) => {
+    const list = get(node, "parameters");
+    return n + (list?.kind === "array" ? list.items.length : 0);
+  }, parts.length);
+  return parameters * (1 + operations);
+}
+
 /** The operations of all parts, each method once. */
 export function operationsOfParts(parts: readonly Target[], family?: Family): (PathItemOperation & { readonly item: Target })[] {
   if (parts.length === 1) return parts.flatMap((item) => operationsOf(item.node, family).map((o) => ({ ...o, item })));

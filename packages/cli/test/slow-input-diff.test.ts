@@ -122,4 +122,23 @@ describe("text made to be slow: changes", () => {
     // Each change has the whole way to it, which would be billions of names
     assert.match(quick("changes", () => diffApis(c, d, openapiPack), 4000).toolErrors[0] ?? "", /too many/);
   });
+
+  it("path items with a $ref to each other and more next to it", async () => {
+    const n = 5000;
+    const each = (make: (i: number) => object) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`/p${i}`, make(i)]));
+    const responses = { 200: { description: "OK" } };
+    const parameter = (i: number) => ({ name: `q${i}`, in: "query", type: "string" });
+    const shapes: Record<string, object> = {
+      "a chain": each((i) => (i === 0 ? { get: { responses } } : { $ref: `#/paths/~1p${i - 1}`, parameters: [parameter(i)] })),
+      "a shared one with many parameters": { ...each(() => ({ $ref: "#/paths/~1all", "x-a": 1 })), "/all": { parameters: Array.from({ length: n }, (_, i) => parameter(i)), get: { responses }, put: { responses } } },
+    };
+    for (const [what, paths] of Object.entries(shapes)) for (const version of [{ swagger: "2.0" }, { openapi: "3.1.0" }]) {
+      const load = (title: string) => openapiPack.assemble("mem:///a.json", new MemoryHost({ "mem:///a.json": JSON.stringify({ ...version, info: { title, version: "1" }, paths }) }));
+      const [before, after] = [await load("A"), await load("B")];
+      const start = cpuTime();
+      const { toolErrors } = quick(`${what}, ${JSON.stringify(version)}`, () => diffApis(before, after, openapiPack), 3000);
+      if (process.env["SHOW"]) console.log(what, JSON.stringify(version), Math.round(cpuTime() - start));
+      assert.deepEqual(toolErrors, ["the operations have too many path items to compare them all"], what);
+    }
+  });
 });

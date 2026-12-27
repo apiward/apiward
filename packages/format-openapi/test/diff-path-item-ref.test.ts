@@ -57,4 +57,34 @@ describe("diff: a path item with a $ref and more next to it", () => {
     const callback = (type: string): Files => ({ "a.json": { openapi: "3.1.0", info: { title: "A", version: "1" }, paths: { "/p": { get: { responses, callbacks: { c: { "{$request.query.u}": { $ref: "x.json", "x-a": 1 } } } } } } }, "x.json": body(type) });
     assert.equal((await changes(callback("string"), callback("integer"))).length, 1);
   });
+
+  it("takes the nearest body of Swagger 2.0", async () => {
+    const body = (type: string) => ({ in: "body", name: "b", schema: { type } });
+    const field = (type: string, name = "f") => ({ in: "formData", name, type });
+    const both = (beside: object[], target: object[]): Files => ({ "a.json": { swagger: "2.0", info: { title: "A", version: "1" }, consumes: ["multipart/form-data"], paths: { "/p": { $ref: "x.json", parameters: beside } } }, "x.json": { parameters: target, post: { responses } } });
+    for (const p of [body, field]) {
+      assert.deepEqual(await changes(both([p("string")], [p("string")]), both([p("string")], [p("integer")])), [], p.name);
+      assert.equal((await changes(both([p("string")], [p("string")]), both([p("integer")], [p("string")]))).length, 1, p.name);
+    }
+    assert.equal((await changes(both([field("string")], [field("string", "g")]), both([field("string")], [field("integer", "g")]))).length, 1);
+    assert.deepEqual(await changes(both([field("string")], [body("string")]), both([field("string")], [body("integer")])), []);
+  });
+
+  it("compares what is still known if the last $ref leads nowhere in either version", async () => {
+    const gone = "https://remote.example/y.json";
+    const info = { title: "A", version: "1" };
+    const three = (post: object, target: object = { $ref: gone, put: op() }) => api(post, target);
+    const two = (post: object): Files => ({ "a.json": { swagger: "2.0", info, paths: { "/p": { $ref: "x.json", ...post } } }, "x.json": { $ref: gone, put: { responses } } });
+    const direct = (post: object): Files => ({ "a.json": { swagger: "2.0", info, paths: { "/p": { $ref: "no.json", ...post } } } });
+    const post = { post: { responses } };
+    const get2 = (type: string) => ({ get: { parameters: [{ name: "q", in: "query", type }], responses } });
+    for (const make of [three, two, direct]) {
+      assert.deepEqual((await changes(make(post), make(post))), [], make.name);
+      assert.ok((await changes(make({ ...post, "x-a": 1 }), make({ "x-a": 1 }))).includes("operation-removed POST /p"), make.name);
+    }
+    for (const make of [two, direct]) assert.ok((await changes(make(get2("string")), make(get2("integer")))).includes(TYPE), make.name);
+    assert.deepEqual((await changes(three(post, { put: op() }), three(post))).map((c) => c.split(" ")[0]), ["reference-lost"]);
+    const callback = (item: object): Files => ({ "a.json": { openapi: "3.1.0", info, paths: { "/p": { get: { responses, callbacks: { c: { "{$request.query.u}": { $ref: "x.json", "x-a": 1, ...item } } } } } } }, "x.json": { $ref: gone, put: op() } });
+    assert.deepEqual((await changes(callback(post), callback({}))).map((c) => c.split(" ")[0]), ["callback-removed"]);
+  });
 });
