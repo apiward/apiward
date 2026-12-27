@@ -101,6 +101,13 @@ describe("our own services do what their contracts say", () => {
     });
   }
 
+  it("apiward serve publishes the contract that we review", async () => {
+    const url = await start(["serve"]);
+    const { places, result } = JSON.parse(apiward("drift", `${url}/openapi.json`, join(CONTRACTS, "checks.json"), "--format", "json")) as { places: unknown; result: { changes: unknown[] } };
+    // contracts/ has no real version, or every release would change it
+    assert.deepEqual([places, result.changes], [{ count: 1, first: ["/info/version"] }, []]);
+  });
+
   it("for each contract that we have", () => {
     const config = readFileSync(join(CONTRACTS, ".apiward.yaml"), "utf8");
     assert.deepEqual([...config.matchAll(/entry: (\S+\.json)/g)].map((m) => m[1]).sort(), ["checks.json", "mocks.json", "sessions.json"]);

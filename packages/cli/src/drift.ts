@@ -51,9 +51,11 @@ export async function fetchPublished(address: string, { headers = {}, allowHttp 
     const { code } = ((err as Error).cause ?? {}) as { code?: unknown };
     return new DriftProblem(`${shown} can't be reached${typeof code === "string" ? ` (${code})` : ""}`);
   };
+  const sent = new Headers({ accept: "application/json, application/yaml;q=0.9, */*;q=0.5" });
+  for (const [name, value] of Object.entries(headers)) sent.set(name, value);
   let res: Response;
   try {
-    res = await fetch(url, { headers: { accept: "application/json, application/yaml;q=0.9, */*;q=0.5", ...headers }, redirect: "manual", signal });
+    res = await fetch(url, { headers: sent, redirect: "manual", signal });
   } catch (err) {
     throw unreachable(err);
   }
@@ -148,7 +150,8 @@ const MARK = { breaking: "✖", risky: "⚠", safe: "·" } as const;
 const LONGEST = 300;
 
 export function driftText({ api, url, digest, same, result, places }: DriftReport): string {
-  const lines = [`${api} and ${url}`, `  ${digest}`, ""];
+  const lines = [`${api} and ${url}`, `  ${digest}`];
+  if (!same || places === undefined) lines.push("");
   for (const cls of ["breaking", "risky", "safe"] as const) for (const c of result.changes) if (c.class === cls) lines.push(`  ${MARK[cls]} ${cls.padEnd(8)} ${c.message}  ${c.kind}`);
   if (places !== undefined && places.count > 0) {
     if (result.changes.length > 0) lines.push("");
