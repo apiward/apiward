@@ -1,6 +1,6 @@
 import { get, getEntry, isString, secretRules, type ApiGraph, type FormatPack, type Target } from "@apiward/engine";
 import { agentRules } from "./agents.ts";
-import { hasAnchors } from "./assemble.ts";
+import { hasAnchors, mappedFiles } from "./assemble.ts";
 import { openapiChangeCatalog } from "./diff/catalog.ts";
 import { kongRules } from "./kong/index.ts";
 import { accessOf } from "./access.ts";
@@ -53,6 +53,10 @@ export const openapiPack: FormatPack = {
     if (type !== "Schema" || node.kind !== "object" || !hasAnchors(version)) return undefined;
     const ref = get(node, "$dynamicRef");
     return isString(ref) ? { key: "$dynamicRef", ref: ref.value } : undefined;
+  },
+  alsoNames(graph, node, type) {
+    const discriminator = type === "Schema" ? get(node, "discriminator") : undefined;
+    return discriminator && mappedFiles(graph.entry, discriminator);
   },
   compliance: (version) => complianceRules(family(version)),
   recommended: (version) => recommendedRules(family(version)),

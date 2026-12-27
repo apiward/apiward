@@ -1,5 +1,5 @@
 import { get, isString, rewrite, type ApiGraph, type Document, type Entry, type Node, type ObjectNode, type Plan, type PlanEntry, type PointerSegment, type SemanticTypeTree } from "@apiward/engine";
-import { fragmentToPointer, isRemote, isUnchecked, splitRef } from "../assemble.ts";
+import { fragmentToPointer, isRemote, isUnchecked, mappedFiles, splitRef } from "../assemble.ts";
 import type { Family } from "../types.ts";
 import { meantFamily, writtenVersion } from "../version.ts";
 
@@ -184,6 +184,11 @@ export class Conversion {
         if (target !== undefined) next.push([target.doc, target.node, type, target.pointer]);
         else if (isUnchecked(this.graph, doc, splitRef(ref.value).uriPart, ref)) this.remote.push(node);
         // What is beside it is visited as well: in a later version it counts
+      }
+      const discriminator = type === "Schema" ? get(node, "discriminator") : undefined;
+      for (const file of discriminator === undefined ? [] : mappedFiles(this.graph.entry, discriminator)) {
+        const target = this.graph.resolve(doc, file, node);
+        if (target !== undefined) next.push([target.doc, target.node, type, target.pointer]);
       }
       if (def !== undefined && node.kind === "array") {
         if (def.items !== undefined) for (const [i, item] of node.items.entries()) next.push([doc, item, def.items, [...pointer, i]]);

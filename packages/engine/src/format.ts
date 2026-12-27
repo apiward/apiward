@@ -145,6 +145,11 @@ export interface FormatPack {
    * under. The node is visited like any other, and so is the target, with the same type.
    */
   refBeside?(node: Node, type: string, version: string): { readonly key: string; readonly ref: string } | undefined;
+  /**
+   * Texts in a node that name nodes of the same type in other files, and such as in the `mapping` of a `discriminator`.
+   * Those that lead somewhere are visited like references. The others are for a rule of the format to report.
+   */
+  alsoNames?(graph: ApiGraph, node: Node, type: string): readonly string[] | undefined;
   /** Built-in, locked spec-compliance rules. */
   compliance(version: string): readonly Rule[];
   /** Namespaces of specification rules, one for each version: `oas3.0/x` and `oas3.1/x` are the same rule to a baseline or waiver. */

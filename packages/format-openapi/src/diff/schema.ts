@@ -1,6 +1,6 @@
-import { at, detailsOf, DiffProblem, encodePointer, get, matchBy, MOST_DETAIL, PairGuard, PairMemo, toValue, type ApiGraph, type ArrayNode, type ChangeDetails, type Located, type Node, type ObjectNode } from "@apiward/engine";
+import { at, detailsOf, DiffProblem, encodePointer, get, isString, matchBy, MOST_DETAIL, PairGuard, PairMemo, toValue, type ApiGraph, type ArrayNode, type ChangeDetails, type Located, type Node, type ObjectNode } from "@apiward/engine";
 
-import { isOpenApiGraph, isUnchecked, splitRef } from "../assemble.ts";
+import { isMappedFile, isOpenApiGraph, isUnchecked, mappingTarget, splitRef } from "../assemble.ts";
 
 /** `answer`: what receivers of a webhook or callback answer. The API accepts it like a request, but it is a response. */
 export type Dir = "input" | "output" | "answer";
@@ -835,8 +835,8 @@ export class SchemaDiffer {
   }
 
   /**
-   * Changes in schemas that extend a compared one with `allOf`, where its `discriminator` chooses
-   * between them. Nothing has to refer to such a schema, so `compare` doesn't get there.
+   * Changes in schemas that extend a compared one with `allOf`, or that its `mapping` names, where its
+   * `discriminator` chooses between them. Nothing has to refer to such a schema, so `compare` doesn't get there.
    */
   extensions(): { readonly dir: Dir; readonly changes: readonly SchemaChange[] }[] {
     const out: { dir: Dir; changes: SchemaChange[] }[] = [];
@@ -848,19 +848,56 @@ export class SchemaDiffer {
       const after = namedNextTo(a);
       const own = this.extending(b).flatMap(({ name, loc }) => {
         const now = after.get(name);
-        return now === undefined ? [] : [{ name, b: loc, a: now }];
+        return now === undefined ? [] : [{ name, b: loc, a: now, extending: true }];
       });
+      const { found, lost } = this.mapped(b, a, dir);
+      own.push(...found);
+      if (lost.length > 0) out.push({ dir, changes: lost });
       if (own.length === 0) continue;
       // What changed in the parent has been reported there
       const known = new Set(this.compare(b, a, dir).map(key));
       for (const child of own) {
         this.parents.push({ b: child.b, a: child.a, dir }); // those that extend this one in turn
         if (!this.anchored.enter(child.b.node, child.a.node, dir)) continue;
-        const changes = this.compare(child.b, child.a, dir).filter((c) => c.anchor !== undefined || !known.has(key(c)));
+        const changes = this.compare(child.b, child.a, dir).filter((c) => c.anchor !== undefined || !child.extending || !known.has(key(c)));
         if (changes.length > 0) out.push({ dir, changes: changes.map((c) => ({ ...c, anchor: c.anchor ?? child.name })) });
       }
     }
     return out;
+  }
+
+  /**
+   * The schemas that both versions of a `mapping` name for the same value. In other files, nothing else can lead to
+   * them. `lost` has those that only the old version leads to.
+   */
+  private mapped(b: Located, a: Located, dir: Dir): { readonly found: { readonly name: string; readonly b: Located; readonly a: Located; readonly extending: boolean }[]; readonly lost: SchemaChange[] } {
+    const found: { name: string; b: Located; a: Located; extending: boolean }[] = [];
+    const extending = (loc: Located) => {
+      const allOf = get(loc.node, "allOf");
+      return allOf?.kind === "array" && allOf.items.some((item, i) => derefPure(this.before, child(loc, ["allOf", i], item)).node === b.node);
+    };
+    const lost: SchemaChange[] = [];
+    const values = ({ node }: Located) => {
+      const discriminator = get(node, "discriminator");
+      const mapping = get(discriminator, "mapping");
+      const all = mapping?.kind === "object" ? mapping.entries.map((e) => [["mapping", e.key], e.value] as const) : [];
+      const fallback = get(discriminator, "defaultMapping");
+      return new Map([...all, ...(fallback === undefined ? [] : [[["defaultMapping"], fallback] as const])].map(([path, value]) => [path.join("/"), { path, value }]));
+    };
+    const is = values(a);
+    for (const [key, { path, value }] of values(b)) {
+      const now = is.get(key)?.value;
+      if (!isString(value) || !isString(now)) continue;
+      const [from, to] = [mappingTarget(this.before, b.doc, value), mappingTarget(this.after, a.doc, now)];
+      const [was, at] = [child(b, ["discriminator", ...path], value), child(a, ["discriminator", ...path], now)];
+      if (from !== undefined && to !== undefined) {
+        const [x, y] = [derefPure(this.before, from), derefPure(this.after, to)];
+        // Another schema for the same value is a change of the discriminator, not of that schema
+        if (baseName(value.value) === baseName(now.value) && this.walked.get(x.node, y.node, dir) !== true) found.push({ name: baseName(now.value), b: x, a: y, extending: extending(x) });
+      } else if (from !== undefined) lost.push({ kind: "reference-lost", path: [], detail: `can't be compared: "${now.value}" in the discriminator doesn't lead anywhere`, before: was, after: at, anchor: baseName(now.value) });
+      else if (to === undefined && isMappedFile(now.value)) this.unresolved.push({ before: was, after: at });
+    }
+    return { found, lost };
   }
 
   private readonly families = new WeakMap<Node, Map<Node, { readonly name: string; readonly loc: Located }[]>>();
@@ -976,6 +1013,7 @@ export class SchemaDiffer {
           this.step(WALK_STEP);
         }
         this.note(r, dir);
+        if (anchoring) this.walked.set(r.b.node, r.a.node, dir, true);
         if (anchoring && get(r.b.node, "discriminator") !== undefined) this.parents.push({ b: r.b, a: r.a, dir });
         let { way, anchor } = item;
         const name = anchoring && item.depth > 0 ? this.componentName(r.a, this.after) : undefined;
@@ -1008,6 +1046,8 @@ export class SchemaDiffer {
   private readonly unchanged = new PairMemo<true>();
 
   private readonly noted = new PairGuard();
+  /** Pairs whose changes were reported where they are used. */
+  private readonly walked = new PairMemo<true>();
 
   /** Keeps the references that lead nowhere. Only of pairs that belong together: to match variants, others are compared as well. */
   private note(pair: PairResult, dir: Dir): void {
