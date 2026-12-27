@@ -182,6 +182,7 @@ export const COMMANDS: Readonly<Record<string, CommandHelp>> = {
       ["--api <id>", "Compare with this API from .apiward.yaml, instead of a file"],
       ["--header <name>=<variable>", "Send this header, with its value from an environment variable, such as\nAuthorization=PORTAL_AUTH (repeatable)"],
       ["--allow-http", "Also take an http:// address of another computer"],
+      ["--ignore <pointer>", "Leave out what differs on purpose, such as /info/version (repeatable)"],
       ["--format <text|json>", "Output format (default: text)"],
       TO_FILE,
       CONFIG,

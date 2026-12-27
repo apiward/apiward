@@ -1,5 +1,5 @@
 /** What it takes to read an API, without the rules: the documentation for web pages loads only this. */
-import { get, withoutQuery, parseJson, parseYaml, type FormatPack, type ParseResult } from "@apiward/engine";
+import { get, withoutQuery, parseJson, parseYaml, type Document, type FormatPack, type Host, type ParseResult } from "@apiward/engine";
 import { assemble } from "./assemble.ts";
 import { docsOpenApi } from "./docs/index.ts";
 import { mockOpenApi } from "./mock/index.ts";
@@ -29,7 +29,11 @@ export const reading = {
     return 0;
   },
   parse,
-  assemble: (entryUri, host) => assemble(entryUri, host, parse),
+  assemble: (entryUri: string, host: Host, prepare?: (entry: Document) => Document) =>
+    assemble(entryUri, host, (text, uri) => {
+      const parsed = parse(text, uri);
+      return prepare === undefined || uri !== entryUri || parsed.doc === undefined ? parsed : { ...parsed, doc: prepare(parsed.doc) };
+    }),
   version: (graph) => writtenVersion(graph.entry),
   mock: (graph, version, options) => mockOpenApi(graph, familyOf(version) as Family, options),
   docs: (graph, version) => docsOpenApi(graph, familyOf(version) as Family, version),

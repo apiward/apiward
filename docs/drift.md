@@ -50,6 +50,16 @@ jobs:
 
 Compare with the release that is deployed. If `main` is ahead of it, check out its tag first, or the job reports what you haven't released yet.
 
+## What differs on purpose
+
+A build often writes the real version into the description, or a deployment sets its address. Leave these places out with JSON pointers:
+
+```bash
+npx apiward drift https://api.example.com/openapi.json openapi.yaml --ignore /info/version --ignore /servers
+```
+
+These places are taken out of both descriptions before they are compared, with everything below them. It is for parts that stand for themselves, such as `info`, `servers`, `x-…` or a path that a gateway adds. `components` and the version of OpenAPI can't be left out, because other parts depend on them, and neither can a part of a list or of what a `$ref` leads to: leave out the whole. A place that a reference elsewhere leads to is refused too. The output names each one, and says whether it differs, so a green result hides nothing. A pointer that neither description has is probably a mistake, and is named as well. In Git Bash on Windows, write `--ignore '#/info/version'`, because it changes what starts with a slash.
+
 ## Credentials
 
 `--header` sends a header, with its value from an environment variable:

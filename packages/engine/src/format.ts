@@ -129,8 +129,8 @@ export interface FormatPack {
   /** Confidence 0–1 that this text is in this format. */
   detect(uri: string, text: string): number;
   parse(text: string, uri: string): ParseResult;
-  /** Load the entry file and everything it references. */
-  assemble(entryUri: string, host: Host): Promise<ApiGraph>;
+  /** Load the entry file and everything it references. `prepare` can change the entry file before its references are looked up; formats without references leave it out. */
+  assemble(entryUri: string, host: Host, prepare?: (entry: Document) => Document): Promise<ApiGraph>;
   /** Format version, e.g. "3.1.0"; undefined if it can't be determined. */
   version(graph: ApiGraph): string | undefined;
   /** Versions this pack understands; others produce an "unsupported version" issue. */

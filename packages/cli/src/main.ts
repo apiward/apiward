@@ -166,6 +166,7 @@ interface CheckFlags {
   proxy?: string;
   header?: string[];
   "allow-http"?: boolean;
+  ignore?: string[];
   "write-baseline"?: boolean;
   to?: string;
   port?: string;
@@ -699,6 +700,10 @@ async function runDrift(args: string[], opts: CheckFlags): Promise<number> {
   const [url, file, ...more] = args;
   if (url === undefined || more.length > 0) throw new UsageError("drift needs the address of the published description, and the reviewed file or --api <id>");
   if (file !== undefined && opts.api !== undefined) throw new UsageError("use either a file or --api, not both");
+  // With a #, because Git Bash on Windows makes a path of what starts with a slash
+  const ignore = (opts.ignore ?? []).map((given) => given.replace(/^#/, ""));
+  const wrong = ignore.find((p) => !/^\/./.test(p));
+  if (wrong !== undefined) throw new UsageError(`--ignore takes a JSON pointer, such as /info/version, not "${visible(wrong)}"`);
   const headers: Record<string, string> = {};
   for (const given of opts.header ?? []) {
     const [, name, variable] = /^([\w-]+)=(\w+)$/.exec(given) ?? [];
@@ -719,7 +724,7 @@ async function runDrift(args: string[], opts: CheckFlags): Promise<number> {
   let report;
   try {
     const published = await fetchPublished(url, { headers, allowHttp: opts["allow-http"] === true });
-    report = await compareWithPublished({ id: api.id, entry: api.entry, format: api.format }, published, packs, host, { today: today(), root: pathToFileURL(cwd).href.replace(/\/?$/, "/") });
+    report = await compareWithPublished({ id: api.id, entry: api.entry, format: api.format }, published, packs, host, { today: today(), root: pathToFileURL(cwd).href.replace(/\/?$/, "/"), ignore });
   } catch (err) {
     if (!(err instanceof DriftProblem)) throw err;
     process.stderr.write(`apiward: ${visible(err.message)}\n`);
