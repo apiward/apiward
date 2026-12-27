@@ -33,6 +33,9 @@ export function accessOf(graph: ApiGraph, family: Family, visitor?: AccessVisito
 
   /** Since OpenAPI 3.2, an address can stand for the name. */
   const nameOf = (scheme: string): string => {
+    // The scheme with this name can be a reference itself
+    const [, direct] = /^#\/components\/securitySchemes\/([^/%]+)$/.exec(scheme) ?? [];
+    if (direct !== undefined && schemeOf(places, scheme) !== undefined) return direct.replaceAll("~1", "/").replaceAll("~0", "~");
     const [first, second, name, ...more] = scheme.includes("/") ? (schemeOf(places, scheme)?.pointer ?? []) : [];
     return first === "components" && second === "securitySchemes" && name !== undefined && more.length === 0 && schemeOf(places, String(name))?.value === schemeOf(places, scheme)?.value ? String(name) : scheme;
   };
@@ -131,10 +134,6 @@ export function accessOf(graph: ApiGraph, family: Family, visitor?: AccessVisito
       continue;
     }
     const found = operationsOf(item);
-    if (isFull()) {
-      more += found.operations.size;
-      continue;
-    }
     const unread: string[] = [];
     let n = 0;
     for (const [method, place] of found.operations) {

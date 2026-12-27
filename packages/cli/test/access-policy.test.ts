@@ -53,6 +53,10 @@ describe("the access policy", () => {
     // By address, since 3.2
     const byAddress = { ...api({ "/a": { get: op([{ "#/components/securitySchemes/oauth": ["admin"] }]) } }), openapi: "3.2.0" };
     assert.deepEqual(await messages(admin, byAddress), []);
+    const twice = { ...api({ "/a": { get: op([{ oauth: ["read"], "#/components/securitySchemes/oauth": ["admin"] }]) } }), openapi: "3.2.0" };
+    assert.deepEqual(await messages(admin, twice), []);
+    const referred = { ...byAddress, components: { securitySchemes: { oauth: { $ref: "common.json#/components/securitySchemes/corp" } } } };
+    assert.deepEqual(await messages(admin, referred, "shop", { "common.json": { components: { securitySchemes: { corp: securitySchemes.oauth } } } }), []);
   });
 
   it("isn't accepted by a baseline once there is another weak way", async () => {
@@ -145,8 +149,10 @@ describe("the access policy", () => {
 
   it("takes all that fit, and no more", async () => {
     const paths = Object.fromEntries(Array.from({ length: 50_000 }, (_, i) => [`/p${i}`, { $ref: "#/components/pathItems/x" }]));
-    const of = async (more: object) => (await messages([{ name: "rest", needs: "credentials" }], api({ ...paths, ...more }, { components: { securitySchemes, pathItems: { x: { get: op([{ key: [] }]) } } } }))).length;
+    const of = async (more: object) => (await messages([{ name: "rest", needs: "credentials" }], api({ ...paths, ...more }, { components: { securitySchemes, pathItems: { x: { get: op([{ key: [] }]) }, none: {} } } }))).length;
     assert.deepEqual([await of({}), await of({ "/more": { get: op([{ key: [] }]) } })], [0, 1]);
+    // What is next to a reference isn't forgotten then
+    assert.equal(await of({ "/z": { $ref: "#/components/pathItems/none", post: op([]) } }), 1);
   });
 
   it("writes a long path once, whatever is there", async () => {

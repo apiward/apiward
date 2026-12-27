@@ -122,9 +122,10 @@ function problemOf(needs: AccessClass["needs"], { access, ways }: AccessRequirem
 
 const fulfils = (way: AccessWay, need: Way): boolean =>
   Object.entries(need).every(([name, scopes]) => {
-    const has = way.find((w) => w.scheme === name);
-    const names = new Set(has?.scopes);
-    return has !== undefined && scopes.every((s) => names.has(s));
+    // It can be there twice, by its name and by its address
+    const has = way.filter((w) => w.scheme === name);
+    const names = new Set(has.flatMap((w) => w.scopes));
+    return has.length > 0 && scopes.every((s) => names.has(s));
   });
 
 const MOST_TEXT = 200;
