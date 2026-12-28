@@ -45,7 +45,7 @@ shop: 11 operations, 13,900 characters
   …
 ```
 
-This is the length of `{"name", "description", "inputSchema"}` for each operation, as JSON without spaces. The parameters are fields of the input, and the request body is the field `body`. A shared schema is counted once in each tool that uses it. Answers, examples, cookies and `readOnly` fields aren't counted. What makes your tools can do some of this differently, so compare versions of an API rather than trust the exact number. How many tokens it is depends on the model.
+This is the length of `{"name", "description", "inputSchema"}` for each operation, as JSON without spaces. The parameters are fields of the input, and the request body is the field `body`. A shared schema is counted once in each tool that uses it. Answers, examples, cookies and `readOnly` fields aren't counted. An operation that several paths share is counted once. If a path has a `$ref` and more next to it, both count, here and in the rules; [the one next to the `$ref` comes first](breaking-changes.md). What makes your tools can do some of this differently, so compare versions of an API rather than trust the exact number. How many tokens it is depends on the model.
 
 ### A limit for CI
 

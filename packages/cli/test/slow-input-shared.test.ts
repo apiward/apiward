@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { check, diffApis, MemoryHost } from "@apiward/engine";
 import { openapiPack } from "@apiward/format-openapi";
-import { cpuTime } from "./slow-input.ts";
+import { cpuTime, quick } from "./slow-input.ts";
 
 describe("text made to be slow: what thousands of operations share", () => {
   it("a path item with thousands of operations that thousands of paths share", async () => {
@@ -133,6 +133,44 @@ paths:
       else assert.match(toolErrors.join(), error, what);
       // The slowest ones compare 400,000 pairs before they give up: 2 seconds, and up to 11 on GitHub, where other tests run at the same time
       assert.ok(ms < 20_000, `${what}: ${ms.toFixed(0)} ms`);
+    }
+  });
+
+  it("path items with a $ref to each other and more next to it", async () => {
+    const n = 5000;
+    const each = (make: (i: number) => object) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`/p${i}/{id}`, make(i)]));
+    const responses = { 200: { description: "OK" } };
+    const query = (i: number) => ({ name: `q${i}`, in: "query", schema: { type: "string" } });
+    const shapes: Record<string, object> = {
+      "a chain": { paths: each((i) => (i === 0 ? { get: { responses } } : { $ref: `#/paths/~1p${i - 1}~1{id}`, parameters: [query(i)] })) },
+      "many operations behind them": { paths: each((i) => ({ $ref: "#/components/pathItems/x", parameters: [query(i)] })), components: { pathItems: { x: { additionalOperations: Object.fromEntries(Array.from({ length: n }, (_, i) => [`M${i}`, { responses }])) } } } },
+    };
+    const more = (make: (i: number) => object = () => ({ responses })) => ({ additionalOperations: Object.fromEntries(Array.from({ length: n }, (_, i) => [`M${i}`, make(i)])) });
+    const pathItems = (near: object, far: object) => ({ components: { pathItems: { near: { $ref: "#/components/pathItems/far", ...near }, far } } });
+    const parameters = Array.from({ length: n }, (_, i) => query(i));
+    // These take linear time, so all of it is checked
+    const whole: Record<string, object> = {
+      "operations that others override": { paths: each(() => ({ $ref: "#/components/pathItems/near", "x-a": 1 })), ...pathItems(more(), more()) },
+      "an extension next to each reference": { paths: each(() => ({ $ref: "#/components/pathItems/far", "x-a": 1 })), ...pathItems({}, more()) },
+    };
+    const start = { "/a/{id}": { $ref: "#/components/pathItems/near" } };
+    shapes["parameters that others override"] = { paths: { ...start, "/b/{id}": { $ref: "#/components/pathItems/near", get: { responses } } }, ...pathItems({ parameters }, { parameters, ...more() }) };
+    const many = Object.fromEntries(Array.from({ length: 300 }, (_, i) => [`M${i}`, { responses }]));
+    const link = (i: number) => ({ $ref: `#/components/pathItems/i${i + 1}`, additionalOperations: many });
+    shapes["a chain in which all have the same operations"] = { paths: each((i) => ({ $ref: "#/components/pathItems/i0", parameters: [query(i)] })), components: { pathItems: Object.fromEntries(Array.from({ length: 300 }, (_, i) => [`i${i}`, i === 299 ? { get: { responses } } : link(i)])) } };
+    // An ordinary path is checked in any case
+    Object.assign((shapes["a chain"] as { paths: object }).paths, { "/users/{user}": { get: { responses } } });
+    for (const [what, api] of Object.entries({ ...shapes, ...whole })) {
+      const host = new MemoryHost({ "mem:///a.json": JSON.stringify({ openapi: "3.2.0", info: { title: "A", version: "1" }, ...api }) });
+      const start = cpuTime();
+      const { issues } = await check([{ id: "a", entry: "mem:///a.json" }], { host, packs: [openapiPack], optional: ["agents", "recommended"] });
+      const ms = cpuTime() - start;
+      if (process.env["SHOW"]) console.log(what, Math.round(ms));
+      assert.ok(ms < 10_000, `${what}: ${ms.toFixed(0)} ms`);
+      assert.equal(issues.some((i) => / paths weren't checked/.test(i.message)), !(what in whole), what);
+      if (what === "a chain") assert.ok(issues.some((i) => i.message.startsWith("GET /users/{user} uses {user}")), what);
+      const graph = await openapiPack.assemble("mem:///a.json", host);
+      quick(`tools: ${what}`, () => openapiPack.tools?.(graph, "3.2.0"), 5000);
     }
   });
 });
