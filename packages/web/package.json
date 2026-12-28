@@ -1,14 +1,14 @@
 {
   "name": "@apiward/web",
-  "version": "0.62.2",
+  "version": "0.62.3",
   "private": true,
   "description": "Apiward web playground: the engine in a Web Worker, as a static site",
   "license": "Apache-2.0",
   "type": "module",
   "dependencies": {
-    "@apiward/docs": "0.62.2",
-    "@apiward/engine": "0.62.2",
-    "@apiward/format-openapi": "0.62.2",
-    "@apiward/format-graphql": "0.62.2"
+    "@apiward/docs": "0.62.3",
+    "@apiward/engine": "0.62.3",
+    "@apiward/format-openapi": "0.62.3",
+    "@apiward/format-graphql": "0.62.3"
   }
 }
