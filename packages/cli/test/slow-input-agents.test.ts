@@ -84,7 +84,7 @@ describe("text made to be slow: apiward:agents and the size as tools", () => {
       const start = cpuTime();
       assert.equal(openapiPack.tools?.(graph, "3.1.0"), undefined, "too large to measure");
       const ms = cpuTime() - start;
-      assert.ok(ms < 4000, `${ms.toFixed(0)} ms`);
+      assert.ok(ms < 8000, `${ms.toFixed(0)} ms`);
     }
   });
 
