@@ -12,6 +12,8 @@ export interface SchemaChange {
   readonly path: readonly string[];
   /** Completes a sentence whose subject is the value at `path`, e.g. "was removed". */
   readonly detail: string;
+  /** The sentence is about this keyword of the value: "The maximum of … was lowered from 10 to 5". */
+  readonly of?: string;
   readonly before?: Located;
   readonly after?: Located;
   /**
@@ -841,7 +843,7 @@ export class SchemaDiffer {
   extensions(): { readonly dir: Dir; readonly changes: readonly SchemaChange[] }[] {
     const out: { dir: Dir; changes: SchemaChange[] }[] = [];
     const done = new PairGuard();
-    const key = (c: SchemaChange) => JSON.stringify([c.kind, c.path, c.detail]);
+    const key = (c: SchemaChange) => JSON.stringify([c.kind, c.path, c.of, c.detail]);
     for (let parent = this.parents.pop(); parent !== undefined; parent = this.parents.pop()) {
       const { b, a, dir } = parent;
       if (!done.enter(b.node, a.node, dir)) continue;
@@ -1339,7 +1341,7 @@ export class SchemaDiffer {
   private compareViews(bv: View, av: View, b: Located, a: Located, dir: Dir, result: PairResult): void {
     const { local: out, children, inside } = result;
     /** `key` is the keyword that the change is in: the `allOf` member that sets it is the place to look. */
-    const add = (kind: string, detail: string, key?: string, details: Details = {}) => {
+    const add = (kind: string, detail: string, key?: string, details: Details & { readonly of?: string } = {}) => {
       const at = (v: View, whole: Located, key: string | undefined) => (key === undefined ? undefined : changedLayer(v, v === bv ? av : bv, key)) ?? whole;
       out.push({ kind, path: [], detail, before: at(bv, b, key), after: at(av, a, key), ...details });
     };
@@ -1437,8 +1439,11 @@ export class SchemaDiffer {
       const y = num(av, key);
       if (x === y) return;
       const tighter = x === undefined || (y !== undefined && (upper ? y < x : y > x));
-      const desc = y === undefined ? `${key} ${x} was removed` : x === undefined ? `${key} ${y} was added` : `${key} changed from ${x} to ${y}`;
-      add(tighter ? "constraint-tightened" : "constraint-loosened", desc, key, values(key));
+      const kind = tighter ? "constraint-tightened" : "constraint-loosened";
+      const a = key.startsWith("e") ? "an" : "a";
+      if (y === undefined) add(kind, `no longer has ${a} ${key} of ${x}`, key, values(key));
+      else if (x === undefined) add(kind, `now has ${a} ${key} of ${y}`, key, values(key));
+      else add(kind, `was ${y < x ? "lowered" : "raised"} from ${x} to ${y}`, key, { ...values(key), of: key });
     };
     const sameLimit = (upper: boolean) => json(limitOf(bv, upper)) === json(limitOf(av, upper));
     const written = new Set([...(sameLimit(true) ? ["maximum", "exclusiveMaximum"] : []), ...(sameLimit(false) ? ["minimum", "exclusiveMinimum"] : [])]);
@@ -1449,8 +1454,8 @@ export class SchemaDiffer {
       const y = scalar(av, key);
       if (x === y || written.has(key)) continue;
       if (typeof x === "number" || typeof y === "number") bound(key, upper);
-      else if (y === true) add("constraint-tightened", `${key} was set`, undefined, values(key));
-      else if (x === true) add("constraint-loosened", `${key} was unset`, undefined, values(key));
+      else if (y === true) add("constraint-tightened", `no longer allows the ${upper ? "maximum" : "minimum"} itself`, undefined, values(key));
+      else if (x === true) add("constraint-loosened", `now allows the ${upper ? "maximum" : "minimum"} itself`, undefined, values(key));
     }
     const bu = scalar(bv, "uniqueItems") === true;
     const au = scalar(av, "uniqueItems") === true;
@@ -1467,7 +1472,8 @@ export class SchemaDiffer {
           : bm === undefined || divides(am, bm)
             ? "constraint-tightened"
             : "constraint-changed";
-      add(kind, `multipleOf changed from ${bm ?? "none"} to ${am ?? "none"}`, undefined, values("multipleOf"));
+      const detail = am === undefined ? `no longer has to be a multiple of ${bm}` : bm === undefined ? `must now be a multiple of ${am}` : `must now be a multiple of ${am} instead of ${bm}`;
+      add(kind, detail, undefined, values("multipleOf"));
     }
 
     // Pattern, format, default, deprecated, discriminator
@@ -1476,7 +1482,7 @@ export class SchemaDiffer {
     if (bp !== ap) {
       if (bp === undefined) add("pattern-added", `must now match ${json(ap)}`, undefined, values("pattern"));
       else if (ap === undefined) add("pattern-removed", `no longer has to match ${json(bp)}`, undefined, values("pattern"));
-      else add("pattern-changed", `pattern changed from ${json(bp)} to ${json(ap)}`, undefined, values("pattern"));
+      else add("pattern-changed", `changed from ${json(bp)} to ${json(ap)}`, undefined, { ...values("pattern"), of: "pattern" });
     }
     const bf = scalar(bv, "format");
     const af = scalar(av, "format");
@@ -1484,21 +1490,22 @@ export class SchemaDiffer {
     const otherType = bt.types !== undefined && at.types !== undefined && ![...bt.types].some((t) => covered(t, at.types as Set<string>)) && ![...at.types].some((t) => covered(t, bt.types as Set<string>));
     if (bf !== af && !otherType) {
       const range = numberRange(bt.types, at.types, bf, af);
-      if (range === "same") add("number-format-described", bf === undefined ? `now has format ${json(af)}` : af === undefined ? `no longer has format ${json(bf)}` : `format changed from ${json(bf)} to ${json(af)}`, "format", values("format"));
-      else if (range !== undefined) add(range, `format changed from ${json(bf)} to ${json(af)}`, "format", values("format"));
+      if (range === "same" && bf !== undefined && af !== undefined) add("number-format-described", `changed from ${json(bf)} to ${json(af)}`, "format", { ...values("format"), of: "format" });
+      else if (range === "same") add("number-format-described", bf === undefined ? `now has format ${json(af)}` : `no longer has format ${json(bf)}`, "format", values("format"));
+      else if (range !== undefined) add(range, `changed from ${json(bf)} to ${json(af)}`, "format", { ...values("format"), of: "format" });
       else if (bf === undefined) add("format-added", `now has format ${json(af)}`, undefined, values("format"));
       else if (af === undefined) add("format-removed", `no longer has format ${json(bf)}`, undefined, values("format"));
-      else add("format-changed", `format changed from ${json(bf)} to ${json(af)}`, undefined, values("format"));
+      else add("format-changed", `changed from ${json(bf)} to ${json(af)}`, undefined, { ...values("format"), of: "format" });
     }
     for (const [kw, holds] of Object.entries(GENERIC_KEYWORDS)) {
       const m = pairUp(all(bv, kw), all(av, kw), (x) => json(IF_THEN.has(kw) ? [...IF_THEN].map((k) => valueAt(x.layer, k)) : toValue(x.node)));
-      if (m.added.length > 0) add("constraint-tightened", `${kw} was added`, kw);
-      if (m.removed.length > 0) add("constraint-loosened", `${kw} was removed`, kw);
+      if (m.added.length > 0) add("constraint-tightened", `now has \`${kw}\``, kw);
+      if (m.removed.length > 0) add("constraint-loosened", `no longer has \`${kw}\``, kw);
       for (const [x, y] of m.pairs) {
-        const changed = (detail: string) => out.push({ kind: "constraint-changed", path: [], detail, before: x.layer, after: y.layer });
+        const changed = () => out.push({ kind: "constraint-changed", path: [], of: `\`${kw}\``, detail: "changed", before: x.layer, after: y.layer });
         const pairs = holds === "value" ? undefined : schemaPairs(kw, x.loc, y.loc);
         if (pairs === undefined) {
-          if (json(toValue(x.node)) !== json(toValue(y.node))) changed(`${kw} changed`);
+          if (json(toValue(x.node)) !== json(toValue(y.node))) changed();
         } else if (holds === "condition" || holds === "conditions") {
           out.push({ kind: "constraint-changed", path: [], detail: `changed its \`${kw}\` condition`, before: x.layer, after: y.layer, when: pairs });
           inside.push(...pairs);
@@ -1516,7 +1523,11 @@ export class SchemaDiffer {
     }
     const bd = json(scalar(bv, "default"));
     const ad = json(scalar(av, "default"));
-    if (bd !== ad) add("default-changed", `default changed from ${bd ?? "none"} to ${ad ?? "none"}`, undefined, values("default"));
+    if (bd !== ad) {
+      if (bd === undefined) add("default-changed", `now has the default ${ad}`, undefined, values("default"));
+      else if (ad === undefined) add("default-changed", `no longer has the default ${bd}`, undefined, values("default"));
+      else add("default-changed", `changed from ${bd} to ${ad}`, undefined, { ...values("default"), of: "default" });
+    }
     if (scalar(bv, "deprecated") !== true && scalar(av, "deprecated") === true) add("schema-deprecated", "was marked deprecated");
     // `defaultMapping` (3.2) on one side only documents what was undefined before
     const discriminator = (v: View, other: View) => {
@@ -1530,7 +1541,7 @@ export class SchemaDiffer {
     };
     const bdisc = discriminator(bv, av);
     const adisc = discriminator(av, bv);
-    if (bdisc !== adisc && bdisc !== undefined && adisc !== undefined) add("discriminator-changed", "discriminator changed");
+    if (bdisc !== adisc && bdisc !== undefined && adisc !== undefined) add("discriminator-changed", "changed", undefined, { of: "discriminator" });
 
     // Properties
     const visible = (v: View, name: string, loc: Located) => {

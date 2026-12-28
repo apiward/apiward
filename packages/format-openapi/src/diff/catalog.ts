@@ -1288,9 +1288,9 @@ class OpenApiDiff {
       let shared: RawChange["shared"];
       if (component !== undefined) {
         const side = from === "answer" ? "answer" : from === "input" ? "request" : "response";
-        const what = path === "" ? `Schema "${component}" (in ${side}s)` : `${cap(side)} property "${path}" of schema "${component}"`;
+        const what = path === "" ? `schema "${component}" (in ${side}s)` : `${side} property "${path}" of schema "${component}"`;
         shared = {
-          message: `${what} ${c.detail}`,
+          message: sentence(what, c),
           subject: `${side} schema ${component}${c.path.length > 0 ? ` ${c.path.join("/")}` : ""}`,
           group: `schema ${component}`,
         };
@@ -1302,18 +1302,18 @@ class OpenApiDiff {
       }
       const what =
         path === ""
-          ? `The ${whole} of ${group}`
+          ? `the ${whole} of ${group}`
           : path === "[]"
             ? prop === ""
-              ? `Each item of the ${whole} in ${group}`
-              : `Each ${prop.replace("property", "item")} of ${group}`
+              ? `each item of the ${whole} in ${group}`
+              : `each ${prop.replace("property", "item")} of ${group}`
           : prop === ""
-            ? `Property "${path}" of the ${whole} in ${group}`
-            : `${cap(prop)} "${path}" of ${group}`;
+            ? `property "${path}" of the ${whole} in ${group}`
+            : `${prop} "${path}" of ${group}`;
       this.push({
         kind: c.kind,
         direction: dir,
-        message: `${what} ${c.detail}`,
+        message: sentence(what, c),
         subject: path === "" ? subject : `${subject} ${c.path.join("/")}`,
         group,
         ...(shared ? { shared } : {}),
@@ -1322,6 +1322,8 @@ class OpenApiDiff {
     }
   }
 }
+
+const sentence = (what: string, { of, detail }: SchemaChange): string => (of === undefined ? `${cap(what)} ${detail}` : `The ${of} of ${what} ${detail}`);
 
 /** Where the host ends: capitals make no difference before that. */
 function hostEnd(url: string): number {

@@ -1537,7 +1537,7 @@
           {
             "kind": "constraint-tightened",
             "class": "breaking",
-            "message": "The query parameter \"limit\" of GET /orders maximum changed from 100 to 50",
+            "message": "The maximum of the query parameter \"limit\" of GET /orders was lowered from 100 to 50",
             "subject": "GET /orders query limit",
             "why": "Requests that were valid before will be rejected.",
             "instead": "Deprecate first and remove later, or publish a new version",
@@ -1662,7 +1662,7 @@
               {
                 "kind": "constraint-tightened",
                 "class": "breaking",
-                "message": "The query parameter \"limit\" of GET /orders maximum changed from 100 to 50",
+                "message": "The maximum of the query parameter \"limit\" of GET /orders was lowered from 100 to 50",
                 "subject": "GET /orders query limit",
                 "why": "Requests that were valid before will be rejected.",
                 "instead": "Deprecate first and remove later, or publish a new version",
@@ -1799,7 +1799,7 @@
               {
                 "kind": "constraint-tightened",
                 "class": "breaking",
-                "message": "The query parameter \"limit\" of GET /orders maximum changed from 100 to 50",
+                "message": "The maximum of the query parameter \"limit\" of GET /orders was lowered from 100 to 50",
                 "subject": "GET /orders query limit",
                 "why": "Requests that were valid before will be rejected.",
                 "instead": "Deprecate first and remove later, or publish a new version",
@@ -1997,7 +1997,7 @@
                 {
                   "kind": "constraint-tightened",
                   "class": "breaking",
-                  "message": "The query parameter \"limit\" of GET /orders maximum changed from 100 to 50",
+                  "message": "The maximum of the query parameter \"limit\" of GET /orders was lowered from 100 to 50",
                   "subject": "GET /orders query limit",
                   "why": "Requests that were valid before will be rejected.",
                   "instead": "Deprecate first and remove later, or publish a new version",
@@ -2222,7 +2222,7 @@
                       {
                         "kind": "constraint-tightened",
                         "class": "breaking",
-                        "message": "The query parameter \"limit\" of GET /orders maximum changed from 100 to 50",
+                        "message": "The maximum of the query parameter \"limit\" of GET /orders was lowered from 100 to 50",
                         "subject": "GET /orders query limit",
                         "why": "Requests that were valid before will be rejected.",
                         "instead": "Deprecate first and remove later, or publish a new version",
@@ -2658,7 +2658,7 @@
           {
             "kind": "constraint-tightened",
             "class": "breaking",
-            "message": "The query parameter \"limit\" of GET /orders maximum changed from 100 to 50",
+            "message": "The maximum of the query parameter \"limit\" of GET /orders was lowered from 100 to 50",
             "subject": "GET /orders query limit",
             "gateway": {
               "file": "openapi.yaml",
@@ -2817,7 +2817,7 @@
               {
                 "kind": "constraint-tightened",
                 "class": "breaking",
-                "message": "The query parameter \"limit\" of GET /orders maximum changed from 100 to 50",
+                "message": "The maximum of the query parameter \"limit\" of GET /orders was lowered from 100 to 50",
                 "subject": "GET /orders query limit",
                 "gateway": {
                   "file": "openapi.yaml",
