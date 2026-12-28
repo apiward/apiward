@@ -6,7 +6,7 @@ import { parseYaml } from "../src/syntax/yaml/index.ts";
 import SLOW from "./fixtures/slow-patterns.json" with { type: "json" };
 import { compileRules, runRuleTests, tier3Warnings, validateTier3Definition } from "../src/custom/index.ts";
 import { openapiPack } from "../../format-openapi/src/index.ts";
-import { cpuTime } from "./cpu-time.ts";
+import { cpuTime, within } from "./cpu-time.ts";
 
 const DIR = new URL("./fixtures/custom/", import.meta.url).href;
 const fileHost: Host = {
@@ -50,7 +50,7 @@ describe("custom rules: Tier 1", () => {
     const found = async (rule: object) => {
       const start = cpuTime();
       const { issues } = await check([{ id: "a", entry: "mem:///a.json" }], { host, packs: [openapiPack], rules: compile({ "acme/r": { message: "{{error}}", ...rule } }) });
-      assert.ok(cpuTime() - start < 2000, JSON.stringify(rule));
+      within(cpuTime() - start, 2000, JSON.stringify(rule));
       return issues.filter((i) => i.ruleId === "acme/r" || i.ruleId === "apiward/rule-crashed").map((i) => i.message);
     };
     const about = (then: object, given: unknown = "$.info") => found({ given, then });
@@ -76,7 +76,7 @@ describe("custom rules: Tier 1", () => {
     assert.deepEqual(issues, [["acme/slow", "/info", "can't be checked completely, because the schema takes too many steps"]]);
     const other = await run({ "acme/slow": { given: "$.info", then: { function: "schema", schema }, message: "The info is wrong" } });
     assert.deepEqual(other, issues, "nothing is known to be wrong");
-    assert.ok(cpuTime() - start < 3000);
+    within(cpuTime() - start, 3000);
   });
 
   it("can say how to fix what it finds", async () => {

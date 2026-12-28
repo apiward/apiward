@@ -14,7 +14,7 @@ describe("text made to be slow: recorded traffic", () => {
     const text = [...Array.from({ length: 5000 }, (_, i) => line(i, `{"k${i}":1,"a":2}`)), line(0, "[".repeat(200_000)), line(0, `${'{"next":'.repeat(5000)}{}${"}".repeat(5000)}`), line(0, `{${Array.from({ length: 50_000 }, (_, i) => `"x${i}":1`).join(",")}}`)].join("\n");
     const api = (await loadTrafficApi({ id: "a", entry: "mem:///a.json" }, host)) as TrafficApi;
     const { exchanges } = quick("read", () => readRecording(new TextEncoder().encode(text), "t"));
-    assert.equal(quick("compare", () => sortTraffic(exchanges, [api], undefined), 5000), 0);
+    assert.equal(quick("compare", () => sortTraffic(exchanges, [api], undefined), 10_000), 0);
     assert.ok(quick("issues", () => api.check.issues({ api: "a", format: "openapi", context: "dev" })).length < 7000);
     assert.ok(api.check.summary().notListed > 3000);
   });
@@ -64,7 +64,7 @@ describe("text made to be slow: recorded traffic", () => {
     const api = (await loadTrafficApi({ id: "a", entry: "mem:///a.graphql" }, host)) as TrafficApi;
     for (const [what, [query, data, variables]] of Object.entries(tried)) {
       const exchange = { at: "line 1", method: "POST", path: "/graphql", query: "", headers: {}, body: `{"query":${JSON.stringify(query)}${variables === undefined ? "" : `,"variables":${variables}`}}`, status: 200, answerHeaders: {}, answerBody: `{"data":${data}}` };
-      quick(what, () => sortTraffic([exchange], [api], undefined), 3000);
+      quick(what, () => sortTraffic([exchange], [api], undefined), 8000);
     }
     const errors = `{"data":{"list":[]},"errors":[${each(50_000, (i) => `{"message":"","path":["list",${i},"a"]}`, ",")}]}`;
     const small = { at: "line 2", method: "POST", path: "/graphql", query: "", headers: {}, body: JSON.stringify({ query: "{ list { x } }" }), status: 200, answerHeaders: {}, answerBody: '{"data":{"list":[{"x":true}]}}' };

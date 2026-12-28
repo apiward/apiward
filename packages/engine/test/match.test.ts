@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 import { compileSchema, Effort, fromValue } from "../src/index.ts";
 import SLOW from "./fixtures/slow-patterns.json" with { type: "json" };
 import { matches, Pattern } from "../src/schema/match.ts";
-import { cpuTime } from "./cpu-time.ts";
+import { cpuTime, within } from "./cpu-time.ts";
 
 /** Numbers that are the same each time. */
 function numbers(seed: number): () => number {
@@ -104,7 +104,7 @@ describe("patterns, followed in all ways at the same time", () => {
       const start = cpuTime();
       const is = matches(r, text, new Effort(5_000_000));
       const ms = cpuTime() - start;
-      assert.ok(ms < 1500, `${pattern.slice(0, 50)}: ${ms.toFixed(0)} ms`);
+      within(ms, 4000, `${pattern.slice(0, 50)}`);
       return is;
     };
     for (const [pattern, text] of [

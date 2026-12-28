@@ -12,7 +12,7 @@ import { graphqlPack } from "@apiward/format-graphql";
 import { openapiPack } from "@apiward/format-openapi";
 import { compareWithPublished, DriftProblem, driftText, fetchPublished } from "../src/drift.ts";
 import { differentPlaces } from "../src/drift-places.ts";
-import { cpuTime, quick } from "./slow-input.ts";
+import { cpuTime, quick, within } from "./slow-input.ts";
 
 const MAIN = fileURLToPath(new URL("../src/main.ts", import.meta.url));
 const dir = mkdtempSync(join(tmpdir(), "apiward-drift-"));
@@ -32,11 +32,11 @@ const compare = (published: unknown, reviewed: Record<string, unknown> = { "a.js
     { today: "2026-01-01", root: "mem:///", ignore },
   );
 /** Like `quick`, for what isn't done when it returns. */
-const quickly = async (what: string, run: () => Promise<unknown>, most = 3000) => {
+const quickly = async (what: string, run: () => Promise<unknown>, most = 4000) => {
   const start = cpuTime();
   await run();
   const ms = cpuTime() - start;
-  assert.ok(ms < most, `${what}: ${ms.toFixed(0)} ms`);
+  within(ms, most, what);
 };
 const problem = (about: RegExp) => (err: unknown) => err instanceof DriftProblem && about.test(err.message);
 

@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 import { check, MemoryHost, parseJson } from "@apiward/engine";
 import { endlessCircles } from "../../format-openapi/src/kong/circular.ts";
 import { packs } from "../src/runner.ts";
-import { cpuTime, quick } from "./slow-input.ts";
+import { cpuTime, quick, within } from "./slow-input.ts";
 
 describe("text made to be slow: Kong", () => {
   it("thousands of Kong plugins for thousands of routes", async () => {
@@ -20,7 +20,7 @@ describe("text made to be slow: Kong", () => {
     };
     const without = await time([]);
     const ms = (await time(["mem:///k.json"])) - without;
-    assert.ok(ms < 1500, `${ms.toFixed(0)} ms more than without the file (${without.toFixed(0)} ms)`);
+    within(ms, 1500, "more than without");
   });
 
   it("a path that thousands of others refer to, with thousands of headers and Kong plugins", async () => {
@@ -37,7 +37,7 @@ describe("text made to be slow: Kong", () => {
       const off = new Map(["security-enforced", "plugin-scope", "plugin-twice", "plugin-file-unchecked"].map((r) => [`kong/${r}`, "off"] as const));
       await time(off);
       const ms = (await time()) - (await time(off));
-      assert.ok(ms < 500, `${ms.toFixed(0)} ms`);
+      within(ms, 500);
     };
     const get = { operationId: "x", responses: { 200: { description: "OK" } } };
     await kong({ parameters: [{ name: "X", in: "header", required: true, schema: { enum: each(String) } }], get }, [{ name: "key-auth", route: "a_x" }, ...each((i) => ({ name: "key-auth", route: `a_x_${i}` }))]);
@@ -57,7 +57,7 @@ describe("text made to be slow: Kong", () => {
     const start = cpuTime();
     await check([{ id: "a", entry: "mem:///a.json" }], { host, packs });
     const ms = cpuTime() - start;
-    assert.ok(ms < 1500, `${ms.toFixed(0)} ms`);
+    within(ms, 1500);
   });
 
   it("schemas that refer to each other in thousands of ways, for Kong", () => {

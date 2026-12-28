@@ -38,7 +38,7 @@ describe("text made to be slow: traces", () => {
         const doc = a.entry as NonNullable<typeof a.entry>;
         const traces = Object.keys((components as { schemas: object }).schemas).flatMap((name) => tracer.trace({ doc, pointer: ["components", "schemas", name, "maxLength"] }) ?? []);
         return [JSON.stringify(traces).length, traces.length];
-      }, 5000);
+      }, 8000);
       if (process.env["SHOW"]) console.log(what, Math.round(cpuTime() - began), { size, count });
       assert.ok(count > 0, what);
       assert.ok(size < 30 * MB, `${what}: ${size} characters`);

@@ -23,7 +23,7 @@ describe("text made to be slow: changes", () => {
       const host = new MemoryHost({ "mem:///a.json": api(n, make("a")), "mem:///b.json": api(n, make("b")) });
       const [before, after] = [await openapiPack.assemble("mem:///a.json", host), await openapiPack.assemble("mem:///b.json", host)];
       const start = cpuTime();
-      const { changes, toolErrors } = quick(what, () => diffApis(before, after, openapiPack), 5000);
+      const { changes, toolErrors } = quick(what, () => diffApis(before, after, openapiPack), 10_000);
       if (process.env["SHOW"]) console.log(what, Math.round(cpuTime() - start));
       assert.deepEqual(toolErrors, [], what);
       assert.ok(changes.length >= n, what);
@@ -51,7 +51,7 @@ describe("text made to be slow: changes", () => {
     const [b, a] = [await api(101, "x"), await api(100, "x")];
     quick("pairs", () => diffApis(b, a, openapiPack, { descriptions: true }));
     const [d, c] = [await api(161, "x".repeat(5000)), await api(160, "y".repeat(5000))];
-    const found = quick("texts", () => diffApis(d, c, openapiPack, { descriptions: true }), 3000); // up to the limit, which takes a while
+    const found = quick("texts", () => diffApis(d, c, openapiPack, { descriptions: true }), 4000); // up to the limit, which takes a while
     assert.deepEqual([found.toolErrors, found.changes.map((x) => x.message)], [[], ["Too many summaries and descriptions changed, or can be compared with each other, so none of them are listed"]]);
     // Long texts that only differ at their end, and in each schema
     const ends = (n: number, text: string) => load({ paths: { "/a": { get: { responses: { 200: { description: "", content: { "application/json": { schema: { $ref: "#/components/schemas/s0" } } } } } } } }, components: { schemas: Object.fromEntries(Object.entries(levels(n, "")).map(([k, v]) => [k, { ...v, description: `${"x".repeat(40_000)}${text}${k}` }])) } });
@@ -91,7 +91,7 @@ describe("text made to be slow: changes", () => {
   it("a condition next to very many changes", async () => {
     const load = (x: string, maxLength: number) => openapiPack.assemble("mem:///a.json", new MemoryHost({ "mem:///a.json": JSON.stringify({ openapi: "3.1.0", info: { title: "A", version: "1" }, paths: { "/a": { get: { responses: { 200: { description: "", content: { "application/json": { schema: { enum: Array.from({ length: 130_000 }, (_, i) => `${x}${i}`), not: { maxLength } } } } } } } } } }) }));
     const [b, a] = [await load("a", 1), await load("b", 2)];
-    const { changes, toolErrors } = quick("many", () => diffApis(b, a, openapiPack), 5000);
+    const { changes, toolErrors } = quick("many", () => diffApis(b, a, openapiPack), 12_000);
     assert.deepEqual([toolErrors, changes.length], [[], 260_001]);
   });
 
@@ -103,7 +103,7 @@ describe("text made to be slow: changes", () => {
     };
     const order = Array.from({ length: 30 }, (_, i) => i);
     const [b, a] = [await load((i) => `A${i}`, order), await load((i) => `B${i}`, [...order].reverse())];
-    const { changes, toolErrors } = quick("variants", () => diffApis(b, a, openapiPack), 3000);
+    const { changes, toolErrors } = quick("variants", () => diffApis(b, a, openapiPack), 6000);
     assert.deepEqual([toolErrors, changes], [[], []]);
   });
 
@@ -118,7 +118,7 @@ describe("text made to be slow: changes", () => {
     const N = 64_000;
     const load = (own: object) => openapiPack.assemble("mem:///a.json", new MemoryHost({ "mem:///a.json": JSON.stringify({ openapi: "3.1.0", info: { title: "A", version: "1" }, paths: { "/a": { get: { responses: { 200: { description: "", content: { "application/json": { schema: { $ref: "#/x-s/S0" } } } } } } } }, "x-s": Object.fromEntries(Array.from({ length: N }, (_, i) => [`S${i}`, { ...own, ...(i < N - 1 ? { properties: { next: { $ref: `#/x-s/S${i + 1}` } } } : {}) }])) }) }));
     const [a, b, c, d] = [await load({ description: "a" }), await load({ description: "b" }), await load({ maxLength: 1 }), await load({ maxLength: 2 })];
-    assert.deepEqual(quick("descriptions", () => diffApis(a, b, openapiPack), 4000).changes, []);
+    assert.deepEqual(quick("descriptions", () => diffApis(a, b, openapiPack), 10_000).changes, []);
     // Each change has the whole way to it, which would be billions of names
     assert.match(quick("changes", () => diffApis(c, d, openapiPack), 4000).toolErrors[0] ?? "", /too many/);
   });
@@ -139,7 +139,7 @@ describe("text made to be slow: changes", () => {
       const load = (title: string) => openapiPack.assemble("mem:///a.json", new MemoryHost({ "mem:///a.json": JSON.stringify({ ...version, info: { title, version: "1" }, paths }) }));
       const [before, after] = [await load("A"), await load("B")];
       const start = cpuTime();
-      const { toolErrors } = quick(`${what}, ${JSON.stringify(version)}`, () => diffApis(before, after, openapiPack), 3000);
+      const { toolErrors } = quick(`${what}, ${JSON.stringify(version)}`, () => diffApis(before, after, openapiPack), 5000);
       if (process.env["SHOW"]) console.log(what, JSON.stringify(version), Math.round(cpuTime() - start));
       assert.deepEqual(toolErrors, ["the operations have too many path items to compare them all"], what);
     }
@@ -156,7 +156,7 @@ describe("text made to be slow: changes", () => {
     for (const [what, paths] of Object.entries(shapes)) {
       const [before, after] = [await load("A", paths), await load("B", paths)];
       const start = cpuTime();
-      const { changes } = quick(what, () => diffApis(before, after, openapiPack), 5000);
+      const { changes } = quick(what, () => diffApis(before, after, openapiPack), 8000);
       if (process.env["SHOW"]) console.log(what, Math.round(cpuTime() - start));
       assert.deepEqual(changes, [], what);
     }

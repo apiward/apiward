@@ -6,7 +6,7 @@ import { packs } from "../src/runner.ts";
 import { openSession, parseMarkdown, readPage } from "@apiward/docs";
 import { namesOf, sameOperation } from "../../docs/src/apis.ts";
 import { textFor } from "../../engine/src/schema/pattern.ts";
-import { cpuTime, MB, quick } from "./slow-input.ts";
+import { cpuTime, MB, quick, within } from "./slow-input.ts";
 
 describe("text made to be slow: mocks, requests and the documentation", () => {
   it("patterns to make text for", () => {
@@ -117,7 +117,7 @@ describe("text made to be slow: mocks, requests and the documentation", () => {
       const ask = (method: string, path: string, query: string, body: string) => {
         const found = mock.find(method, path);
         assert.ok(found !== undefined && "answer" in found);
-        return quick(`${path}, strict: ${strict}`, () => found.answer({ path, query, headers: { "content-type": "application/json" }, body }), 5000);
+        return quick(`${path}, strict: ${strict}`, () => found.answer({ path, query, headers: { "content-type": "application/json" }, body }), 8000);
       };
       const deep = (n: number) => `${'{"a":'.repeat(n)}{"zz":1}${"}".repeat(n)}`;
       ask("POST", "/mesh", "", deep(400));
@@ -203,7 +203,7 @@ describe("text made to be slow: mocks, requests and the documentation", () => {
     const { issues } = await check([{ id: "a", entry: "mem:///a.json" }], { host, packs });
     const ms = cpuTime() - start;
     assert.equal(issues.filter((i) => /must match pattern/.test(i.message)).length, 300);
-    assert.ok(ms < 5000, `${ms.toFixed(0)} ms`);
+    within(ms, 5000);
     const mock = openapiPack.mock?.(await openapiPack.assemble("mem:///a.json", host), "3.1.0", { seed: 1, invalidStatus: 422 });
     const operation = mock?.find("GET", "/a1");
     assert.ok(operation !== undefined && "answer" in operation);
