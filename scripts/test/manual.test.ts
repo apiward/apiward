@@ -7,16 +7,16 @@ import { COMMANDS } from "../../packages/cli/src/help.ts";
 import { manualPages } from "../manual.ts";
 
 const pages = manualPages("../v-1/manual.css", "1.2.3");
-const textOf = (html: string) => html.replace(/<[^>]*>/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&amp;/g, "&");
-const flow = (s: string) => s.replace(/\n/g, " ");
+const written = (s: string) => s.replace(/\n/g, " ").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 describe("the manual", () => {
   it("has a page for each command, with all that its help says", () => {
     assert.equal(pages.size, Object.keys(COMMANDS).length + 1);
     for (const [name, help] of Object.entries(COMMANDS)) {
-      const text = textOf(pages.get(`${name.replace(" ", "-")}.html`) ?? assert.fail(`no page for ${name}`));
+      const page = pages.get(`${name.replace(" ", "-")}.html`) ?? assert.fail(`no page for ${name}`);
+      const main = page.slice(page.indexOf("<main"));
       for (const part of [`apiward ${name}`, help.short, help.about ?? "", help.takes ?? "", ...(help.options ?? []).flat(), ...help.examples.flat(), ...help.exit.split(" · ").map((e) => e.replace(/^\d+/, "").trim())]) {
-        assert.ok(text.includes(flow(part)), `${name}: ${part}`);
+        assert.ok(main.includes(written(part)), `${name}: ${part}`);
       }
     }
   });
@@ -38,6 +38,7 @@ describe("the manual", () => {
     assert.match(pages.get("attest-verify.html") ?? "", /<a href="attest-verify\.html" aria-current="page">/);
     assert.match(pages.get("check.html") ?? "", /<dt id="base"><a href="#base"><code>--base &lt;git-ref&gt;<\/code>/);
     assert.match(pages.get("check.html") ?? "", /<dt id="watch">/);
+    assert.match(pages.get("check.html") ?? "", /The last release is 1\.2\.3, and something new here can come with the next one/);
     assert.match(pages.get("serve.html") ?? "", /<h2>Environment variables<\/h2>\n<dl>\n<dt id="apiward-token">/);
   });
 });

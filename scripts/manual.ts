@@ -1,4 +1,4 @@
-/** The manual on the website: a page for each command, made from what `--help` prints. build-web.ts writes it to build/site/manual/. */
+/** The manual on the website: a page for each command, made from what `--help` prints. build-web.ts writes it to build/site/manual/, with each merge and not only for a release. */
 import { COMMANDS, type CommandHelp } from "../packages/cli/src/help.ts";
 
 const DOCS = "https://github.com/apiward/apiward/blob/main/docs/";
@@ -37,7 +37,7 @@ function page(o: { title: string; about: string; css: string; version: string; c
 ${menu(o.command)}
 <main id="content">
 ${o.body}
-<footer>Apiward ${esc(o.version)}. The same text is in the terminal: <code>apiward ${o.command === undefined ? "" : `${esc(o.command)} `}--help</code></footer>
+<footer>Made from the newest code. The last release is ${esc(o.version)}, and something new here can come with the next one. What your version has: <code>apiward ${o.command === undefined ? "" : `${esc(o.command)} `}--help</code></footer>
 </main>
 </div>
 </body>
