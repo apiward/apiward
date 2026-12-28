@@ -1,21 +1,21 @@
 /** `apiward:agents`: rules for APIs whose operations become the tools of AI agents. */
-import { FACTOR, FACTORS, get, isArray, isCurrencyName, isMoneyName, isObject, isString, isUnitName, LIMITS, MEASURES, namesCurrency, namesUnit, saysCurrency, saysNotMoney, saysUnit, SIZES, words, type Category, type Node, type Rule, type RuleContext, type SeveritySetting } from "@apiward/engine";
+import { encodePointer, FACTOR, FACTORS, get, isArray, isCurrencyName, isMoneyName, isObject, isString, isUnitName, LIMITS, MEASURES, namesCurrency, namesUnit, saysCurrency, saysNotMoney, saysUnit, SIZES, words, type Category, type Node, type Rule, type RuleContext, type SeveritySetting } from "@apiward/engine";
 import { child, entries, follow, text, type Place } from "./kong/api.ts";
 import { perSecond } from "./retry.ts";
-import { partsOf } from "./path-item.ts";
-import { operationsOf, type Family } from "./types.ts";
+import { costOf, operationsOfParts, partsOf, partsWithContent, sizeOf } from "./path-item.ts";
+import type { Family } from "./types.ts";
 import { isRepeatKey } from "./repeat-key.ts";
 
 const DOCS = "https://github.com/rahuljhs/apiward/blob/main/docs/agents.md";
 const LONGEST = 64;
 /** A schema with more parts than this isn't judged. */
 const MOST_PARTS = 200;
-/** Of a path item: longer chains of references are looked at up to here. */
-const MOST_ITEMS = 20;
+/** Parts, parameters and operations to read again for paths that have more next to a `$ref`: many can share a long chain. */
+const MOST_READ = 1_000_000;
 
 interface Operation extends Place {
   readonly method: string;
-  /** Its path item. What is next to a `$ref` comes before what that leads to. */
+  /** The parts of its path item that have parameters. What is next to a `$ref` comes before what that leads to. */
   readonly items: readonly Place[];
   /** The last parts of the paths that lead to it, as in `simple`, without parameters. */
   readonly last: ReadonlySet<string>;
@@ -26,6 +26,10 @@ interface Api {
   readonly family: Family;
   /** Each once: thousands of paths can lead to one path item with thousands of operations. */
   readonly operations: readonly Operation[];
+  /** Each once for the same parameters, which differ if paths have their own next to a `$ref`. For rules that look at them. */
+  readonly uses: readonly Operation[];
+  /** What was reported and where, as an operation can come again with other parameters. */
+  readonly told: Map<Node, Set<string>>;
 }
 
 /** `undefined`: a part of it isn't known, such as a file that wasn't loaded. */
@@ -34,47 +38,89 @@ type Answer = boolean | undefined;
 function rule(name: string, category: Category, severity: SeveritySetting, why: string, howToFix: string, run: (api: Api) => void): (family: Family) => Rule {
   return (family) => ({
     meta: { id: `agents/${name}`, category, severity, formats: ["openapi"], why, howToFix, docs: `${DOCS}#agents${name}` },
-    create: (ctx) => ({ visit: {}, end: () => run({ ctx, family, operations: operations(ctx, family) }) }),
+    create: (ctx) => ({
+      visit: {},
+      end: () => {
+        const { operations, uses, unread, paths } = operationsIn(ctx, family);
+        const api: Api = { ctx, family, operations, uses, told: new Map() };
+        run(api);
+        if (unread > 0 && paths !== undefined) report(api, paths, `${unread.toLocaleString("en-US")} paths weren't checked: too many paths have a $ref with more next to it, and share long chains or many operations`);
+      },
+    }),
   });
 }
 
+interface InGraph {
+  readonly operations: readonly Operation[];
+  readonly uses: readonly Operation[];
+  /** How many paths were left out. */
+  readonly unread: number;
+  readonly paths?: Place;
+}
+
+/** All rules of the pack ask for the same ones. */
+function operationsIn(ctx: RuleContext, family: Family): InGraph {
+  let known = inGraphs.get(ctx.graph);
+  if (known === undefined) inGraphs.set(ctx.graph, (known = findOperations(ctx, family)));
+  return known;
+}
+const inGraphs = new WeakMap<RuleContext["graph"], InGraph>();
+
 /** Only what `paths` leads to: webhooks and callbacks are calls that the API makes, and can share a path item with it. */
-function operations(ctx: RuleContext, family: Family): Operation[] {
+function findOperations(ctx: RuleContext, family: Family): InGraph {
   const doc = ctx.graph.entry;
   const start = doc === undefined ? undefined : get(doc.root, "paths");
-  if (doc === undefined || start === undefined) return [];
+  if (doc === undefined || start === undefined) return { operations: [], uses: [], unread: 0 };
   const paths = follow(ctx, { doc, pointer: ["paths"], node: start });
-  const isNew = unseen();
   const isNewStart = unseen();
   const names = new Map<Node, Set<string>>();
-  /** The operations of a part that no path had so far, by method, and all of its methods. */
-  const inPart = remember((part) => {
-    const all = new Map(operationsOf(part.node, family).filter(({ node }) => isObject(node)).map((o) => [o.method, o]));
-    return { methods: new Set(all.keys()), left: all };
-  });
-  const found: Operation[] = [];
+  const ids = new Map<Node, number>();
+  /** The lists of parameters that an operation came with. */
+  const seen = new Map<Node, Set<string>>();
+  const operations: Operation[] = [];
+  const uses: Operation[] = [];
+  let toRead = MOST_READ;
+  let unread = 0;
   for (const e of entries(paths.node)) {
     if (!e.key.startsWith("/")) continue;
-    const items = partsOf(ctx.graph, { doc: paths.doc, pointer: [...paths.pointer, e.key], node: e.value }, MOST_ITEMS);
-    for (const { node } of items) {
+    if (toRead <= 0) {
+      unread++;
+      continue;
+    }
+    const all = partsOf(ctx.graph, { doc: paths.doc, pointer: [...paths.pointer, e.key], node: e.value });
+    if (all.length > 1) toRead -= all.length;
+    const parts = partsWithContent(all, family);
+    for (const { node } of parts) {
       const last = names.get(node) ?? new Set();
       names.set(node, last);
       // A few are enough: thousands of paths can share an item with thousands of operations
       if (last.size < 20) last.add(lastPart(e.key));
       last.delete("");
     }
-    if (!isNewStart(items[0] as Place)) continue;
-    for (const [i, item] of items.entries()) {
-      const { left } = inPart(item);
-      for (const [method, o] of left) {
-        if (items.slice(0, i).some((nearer) => inPart(nearer).methods.has(method))) continue; // that one counts
-        left.delete(method);
-        const place = follow(ctx, { doc: item.doc, pointer: [...item.pointer, ...o.path], node: o.node });
-        if (isNew(place)) found.push({ ...place, method, items, last: names.get(item.node) ?? new Set<string>() });
+    if (!isNewStart(parts[0] as Place)) continue;
+    const here = operationsOfParts(parts, family);
+    if (parts.length > 1) {
+      const cost = costOf(parts, here.length) + sizeOf(here);
+      if (cost > toRead) {
+        toRead -= here.length;
+        unread++;
+        continue;
       }
+      toRead -= cost;
+    }
+    const items = parts.filter(({ node }) => get(node, "parameters") !== undefined);
+    const key = items.map(({ node }) => ids.get(node) ?? (ids.set(node, ids.size), ids.get(node))).join();
+    for (const o of here) {
+      const place = follow(ctx, { doc: o.item.doc, pointer: [...o.item.pointer, ...o.path], node: o.node });
+      const before = seen.get(place.node) ?? new Set();
+      if (before.has(key)) continue;
+      seen.set(place.node, before.add(key));
+      const operation: Operation = { ...place, method: o.method, items, last: names.get(o.item.node) ?? new Set<string>() };
+      uses.push(operation);
+      if (before.size === 1) operations.push(operation);
     }
   }
-  return found;
+  return { operations, uses, unread, paths };
 }
 
 /** "/v2/order-items/" and "/v2/orderItems.json" end with "orderitems", and "/orders/{id}" with a parameter. */
@@ -102,7 +148,11 @@ function unseen(): (p: Place) => boolean {
 }
 
 /** Marks the key of a place, and not all that is in it. */
-function report({ ctx }: Api, p: Place, message: string, detail?: string): void {
+function report({ ctx, told }: Api, p: Place, message: string, detail?: string): void {
+  const before = told.get(p.node) ?? new Set();
+  const said = `${encodePointer(p.pointer)} ${message}`; // an alias in YAML has the same node in several places
+  if (before.has(said)) return;
+  told.set(p.node, before.add(said));
   const key = p.pointer.at(-1);
   const owner = child({ doc: p.doc, pointer: [], node: p.doc.root }, ...p.pointer.slice(0, -1));
   if (owner !== undefined && isObject(owner.node) && key !== undefined) ctx.reportAt(p.doc, owner.pointer, owner.node, message, String(key), undefined, detail);
@@ -309,7 +359,7 @@ const createIsRepeatable = rule(
     });
     const allNeed = perList((all) => all.length > 0 && all.every((b) => needs(b) !== false));
     const someHave = perList((all) => all.some((b) => has(b) !== false));
-    for (const o of api.operations) {
+    for (const o of api.uses) {
       // One that only searches or calculates answers with 200
       if (o.method !== "POST" || get(get(o.node, "responses"), "201") === undefined) continue;
       const { places, unknown } = find(o);
@@ -489,7 +539,7 @@ const listHasLimit = rule(
     const isLong = listFinder(api, (p) => isList(p) === true && isShort(p) === false);
     const schemas = schemaFinder(api, "response");
     const isNew = unseen();
-    for (const o of api.operations) {
+    for (const o of api.uses) {
       if (o.method !== "GET" || !responses(api, o, /^2..$/).some((r) => isLong(o, schemas(o, r)))) continue;
       const { places, unknown } = find(o);
       const limits = places.map((at) => ({ at, schema: api.family === "2.0" ? at : child(at, "schema") })).filter(({ schema }) => schema === undefined || hasMaximum(schema) === true || isOther(schema) !== true);
@@ -606,7 +656,7 @@ const listCanBeNarrowed = rule(
     const isList = listAsker(api);
     const hasList = listFinder(api, (p) => isList(p) === true);
     const schemas = schemaFinder(api, "response");
-    for (const o of api.operations) {
+    for (const o of api.uses) {
       if (o.method !== "GET") continue;
       const { places, unknown } = find(o);
       if (unknown || !places.some(isPosition) || places.some(isFilter)) continue;
@@ -656,7 +706,7 @@ const argumentHasSimpleName = rule(
     const bodiesOf = bodyFinder(api, () => true);
     const inContent = (p: Place) => entries(get(p.node, "content")).flatMap((e) => child(follow(api.ctx, { doc: p.doc, pointer: [...p.pointer, "content", e.key], node: e.value }), "schema") ?? []);
     const lists = new Set<Schemas>();
-    for (const o of api.operations) {
+    for (const o of api.uses) {
       // Not headers: `Idempotency-Key` is right for one
       for (const owner of [o, ...o.items].filter(isNew)) for (const p of list(owner, "parameters")) {
         const at = follow(api.ctx, p);
@@ -792,7 +842,7 @@ function* unexplainedParameters(api: Api, isIn: RegExp, explains: (name: string)
   });
   const isNew = unseen();
   const left = new Map<Node, readonly Place[]>();
-  for (const o of api.operations) {
+  for (const o of api.uses) {
     const own = inList(o);
     if (own.explained || o.items.some((item) => inList(item).explained)) continue;
     for (const p of own.found) if (isNew(p)) yield p;
@@ -966,7 +1016,7 @@ const acceptedSaysNext = rule(
     // In OpenAPI 3.2, a stream has a schema for each of its items
     const hasItems = (r: Place) => entries(get(r.node, "content")).some((e) => get(e.value, "itemSchema") !== undefined);
     const leadsOn = remember((r) => isLost(r) || entries(get(r.node, "links")).length > 0 || entries(get(r.node, "headers")).some((e) => LEADS_ON.test(simple(e.key))) || explains(r.node) || hasItems(r));
-    for (const o of api.operations) {
+    for (const o of api.uses) {
       const node = get(get(o.node, "responses"), "202");
       const [r] = responses(api, o, /^202$/);
       if (node === undefined || r === undefined || leadsOn(r) || explains(o.node) || hasBody(schemas(o, r))) continue;

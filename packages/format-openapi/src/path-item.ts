@@ -1,7 +1,7 @@
 /** A path item can have a `$ref` and other fields next to it. OpenAPI leaves open what that means if both have the same one. */
 import { get, isString, type ApiGraph, type Node, type Target } from "@apiward/engine";
 import { derefPure } from "./diff/schema.ts";
-import { operationsOf, type Family, type PathItemOperation } from "./types.ts";
+import { HTTP_METHODS, operationsOf, type Family, type PathItemOperation } from "./types.ts";
 
 const steps = new WeakMap<ApiGraph, WeakMap<Node, { readonly to: Target | undefined }>>();
 
@@ -19,8 +19,8 @@ export function nextOf(graph: ApiGraph, part: Target): Target | undefined {
 
 /**
  * The path item and what its `$ref` leads to, also over several steps. What is written next to a reference comes before
- * what it leads to, and counts if both have the same. The last one has a `$ref` only if that can't be followed, or if
- * there are more than `most`.
+ * what it leads to, and counts if both have the same. The last one has a `$ref` only if that can't be followed, or
+ * if there are more than `most`.
  */
 export function partsOf(graph: ApiGraph, item: Target, most = Infinity): readonly Target[] {
   const parts: Target[] = [];
@@ -36,10 +36,18 @@ export function partsOf(graph: ApiGraph, item: Target, most = Infinity): readonl
   return parts;
 }
 
+/** Without a list of them: an item can have thousands. */
+function hasOperations(node: Node, family: Family): boolean {
+  if (HTTP_METHODS.some((method) => get(node, method) !== undefined)) return true;
+  if (family !== "3.2") return false;
+  const more = get(node, "additionalOperations");
+  return get(node, "query") !== undefined || (more?.kind === "object" && more.entries.length > 0);
+}
+
 /** Those with parameters or operations. Paths that only have an extension next to the same reference share what is left. */
 export function partsWithContent(parts: readonly Target[], family: Family): readonly Target[] {
   if (parts.length === 1) return parts;
-  const found = parts.filter(({ node }) => get(node, "parameters") !== undefined || operationsOf(node, family).length > 0);
+  const found = parts.filter(({ node }) => get(node, "parameters") !== undefined || hasOperations(node, family));
   return found.length > 0 ? found : parts.slice(-1);
 }
 

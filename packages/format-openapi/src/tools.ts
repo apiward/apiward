@@ -218,6 +218,8 @@ export function toolsOf(graph: ApiGraph, version: string): ApiTools | undefined 
     const start = get(doc.root, "paths");
     const paths = start === undefined ? undefined : follow(ctx, { doc, pointer: ["paths"], node: start });
     const seen = new Set<Node>();
+    /** The operations that are in the list, by their path item. */
+    const counted = new Map<Node, Set<string>>();
     for (const e of entries(paths?.node)) {
       if (paths === undefined || !e.key.startsWith("/")) continue;
       const all = partsOf(graph, { doc: paths.doc, pointer: [...paths.pointer, e.key], node: e.value });
@@ -229,10 +231,12 @@ export function toolsOf(graph: ApiGraph, version: string): ApiTools | undefined 
       seen.add(first.node);
       const operations = operationsOfParts(parts, family);
       step(operations.length);
-      // Those behind a reference can belong to another path as well
-      const left = operations.filter(({ item, node }) => item === first || !seen.has(node));
-      for (const { node } of left) seen.add(node);
-      for (const { method, path, node, item } of left) {
+      for (const { method, path, node, item } of operations) {
+        // Those behind a reference can belong to another path as well
+        const own = counted.get(item.node) ?? new Set();
+        const at = path.join("/");
+        if (own.has(at)) continue;
+        counted.set(item.node, own.add(at));
         const o = target({ doc: item.doc, pointer: [...item.pointer, ...path], node });
         const operation = `${method} ${e.key}`;
         const name = text(get(o.node, "operationId")) || operation;

@@ -5,6 +5,7 @@ import { openapiPack } from "../src/index.ts";
 
 const responses = { 200: { description: "OK" } };
 const id = { name: "id", in: "path", required: true, schema: { type: "string" } };
+const query = (name: string) => ({ name, in: "query", schema: { type: "string" } });
 type Files = Readonly<Record<string, object>>;
 const files = (paths: object, more: Files = {}, version: object = { openapi: "3.1.0" }): Files => ({ "a.json": { ...version, info: { title: "A", version: "1" }, paths }, ...more });
 const hostOf = (all: Files) => new MemoryHost(Object.fromEntries(Object.entries(all).map(([k, v]) => [`mem:///${k}`, JSON.stringify(v)])));
@@ -55,5 +56,31 @@ describe("rules: a path item with a $ref and more next to it", () => {
     assert.deepEqual(tools.map((t) => t.operation).sort(), ["GET /p/{id}", "POST /p/{id}", "PUT /q"]);
     const size = (n: string) => tools.find((t) => t.name === n)?.characters ?? 0;
     assert.ok(size("a") > size("c"), "the parameter next to the reference counts for what is behind it");
+  });
+
+  it("doesn't depend on the order of the paths", async () => {
+    const key = { name: "Idempotency-Key", in: "header", required: true, schema: { type: "string" } };
+    const x = { "x.json": { post: { operationId: "a", responses: { 201: { description: "" } } } } };
+    const [p, q]: [[string, object], [string, object]] = [["/p", { $ref: "x.json", parameters: [key] }], ["/q", { $ref: "x.json" }]];
+    for (const paths of [[p, q], [q, p]]) {
+      const all = files(Object.fromEntries(paths), x);
+      assert.equal((await found("agents/create-is-repeatable", all)).length, 1);
+      const graph = await openapiPack.assemble("mem:///a.json", hostOf(all));
+      assert.equal(openapiPack.tools?.(graph, "3.1.0")?.tools.length, 1);
+    }
+    assert.deepEqual(await found("agents/create-is-repeatable", files(Object.fromEntries([p]), x)), []);
+    // The same problem on two paths comes once
+    const other = { $ref: "x.json", parameters: [query("n")] };
+    assert.equal((await found("agents/create-is-repeatable", files({ "/p": other, "/q": { $ref: "x.json", parameters: [query("m")] } }, x))).length, 1);
+  });
+
+  it("doesn't take an operation of two paths for two with the same description", async () => {
+    const x = { "x.json": { get: { operationId: "a", description: "Lists all", responses } } };
+    assert.deepEqual(await found("agents/description-tells-apart", files({ "/p": { $ref: "x.json", parameters: [query("n")] }, "/q": { $ref: "x.json" } }, x)), []);
+  });
+
+  it("follows long chains to their end", async () => {
+    const chain = Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`c${i}.json`, i === 29 ? { get: { operationId: "bad name", responses } } : { $ref: `c${i + 1}.json`, "x-a": 1 }]));
+    assert.equal((await found("agents/operation-id-is-tool-name", files({ "/p": { $ref: "c0.json", "x-a": 1 } }, chain))).length, 1);
   });
 });
