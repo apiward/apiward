@@ -49,6 +49,7 @@ Apiward checks API descriptions, OpenAPI and GraphQL: whether they are correct, 
 
 - **[Manual](https://apiward.github.io/apiward/manual/)**: every command, with its options, examples and exit codes
 - [Configuration](configuration.md): every field of `.apiward.yaml`, rule sets, waivers and baselines
+- [Recommended rules](recommended.md): what each one finds and why, and how to turn it off
 - [Built-in rules and breaking-change kinds](reference.md), generated from the code
 - [GitHub Action inputs and outputs](../action/README.md)
 - [Known bugs](https://github.com/apiward/apiward/issues?q=is%3Aissue+is%3Aopen+label%3Abug), on GitHub, with what to do until they are fixed

@@ -58,7 +58,6 @@ for (const [from, to] of [
   ["packages/format-openapi/src/schemas/LICENSE", "format-openapi/src/schemas/LICENSE"],
   ["packages/format-openapi/src/schemas/NOTICE.md", "format-openapi/src/schemas/NOTICE.md"],
   ["packages/format-openapi/src/schemas/json-schema-2020-12/LICENSE", "format-openapi/src/schemas/json-schema-2020-12/LICENSE"],
-  ["packages/format-openapi/src/recommended/README.md", "format-openapi/src/recommended/README.md"],
   ["LICENSE", "LICENSE"],
   ["README.md", "README.md"],
 ] as const) {

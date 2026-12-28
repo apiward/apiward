@@ -40,8 +40,8 @@ Only the error fails the command. The rules are opinions about what an agent nee
 
 `apiward:recommended` already has two rules that matter here:
 
-- [`apiward/operation-id`](../packages/format-openapi/src/recommended/README.md#apiwardoperation-id): without an `operationId`, a tool gets a made-up name.
-- [`apiward/pattern-portable`](../packages/format-openapi/src/recommended/README.md#apiwardpattern-portable): one pattern with a lookahead can make an agent refuse all tools of an API. It is a warning. To let it fail, write `rules: { apiward/pattern-portable: error }`.
+- [`apiward/operation-id`](recommended.md#apiwardoperation-id): without an `operationId`, a tool gets a made-up name.
+- [`apiward/pattern-portable`](recommended.md#apiwardpattern-portable): one pattern with a lookahead can make an agent refuse all tools of an API. It is a warning. To let it fail, write `rules: { apiward/pattern-portable: error }`.
 
 With these rules, `apiward diff` also lists every changed `summary` and `description` with the old and the new text, because agents go by them. See [Changed descriptions](breaking-changes.md#changed-descriptions).
 
@@ -195,7 +195,7 @@ An agent that reads `duration: 30` can't tell seconds from milliseconds, and one
 
 ## `agents/type-described`
 
-Only for GraphQL. Names and descriptions are all that an agent sees of a schema. Each type is reported once, with the first fields, input fields and arguments that have no description. Not reported are `id`, and the arguments and types of the Relay specification, such as `first`, `cursor` and `OrderConnection`. The fields of `Query` and `Mutation` themselves are checked by [`apiward/operation-description`](../packages/format-openapi/src/recommended/README.md#apiwardoperation-description).
+Only for GraphQL. Names and descriptions are all that an agent sees of a schema. Each type is reported once, with the first fields, input fields and arguments that have no description. Not reported are `id`, and the arguments and types of the Relay specification, such as `first`, `cursor` and `OrderConnection`. The fields of `Query` and `Mutation` themselves are checked by [`apiward/operation-description`](recommended.md#apiwardoperation-description).
 
 ## `agents/accepted-says-next`
 
