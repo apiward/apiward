@@ -5,7 +5,7 @@ Apiward checks API descriptions: Swagger 2.0, OpenAPI 3.0, 3.1 and 3.2, and Grap
 - **Is the description correct and complete?** `apiward check`
 - **Does this change break the people who use the API?** `apiward diff`
 
-You need [Node.js](https://nodejs.org) 24 or later. To look around without installing anything, use the [playground](https://rahuljhs.github.io/apiward/): it runs in your browser and uploads nothing.
+You need [Node.js](https://nodejs.org) 24 or later. To look around without installing anything, use the [playground](https://apiward.github.io/apiward/): it runs in your browser and uploads nothing.
 
 ## 1. Set up your project
 
@@ -130,7 +130,7 @@ npx apiward check --fix             # change the files
 - quotes around YAML text that some tools read as something else, such as `NO` or `16:9`
 - in GraphQL, type names that differ only in capital letters, and default values with missing or extra quotes
 
-It keeps your comments and formatting, changes only files in the project, and skips waived and baselined problems. Everything else needs a decision from you; the [VS Code extension](editors.md) and the [playground](https://rahuljhs.github.io/apiward/) offer fixes for some of it. The playground's **Fix all** makes the ones that are most likely right, and can be undone.
+It keeps your comments and formatting, changes only files in the project, and skips waived and baselined problems. Everything else needs a decision from you; the [VS Code extension](editors.md) and the [playground](https://apiward.github.io/apiward/) offer fixes for some of it. The playground's **Fix all** makes the ones that are most likely right, and can be undone.
 
 ## 3. Already have a long list of problems?
 
@@ -183,10 +183,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: rahuljhs/apiward/action@v0.62
+      - uses: apiward/apiward/action@v0.62
 ```
 
-It runs both checks and writes one comment, as on this [example pull request](https://github.com/rahuljhs/apiward-demo/pull/1). For GitLab and other systems, see [CI](ci.md).
+It runs both checks and writes one comment, as on this [example pull request](https://github.com/apiward/apiward-demo/pull/1). For GitLab and other systems, see [CI](ci.md).
 
 ## Next steps
 
@@ -211,4 +211,4 @@ It runs both checks and writes one comment, as on this [example pull request](ht
 | Custom rules in TypeScript are refused | They need Node 26 or later. Rules in YAML work on Node 24 |
 | Exit code 3 | Nothing was checked: the configuration or a file is wrong. The message says where |
 
-Still stuck, or is a result wrong? [Open an issue](https://github.com/rahuljhs/apiward/issues) with a small example.
+Still stuck, or is a result wrong? [Open an issue](https://github.com/apiward/apiward/issues) with a small example.

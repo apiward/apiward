@@ -10,7 +10,7 @@ npx apiward serve --config ./api-rules     # with your own rules
 Or with Docker, where `./api-rules` has your `.apiward.yaml`:
 
 ```bash
-docker run -p 8080:8080 -v ./api-rules:/rules:ro ghcr.io/rahuljhs/apiward
+docker run -p 8080:8080 -v ./api-rules:/rules:ro ghcr.io/apiward/apiward
 ```
 
 [Checking APIs before they reach a gateway](gateways.md) shows a whole pipeline.
@@ -32,17 +32,17 @@ With Docker Compose:
 ```yaml
 services:
   checks:
-    image: ghcr.io/rahuljhs/apiward
+    image: ghcr.io/apiward/apiward
     environment: { APIWARD_TOKEN: "${APIWARD_TOKEN}" }
     volumes: ["./api-rules:/rules:ro"]
     ports: ["8080:8080"]
   mock:
-    image: ghcr.io/rahuljhs/apiward
+    image: ghcr.io/apiward/apiward
     command: mock openapi.yaml --host 0.0.0.0
     volumes: ["./specs:/rules:ro"]
     ports: ["4010:4010"]
   proxy:
-    image: ghcr.io/rahuljhs/apiward
+    image: ghcr.io/apiward/apiward
     command: verify --proxy http://orders:3000 --spec openapi.yaml --host 0.0.0.0
     volumes: ["./specs:/rules:ro"]
     ports: ["4020:4020"]

@@ -694,7 +694,7 @@ function changeDiagnostic(changes: readonly Change[], range: LspRange, base: str
   if (changes.length > MAX_LISTED) lines.push(`and ${changes.length - MAX_LISTED} more`);
   lines.push(first.why, ...(first.instead !== undefined ? [`Instead: ${first.instead}`] : []), `Compared with ${base}.`);
   if (first.fails && api !== undefined && changes.length === 1) lines.push(`If it is intended, add to .apiward/waivers.yaml:\n- { change: ${first.kind}, api: ${api}, subject: ${JSON.stringify(first.subject)}, reason: "…" }`);
-  return { range, severity: first.fails ? SEVERITY.warn : SEVERITY.info, source: "apiward", code: first.kind, codeDescription: { href: "https://github.com/rahuljhs/apiward/blob/main/docs/breaking-changes.md" }, message: lines.join("\n") };
+  return { range, severity: first.fails ? SEVERITY.warn : SEVERITY.info, source: "apiward", code: first.kind, codeDescription: { href: "https://github.com/apiward/apiward/blob/main/docs/breaking-changes.md" }, message: lines.join("\n") };
 }
 
 /** The same file:// URI the engine uses, whatever the editor escapes. Undefined for anything but files. */

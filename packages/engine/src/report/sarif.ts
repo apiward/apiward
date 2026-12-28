@@ -39,7 +39,7 @@ export function formatSarif(result: CheckResult, options: SarifOptions): string 
           driver: {
             name: "apiward",
             version: options.toolVersion,
-            informationUri: "https://github.com/rahuljhs/apiward",
+            informationUri: "https://github.com/apiward/apiward",
             rules: ruleIds.map((id) => {
               const i = rules.get(id) as Issue;
               const { why, howToFix } = advice.get(id) as Advice;

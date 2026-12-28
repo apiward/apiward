@@ -10,7 +10,7 @@
     },
     "contact": {
       "name": "Apiward",
-      "url": "https://github.com/rahuljhs/apiward"
+      "url": "https://github.com/apiward/apiward"
     }
   },
   "servers": [
@@ -1231,7 +1231,7 @@
             "message": "GET /orders has no summary or description",
             "why": "Summaries are what people see in lists of operations, and what they search for.",
             "howToFix": "Add a `summary` that says in a few words what it does, such as \"List the pets of a store\".",
-            "docs": "https://github.com/rahuljhs/apiward/blob/main/packages/format-openapi/src/recommended/README.md#apiwardoperation-description",
+            "docs": "https://github.com/apiward/apiward/blob/main/packages/format-openapi/src/recommended/README.md#apiwardoperation-description",
             "file": "openapi.yaml",
             "line": 6,
             "column": 5,
@@ -1352,7 +1352,7 @@
                 "message": "GET /orders has no summary or description",
                 "why": "Summaries are what people see in lists of operations, and what they search for.",
                 "howToFix": "Add a `summary` that says in a few words what it does, such as \"List the pets of a store\".",
-                "docs": "https://github.com/rahuljhs/apiward/blob/main/packages/format-openapi/src/recommended/README.md#apiwardoperation-description",
+                "docs": "https://github.com/apiward/apiward/blob/main/packages/format-openapi/src/recommended/README.md#apiwardoperation-description",
                 "file": "openapi.yaml",
                 "line": 6,
                 "column": 5,
@@ -1718,7 +1718,7 @@
                 "message": "GET /orders has no summary or description",
                 "why": "Summaries are what people see in lists of operations, and what they search for.",
                 "howToFix": "Add a `summary` that says in a few words what it does, such as \"List the pets of a store\".",
-                "docs": "https://github.com/rahuljhs/apiward/blob/main/packages/format-openapi/src/recommended/README.md#apiwardoperation-description",
+                "docs": "https://github.com/apiward/apiward/blob/main/packages/format-openapi/src/recommended/README.md#apiwardoperation-description",
                 "file": "openapi.yaml",
                 "line": 6,
                 "column": 5,
@@ -1948,7 +1948,7 @@
                   "message": "GET /orders has no summary or description",
                   "why": "Summaries are what people see in lists of operations, and what they search for.",
                   "howToFix": "Add a `summary` that says in a few words what it does, such as \"List the pets of a store\".",
-                  "docs": "https://github.com/rahuljhs/apiward/blob/main/packages/format-openapi/src/recommended/README.md#apiwardoperation-description",
+                  "docs": "https://github.com/apiward/apiward/blob/main/packages/format-openapi/src/recommended/README.md#apiwardoperation-description",
                   "file": "openapi.yaml",
                   "line": 6,
                   "column": 5,
@@ -2173,7 +2173,7 @@
                         "message": "GET /orders has no summary or description",
                         "why": "Summaries are what people see in lists of operations, and what they search for.",
                         "howToFix": "Add a `summary` that says in a few words what it does, such as \"List the pets of a store\".",
-                        "docs": "https://github.com/rahuljhs/apiward/blob/main/packages/format-openapi/src/recommended/README.md#apiwardoperation-description",
+                        "docs": "https://github.com/apiward/apiward/blob/main/packages/format-openapi/src/recommended/README.md#apiwardoperation-description",
                         "file": "openapi.yaml",
                         "line": 6,
                         "column": 5,
@@ -3156,7 +3156,7 @@
                 "source": "recommended",
                 "category": "docs",
                 "why": "Summaries are what people see in lists of operations, and what they search for.",
-                "docs": "https://github.com/rahuljhs/apiward/blob/main/packages/format-openapi/src/recommended/README.md#apiwardoperation-description",
+                "docs": "https://github.com/apiward/apiward/blob/main/packages/format-openapi/src/recommended/README.md#apiwardoperation-description",
                 "formats": [
                   "openapi"
                 ]

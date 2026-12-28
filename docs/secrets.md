@@ -12,7 +12,7 @@ openapi.yaml
   openapi.yaml:8:56  error  This looks like a token in the query of a URL  secrets/url-credentials
 ```
 
-To see it at work, open the sample **Couriers** in the [playground](https://rahuljhs.github.io/apiward/).
+To see it at work, open the sample **Couriers** in the [playground](https://apiward.github.io/apiward/).
 
 - **It looks at every value and name in every file of the API:** examples, defaults, enums, server URLs, descriptions, extensions, GraphQL directives, and also parts that nothing refers to and [decK files](kong.md#plugins-in-a-file-of-their-own). It doesn't look at comments.
 - **A finding never shows the value.** You get the place and the kind, such as "a GitHub personal access token (ghp_…)". The fingerprint is made of the same two, so a baseline has nothing that can be guessed. If a name is a credential, the finding points to the object that it is in, and so do findings below that name. Several of a kind in the same place are numbered. With `--trace`, operations and references that have a credential in a name are left out and only counted.

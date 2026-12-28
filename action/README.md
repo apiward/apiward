@@ -2,7 +2,7 @@
 
 Checks your OpenAPI and GraphQL contracts on pull requests: rule violations, and breaking changes against the base branch. Results go into one pull request comment that is updated on every push, inline annotations, and the job summary.
 
-See it at work on an [example pull request](https://github.com/rahuljhs/apiward-demo/pull/1) that breaks two APIs.
+See it at work on an [example pull request](https://github.com/apiward/apiward-demo/pull/1) that breaks two APIs.
 
 ## Setup
 
@@ -21,7 +21,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: rahuljhs/apiward/action@v0.62
+      - uses: apiward/apiward/action@v0.62
 ```
 
 The default shallow checkout is enough: the Action fetches the base commit itself.

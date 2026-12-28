@@ -44,14 +44,14 @@ npm run release patch               # or minor, major, or a version such as 1.0.
 npm run release patch -- --dry-run  # only show what would change
 ```
 
-Or press the button: Actions → [Start a release](https://github.com/rahuljhs/apiward/actions/workflows/start-release.yml) → Run workflow. It does the same on GitHub, and stops if something else is merged right after the release's pull request.
+Or press the button: Actions → [Start a release](https://github.com/apiward/apiward/actions/workflows/start-release.yml) → Run workflow. It does the same on GitHub, and stops if something else is merged right after the release's pull request.
 
 This sets the version everywhere, runs the checks, and opens a pull request that merges itself when CI passes. [`release.yml`](.github/workflows/release.yml) then tests and builds again, publishes to npm, creates the GitHub release and its tag, moves the `v0.2`-style tag that GitHub Action users follow, and updates the listing in the [MCP registry](https://registry.modelcontextprotocol.io) from `server.json`. Versions with a suffix (`-rc.1`) go to npm's `next` tag, and don't move that tag or change the listing.
 
 npm trusts that workflow file by name ([trusted publishing](https://docs.npmjs.com/trusted-publishers)), so there is no token to store. If a step fails, use "Re-run failed jobs". Renaming the file, the repository or the `npm` environment means setting up the trust again:
 
 ```bash
-npm trust github apiward --file release.yml --repo rahuljhs/apiward --env npm --allow-publish
+npm trust github apiward --file release.yml --repo apiward/apiward --env npm --allow-publish
 ```
 
 ## Automation

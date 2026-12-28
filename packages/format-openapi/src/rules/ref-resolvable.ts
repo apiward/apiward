@@ -61,7 +61,7 @@ export const remoteRefUnchecked: Rule = {
     formats: ["openapi"],
     why: "Remote references are off by default, so the referenced part of the contract was not checked. Enable remote references to check it.",
     howToFix: HOW_TO_FIX["remote-ref-unchecked"] as string,
-    docs: "https://github.com/rahuljhs/apiward/blob/main/docs/configuration.md",
+    docs: "https://github.com/apiward/apiward/blob/main/docs/configuration.md",
   },
   create: (ctx) => ({
     visit: {},

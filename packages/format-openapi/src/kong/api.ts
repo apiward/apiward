@@ -3,7 +3,7 @@ import { get, isArray, isObject, isString, type ApiGraph, type Category, type Do
 import { operationsOf } from "../types.ts";
 import { isExact, isLogin, slug } from "./names.ts";
 
-const DOCS = "https://github.com/rahuljhs/apiward/blob/main/docs/kong.md";
+const DOCS = "https://github.com/apiward/apiward/blob/main/docs/kong.md";
 
 export interface Place {
   readonly doc: Document;

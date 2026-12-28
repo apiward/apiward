@@ -35,7 +35,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # Not "uses: rahuljhs/apiward/action@v0.x": a workflow can't push changes to workflows, so
+      # Not "uses: apiward/apiward/action@v0.x": a workflow can't push changes to workflows, so
       # start-release.yml couldn't update the version here
       - id: latest
         env:

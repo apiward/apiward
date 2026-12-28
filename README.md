@@ -1,6 +1,6 @@
 # Apiward
 
-[![CI](https://github.com/rahuljhs/apiward/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/rahuljhs/apiward/actions/workflows/ci.yml) [![npm](https://img.shields.io/npm/v/apiward)](https://www.npmjs.com/package/apiward) [![License: Apache-2.0](https://img.shields.io/npm/l/apiward)](LICENSE)
+[![CI](https://github.com/apiward/apiward/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/apiward/apiward/actions/workflows/ci.yml) [![npm](https://img.shields.io/npm/v/apiward)](https://www.npmjs.com/package/apiward) [![License: Apache-2.0](https://img.shields.io/npm/l/apiward)](LICENSE)
 
 **Catches API changes that break your clients, before you merge them.** Apiward checks OpenAPI and GraphQL descriptions on every pull request: what a change would break, what is wrong or missing, and whether your team's own rules are kept.
 
@@ -9,7 +9,7 @@
 With [Node.js](https://nodejs.org) 24 or later there is nothing to install. Fetch two versions of a sample API and compare them:
 
 ```bash
-curl -sSfO "https://raw.githubusercontent.com/rahuljhs/apiward/main/packages/web/samples/changes/{old/bookshop-1.4,new/bookshop-1.5}.yaml"
+curl -sSfO "https://raw.githubusercontent.com/apiward/apiward/main/packages/web/samples/changes/{old/bookshop-1.4,new/bookshop-1.5}.yaml"
 npx apiward diff bookshop-1.4.yaml bookshop-1.5.yaml
 ```
 
@@ -29,16 +29,16 @@ Then check your own: `npx apiward check openapi.yaml` says what is wrong and wha
 - **It says what to do.** Each issue names its line, why it matters and the rule behind it. Each breaking change comes with a way to avoid it.
 - **Free and private.** Open source with no runtime dependencies. No account, and your files stay on your machine.
 
-**[Try it in your browser →](https://rahuljhs.github.io/apiward/)** Drop a spec or a whole repo folder, paste one, or open one by URL. It runs entirely on the page; nothing is uploaded.
+**[Try it in your browser →](https://apiward.github.io/apiward/)** Drop a spec or a whole repo folder, paste one, or open one by URL. It runs entirely on the page; nothing is uploaded.
 
-<a href="https://rahuljhs.github.io/apiward/?sample=changes"><picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/rahuljhs/apiward/main/docs/images/playground-dark.png">
-  <img src="https://raw.githubusercontent.com/rahuljhs/apiward/main/docs/images/playground-light.png" alt="The playground compares two versions of a bookshop API and lists four breaking changes, each linked to its line and with advice on how to avoid it">
+<a href="https://apiward.github.io/apiward/?sample=changes"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/apiward/apiward/main/docs/images/playground-dark.png">
+  <img src="https://raw.githubusercontent.com/apiward/apiward/main/docs/images/playground-light.png" alt="The playground compares two versions of a bookshop API and lists four breaking changes, each linked to its line and with advice on how to avoid it">
 </picture></a>
 
-*What would break your clients? [Open this example](https://rahuljhs.github.io/apiward/?sample=changes).*
+*What would break your clients? [Open this example](https://apiward.github.io/apiward/?sample=changes).*
 
-On GitHub, [the Action](action/README.md) runs both checks and [comments on the pull request](https://github.com/rahuljhs/apiward-demo/pull/1). For [other CI systems](docs/ci.md), it is two commands.
+On GitHub, [the Action](action/README.md) runs both checks and [comments on the pull request](https://github.com/apiward/apiward-demo/pull/1). For [other CI systems](docs/ci.md), it is two commands.
 
 **Do you write APIs with an AI agent?** Give it the same checks that CI will run, so that it can correct its work first: `claude mcp add apiward -- npx -y apiward mcp`, or [set up another client](docs/mcp.md).
 

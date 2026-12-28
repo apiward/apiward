@@ -6,7 +6,7 @@ import { costOf, isCut, operationsOfParts, partsOf, partsWithContent, sizeOf } f
 import type { Family } from "./types.ts";
 import { isRepeatKey } from "./repeat-key.ts";
 
-const DOCS = "https://github.com/rahuljhs/apiward/blob/main/docs/agents.md";
+const DOCS = "https://github.com/apiward/apiward/blob/main/docs/agents.md";
 const LONGEST = 64;
 /** A schema with more parts than this isn't judged. */
 const MOST_PARTS = 200;

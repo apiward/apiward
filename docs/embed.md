@@ -2,9 +2,9 @@
 
 Apiward shows an API as documentation in three panels: the operations, what one of them does, and a form that tries it against a mock. It is one file without dependencies, for Swagger 2.0 and OpenAPI 3.0, 3.1 and 3.2.
 
-To see it with your API first, open a description in the [playground](https://rahuljhs.github.io/apiward/?sample=coffee&view=docs) and choose **Docs**, or play with the examples there. **Share link** gives a link to the operation that is open.
+To see it with your API first, open a description in the [playground](https://apiward.github.io/apiward/?sample=coffee&view=docs) and choose **Docs**, or play with the examples there. **Share link** gives a link to the operation that is open.
 
-For a finished page, see the [live example](https://rahuljhs.github.io/apiward-demo/). It is [one HTML file](https://github.com/rahuljhs/apiward-demo/blob/main/index.html), with two versions and a guide, and is published [when the checks pass](https://github.com/rahuljhs/apiward-demo/blob/main/.github/workflows/docs.yml).
+For a finished page, see the [live example](https://apiward.github.io/apiward-demo/). It is [one HTML file](https://github.com/apiward/apiward-demo/blob/main/index.html), with two versions and a guide, and is published [when the checks pass](https://github.com/apiward/apiward-demo/blob/main/.github/workflows/docs.yml).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/docs-dark.png">
@@ -38,7 +38,7 @@ All you need is a page and a description. Save this as `index.html` in a new fol
 Then get an example, or put your own `openapi.yaml` next to the page, and start a web server in that folder:
 
 ```bash
-curl -o openapi.yaml https://raw.githubusercontent.com/rahuljhs/apiward/main/packages/web/samples/coffee-3.1.yaml
+curl -o openapi.yaml https://raw.githubusercontent.com/apiward/apiward/main/packages/web/samples/coffee-3.1.yaml
 python3 -m http.server 8123 --bind 127.0.0.1
 ```
 
@@ -222,7 +222,7 @@ For links that name the version too, use this script in [a page of its own](#a-p
 </script>
 ```
 
-Try it in the [playground](https://rahuljhs.github.io/apiward/?sample=versions&view=docs), with the two versions of a small API.
+Try it in the [playground](https://apiward.github.io/apiward/?sample=versions&view=docs), with the two versions of a small API.
 
 ## A collection for Postman or Bruno
 

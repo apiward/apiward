@@ -27,12 +27,12 @@ the fix probably goes.
 
 | Fixed in | Issue | Found by |
 |---|---|---|
-| 0.58.0 | `apiward diff` took several times as long for a chain of schemas that was twice as long, and ran out of memory if each had a change | [#260](https://github.com/rahuljhs/apiward/issues/260) |
-| 0.58.0 | `apiward check` took a minute for 5,000 findings below a name with 100,000 characters | [#260](https://github.com/rahuljhs/apiward/issues/260) |
-| 0.58.0 | `apiward diff` stopped with "Maximum call stack size exceeded" for a chain of 1,000 schemas under `not` or another condition | [#258](https://github.com/rahuljhs/apiward/issues/258) |
-| 0.58.0 | A valid OpenAPI 3.1 schema with 200 levels got a `schema-valid` error, because it wasn't checked to its end | [#257](https://github.com/rahuljhs/apiward/issues/257) |
-| 0.57.0 | `apiward.lock` didn't notice changes in modules, folders and rulesets that a pack from npm refers to, so a changed package could turn rules off | [#264](https://github.com/rahuljhs/apiward/issues/264) |
-| 0.57.0 | `apiward diff` compared only the first `multipleOf` of several in an `allOf` | [#259](https://github.com/rahuljhs/apiward/issues/259) |
+| 0.58.0 | `apiward diff` took several times as long for a chain of schemas that was twice as long, and ran out of memory if each had a change | [#260](https://github.com/apiward/apiward/issues/260) |
+| 0.58.0 | `apiward check` took a minute for 5,000 findings below a name with 100,000 characters | [#260](https://github.com/apiward/apiward/issues/260) |
+| 0.58.0 | `apiward diff` stopped with "Maximum call stack size exceeded" for a chain of 1,000 schemas under `not` or another condition | [#258](https://github.com/apiward/apiward/issues/258) |
+| 0.58.0 | A valid OpenAPI 3.1 schema with 200 levels got a `schema-valid` error, because it wasn't checked to its end | [#257](https://github.com/apiward/apiward/issues/257) |
+| 0.57.0 | `apiward.lock` didn't notice changes in modules, folders and rulesets that a pack from npm refers to, so a changed package could turn rules off | [#264](https://github.com/apiward/apiward/issues/264) |
+| 0.57.0 | `apiward diff` compared only the first `multipleOf` of several in an `allOf` | [#259](https://github.com/apiward/apiward/issues/259) |
 | 0.53.0 | A GraphQL description with 200,000 empty lines took 14 seconds to read | The review of #212 |
 | 0.53.0 | A GraphQL schema with thousands of nested lists, in a type or a default value, crashed Apiward instead of being reported | Hostile input tests for #212 |
 | 0.53.0 | `apiward/likely-typo` took 20 seconds for a schema that requires 5,000 names and has 5,000 other properties | A hostile input test for #187 |
@@ -41,10 +41,10 @@ the fix probably goes.
 | 0.50.1 | A rule with `function: schema` and its own `message` said that a value was wrong when the schema only took too long to check | The same |
 | 0.50.0 | A `pattern` such as `^(a+)+$` could keep `check` or the mock busy for hours, and `serve` until its time limit | The limit on the steps of a validation |
 | 0.49.1 | Schemas that refer to the next one twice took twice as long at each level, so a small file could keep `check` or the mock busy for hours, and `serve` until its time limit | Review of the fix for #125 |
-| 0.45.0 | A `pattern` that isn't a regular expression wasn't reported, made `examples-valid` crash when there was an example, and gave the mock's callers a 500 and then a wrong 422 | [#125](https://github.com/rahuljhs/apiward/issues/125) |
+| 0.45.0 | A `pattern` that isn't a regular expression wasn't reported, made `examples-valid` crash when there was an example, and gave the mock's callers a 500 and then a wrong 422 | [#125](https://github.com/apiward/apiward/issues/125) |
 | 0.43.0 | OpenAPI 3.1: references that are relative to an `$id` weren't followed, and `$ref: "#"` below one meant the whole file | Review of 0.42.0 |
-| 0.43.0 | `ctx.resolve` in a TypeScript rule found other files only if another rule had selected something in them | [#108](https://github.com/rahuljhs/apiward/issues/108) |
-| 0.43.0 | A rule whose `match()` or `search()` pattern can't work selected nothing, without saying why | [#109](https://github.com/rahuljhs/apiward/issues/109) |
+| 0.43.0 | `ctx.resolve` in a TypeScript rule found other files only if another rule had selected something in them | [#108](https://github.com/apiward/apiward/issues/108) |
+| 0.43.0 | A rule whose `match()` or `search()` pattern can't work selected nothing, without saying why | [#109](https://github.com/apiward/apiward/issues/109) |
 | 0.42.0 | OpenAPI: `apiward diff` reported a new `anyOf` of `required` lists as breaking when the schema already required one of them (`label` that becomes `subject` or `label`) | A test with real agents: they weakened a correct schema because of it |
 | 0.42.0 | OpenAPI: `apiward diff` didn't compare the responses of webhooks and callbacks | Adding callbacks |
 | 0.42.0 | OpenAPI: `apiward diff` took `oneOf: [{ type: integer }, { type: number }]` for a list of types, although it refuses integers | A test of 0.41.0 |

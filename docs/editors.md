@@ -10,7 +10,7 @@ Install [Apiward from the Marketplace](https://marketplace.visualstudio.com/item
 code --install-extension apiward.apiward-vscode
 ```
 
-Each [release](https://github.com/rahuljhs/apiward/releases) also has the same extension as `apiward-vscode.vsix`, for computers without access to the Marketplace.
+Each [release](https://github.com/apiward/apiward/releases) also has the same extension as `apiward-vscode.vsix`, for computers without access to the Marketplace.
 
 It needs nothing else: Apiward is inside it and runs on VS Code's own Node.js.
 
