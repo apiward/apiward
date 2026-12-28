@@ -189,7 +189,7 @@ dialog input[type=url] { width: 100%; font: inherit; padding: 6px 8px; border: 1
 @media (max-width: 600px) {
   .topbar { padding: 6px 10px; }
   .topbar .light, .topbar .guide, .statusbar .where, .topbar .label { display: none; }
-  .brand > :not(.logo) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .brand > :not(.home), .brand .home > :not(.logo) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .topbar .spacer { display: none; }
   .topbar .select { order: 1; flex: 1 0 100%; }
   .topbar .modes { flex: 1 0 auto; }

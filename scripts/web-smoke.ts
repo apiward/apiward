@@ -341,6 +341,7 @@ paths:
   })`);
   const apart = phone.panes.every(([top = 0], i) => i === 0 || top >= (phone.panes[i - 1]?.[1] ?? 0));
   expect(phone.panes.length === 3 && apart && phone.first[0] === phone.first[1] && phone.wide.length === 0, "shows everything below each other on a phone", JSON.stringify(phone));
+  expect(await evaluate<boolean>("(e => { const r = e.getBoundingClientRect(); return r.width > 10 && document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === e; })(document.querySelector('.brand .home .logo'))"), "the logo leads to the homepage on a phone too");
   await shot("1-phone");
   const top = await evaluate<{ rows: number; rules: number }>("(() => { const seen = [...document.querySelectorAll('.topbar button, .topbar select')].map((e) => e.getBoundingClientRect()).filter((b) => b.width > 1); return { rows: new Set(seen.map((b) => Math.round((b.top + b.height / 2) / 12))).size, rules: document.getElementById('ruleset').getBoundingClientRect().width }; })()");
   expect(top.rows <= 2 && top.rules > 200, "on a phone, the header has two rows at most, and the rules can be read", JSON.stringify(top));
