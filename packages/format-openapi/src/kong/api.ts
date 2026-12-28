@@ -1,9 +1,8 @@
 /** What the Kong rules share: the description as decK reads it, and what decK makes of it. */
-import { get, isArray, isObject, isString, type ApiGraph, type Category, type Document, type Fix, type Node, type PointerSegment, type Rule, type RuleContext, type Severity } from "@apiward/engine";
+import { guide, get, isArray, isObject, isString, type ApiGraph, type Category, type Document, type Fix, type Node, type PointerSegment, type Rule, type RuleContext, type Severity } from "@apiward/engine";
 import { operationsOf } from "../types.ts";
 import { isExact, isLogin, slug } from "./names.ts";
 
-const DOCS = "https://github.com/apiward/apiward/blob/main/docs/kong.md";
 
 export interface Place {
   readonly doc: Document;
@@ -27,7 +26,7 @@ type Run = (api: Api) => void;
 
 export function rule(name: string, category: Category, severity: Severity, why: string, howToFix: string, run: Run): Rule {
   return {
-    meta: { id: `kong/${name}`, category, severity, formats: ["openapi"], why, howToFix, docs: `${DOCS}#kong${name}` },
+    meta: { id: `kong/${name}`, category, severity, formats: ["openapi"], why, howToFix, docs: guide("kong", `kong${name}`) },
     create: (ctx) => ({
       visit: {},
       end: () => {

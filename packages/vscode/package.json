@@ -10,7 +10,7 @@
   "main": "./vscode/src/extension.js",
   "icon": "media/icon.png",
   "repository": { "type": "git", "url": "https://github.com/apiward/apiward.git" },
-  "homepage": "https://github.com/apiward/apiward/blob/main/docs/editors.md",
+  "homepage": "https://apiward.github.io/apiward/guides/editors.html",
   "bugs": { "url": "https://github.com/apiward/apiward/issues" },
   "categories": ["Linters", "Programming Languages"],
   "keywords": ["openapi", "swagger", "graphql", "api", "contract", "lint"],

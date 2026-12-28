@@ -3,17 +3,17 @@
  * kind, and never what it is: reports, baselines and logs are read by more people than the description. The fingerprint
  * is made of the same, as a hash of a short password can be guessed.
  */
+import { guide } from "../guide.ts";
 import type { Rule, RuleContext, RuleMeta } from "../rules.ts";
 import { Effort } from "../schema/index.ts";
 import { matches } from "../schema/match.ts";
 import type { SecretRule } from "./formats.ts";
 import { hiddenNames, hideNames, numbering, safePointer, secretsIn, textsOf, whereIs, type FoundSecret } from "./scan.ts";
 
-const DOCS = "https://github.com/apiward/apiward/blob/main/docs/secrets.md";
 const REPLACE = "Revoke it where it was made, as everyone who could read this file may have it, also in the history of git. Then write a placeholder here, such as";
 
 const rule = (name: SecretRule, severity: "error" | "warn", why: string, howToFix: string): Rule => {
-  const meta: RuleMeta = { id: `secrets/${name}`, category: "security", severity, why, howToFix, docs: `${DOCS}#secrets${name}` };
+  const meta: RuleMeta = { id: `secrets/${name}`, category: "security", severity, why, howToFix, docs: guide("secrets", `secrets${name}`) };
   return {
     meta,
     readsCompanions: true,
@@ -55,7 +55,7 @@ const rules: readonly Rule[] = [
 export const secretRules = (): readonly Rule[] => rules;
 
 /** What a rule with `secret` says, unless it has texts of its own. */
-export const OWN_SECRET = { why: "Whoever reads this description can use what it gives access to.", howToFix: `${REPLACE} \`<token>\`.`, docs: `${DOCS}#tokens-of-your-own` } as const;
+export const OWN_SECRET = { why: "Whoever reads this description can use what it gives access to.", howToFix: `${REPLACE} \`<token>\`.`, docs: guide("secrets", "tokens-of-your-own") } as const;
 
 /** For one text, and for all of an API: the expression can come from a rule pack, and the texts are others' work. */
 const MOST_FOR_ONE = 5_000_000;

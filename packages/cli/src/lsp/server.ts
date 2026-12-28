@@ -1,7 +1,7 @@
 import { basename, dirname } from "node:path";
 import type { Readable, Writable } from "node:stream";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { at, check, decodePointer, describeExpired, editFor, fixesFor, get, getEntry, HostError, isString, positionAt, type ApiConfig, type ApiGraph, type ApiSpec, type Change, type CheckOptions, type Document, type FormatPack, type Host, type Issue, type Node, type Place, type Position, type ProjectConfig, type RuleMeta, type Target } from "@apiward/engine";
+import { guide, at, check, decodePointer, describeExpired, editFor, fixesFor, get, getEntry, HostError, isString, positionAt, type ApiConfig, type ApiGraph, type ApiSpec, type Change, type CheckOptions, type Document, type FormatPack, type Host, type Issue, type Node, type Place, type Position, type ProjectConfig, type RuleMeta, type Target } from "@apiward/engine";
 import { openapiPack } from "@apiward/format-openapi";
 import { ConfigProblem, findConfig, readConfig, type ProjectRun } from "../project.ts";
 import { builtInRules, host as disk, notesOf, packs, prepare, today, VERSION, withProjectRules, type View } from "../runner.ts";
@@ -694,7 +694,7 @@ function changeDiagnostic(changes: readonly Change[], range: LspRange, base: str
   if (changes.length > MAX_LISTED) lines.push(`and ${changes.length - MAX_LISTED} more`);
   lines.push(first.why, ...(first.instead !== undefined ? [`Instead: ${first.instead}`] : []), `Compared with ${base}.`);
   if (first.fails && api !== undefined && changes.length === 1) lines.push(`If it is intended, add to .apiward/waivers.yaml:\n- { change: ${first.kind}, api: ${api}, subject: ${JSON.stringify(first.subject)}, reason: "…" }`);
-  return { range, severity: first.fails ? SEVERITY.warn : SEVERITY.info, source: "apiward", code: first.kind, codeDescription: { href: "https://github.com/apiward/apiward/blob/main/docs/breaking-changes.md" }, message: lines.join("\n") };
+  return { range, severity: first.fails ? SEVERITY.warn : SEVERITY.info, source: "apiward", code: first.kind, codeDescription: { href: guide("breaking-changes") }, message: lines.join("\n") };
 }
 
 /** The same file:// URI the engine uses, whatever the editor escapes. Undefined for anything but files. */

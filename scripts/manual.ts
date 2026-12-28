@@ -11,8 +11,8 @@ const menu = (current?: string) => `<nav aria-label="Commands"><ul>
 ${[entry("index.html", "Overview", current === undefined), ...Object.keys(COMMANDS).map((name) => entry(fileOf(name), `<code>${esc(name)}</code>`, name === current))].join("\n")}
 </ul></nav>`;
 const footer = (version: string, command = "") => `Made from the newest code. The last release is ${esc(version)}, and something new here can come with the next one. What your version has: <code>apiward ${command === "" ? "" : `${esc(command)} `}--help</code>`;
-/** The address of a guide in docs/. */
-const guideAt = (file: string) => `../guides/${file.replace(/\.md(?=#|$)/, ".html")}`;
+/** From here: "../guides/configuration.html#waivers". */
+const guideAt = (guide: string) => `../guides/${guide.replace(/(?=#|$)/, ".html")}`;
 
 const exits = (exit: string) => `<ul class="exits">
 ${exit.split(" · ").map((e) => `<li>${flow(e).replace(/^(\d+)/, "<code>$1</code>")}</li>`).join("\n")}

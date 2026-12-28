@@ -1,3 +1,4 @@
+import { guide } from "@apiward/engine";
 import { existsSync, glob } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -307,7 +308,7 @@ function asGlob(files: readonly string[], all: readonly string[]): readonly stri
 
 export function starterConfig(found: readonly DiscoveredApi[], packs: readonly string[] = ["apiward:recommended"]): string {
   const lines = [
-    "# Apiward project configuration: https://github.com/apiward/apiward/blob/main/docs/configuration.md",
+    `# Apiward project configuration: ${guide("configuration")}`,
     "# yaml-language-server: $schema=https://cdn.jsdelivr.net/npm/apiward/schema/config-v1.json",
     "extends:",
     ...packs.map((p) => `  - ${p}`),

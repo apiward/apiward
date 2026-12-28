@@ -1,12 +1,11 @@
 /** `apiward:agents`: rules for APIs whose operations become the tools of AI agents. */
-import { encodePointer, FACTOR, FACTORS, get, isArray, isCurrencyName, isMoneyName, isObject, isString, isUnitName, LIMITS, MEASURES, namesCurrency, namesUnit, saysCurrency, saysNotMoney, saysUnit, SIZES, words, type Category, type Node, type Rule, type RuleContext, type SeveritySetting } from "@apiward/engine";
+import { guide, encodePointer, FACTOR, FACTORS, get, isArray, isCurrencyName, isMoneyName, isObject, isString, isUnitName, LIMITS, MEASURES, namesCurrency, namesUnit, saysCurrency, saysNotMoney, saysUnit, SIZES, words, type Category, type Node, type Rule, type RuleContext, type SeveritySetting } from "@apiward/engine";
 import { child, entries, follow, text, type Place } from "./kong/api.ts";
 import { perSecond } from "./retry.ts";
 import { costOf, isCut, operationsOfParts, partsOf, partsWithContent, sizeOf } from "./path-item.ts";
 import type { Family } from "./types.ts";
 import { isRepeatKey } from "./repeat-key.ts";
 
-const DOCS = "https://github.com/apiward/apiward/blob/main/docs/agents.md";
 const LONGEST = 64;
 /** A schema with more parts than this isn't judged. */
 const MOST_PARTS = 200;
@@ -39,7 +38,7 @@ type Answer = boolean | undefined;
 
 function rule(name: string, category: Category, severity: SeveritySetting, why: string, howToFix: string, run: (api: Api) => void): (family: Family) => Rule {
   return (family) => ({
-    meta: { id: `agents/${name}`, category, severity, formats: ["openapi"], why, howToFix, docs: `${DOCS}#agents${name}` },
+    meta: { id: `agents/${name}`, category, severity, formats: ["openapi"], why, howToFix, docs: guide("agents", `agents${name}`) },
     create: (ctx) => ({
       visit: {},
       end: () => {

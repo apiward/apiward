@@ -5,7 +5,7 @@ const place = { file: "openapi.yaml", line: 8, column: 46, pointer: "/paths/~1or
 const operation = { file: "openapi.yaml", line: 6, column: 5, pointer: "/paths/~1orders/get" };
 const rules = { revision: "6b24d9321c7b", ruleset: null };
 const limit = { kind: "constraint-tightened", class: "breaking", message: 'The maximum of the query parameter "limit" of GET /orders was lowered from 100 to 50', subject: "GET /orders query limit" };
-const docs = "https://github.com/apiward/apiward/blob/main/packages/format-openapi/src/recommended/README.md#apiwardoperation-description";
+const docs = "https://apiward.github.io/apiward/guides/recommended.html#apiwardoperation-description";
 
 const issue = {
   rule: "apiward/operation-description",

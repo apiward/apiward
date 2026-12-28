@@ -1,5 +1,5 @@
 import { HOW_TO_FIX } from "./advice.ts";
-import { at, closest, encodePointer, decodePointer, get, isObject, type Document, type Fix, type PointerSegment, type Rule } from "@apiward/engine";
+import { guide, at, closest, encodePointer, decodePointer, get, isObject, type Document, type Fix, type PointerSegment, type Rule } from "@apiward/engine";
 import { isOpenApiGraph, lacksFile, isUnchecked, refDocumentUri, splitRef } from "../assemble.ts";
 import type { Family } from "../types.ts";
 import { complianceMeta } from "./meta.ts";
@@ -61,7 +61,7 @@ export const remoteRefUnchecked: Rule = {
     formats: ["openapi"],
     why: "Remote references are off by default, so the referenced part of the contract was not checked. Enable remote references to check it.",
     howToFix: HOW_TO_FIX["remote-ref-unchecked"] as string,
-    docs: "https://github.com/apiward/apiward/blob/main/docs/configuration.md",
+    docs: guide("configuration"),
   },
   create: (ctx) => ({
     visit: {},

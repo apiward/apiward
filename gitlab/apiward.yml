@@ -7,7 +7,7 @@
 #
 #   apiward: { stage: verify, image: node:24 }
 #
-# Guide: https://github.com/apiward/apiward/blob/main/docs/ci.md#gitlab-ci
+# Guide: https://apiward.github.io/apiward/guides/ci.html#gitlab-ci
 
 # Here and not in the job, so that the variables of your .gitlab-ci.yml win
 variables:
