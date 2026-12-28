@@ -110,6 +110,13 @@ describe("the guides", () => {
     for (const file of guides.keys()) assert.ok(about(file), file);
   });
 
+  it("have names in the menu that fit on one line", () => {
+    const menu = /<nav aria-label="Guides">([^]*?)<\/nav>/.exec(guides.get("index.html") ?? "")?.[1] ?? "";
+    const names = [...menu.matchAll(/<(?:a|h2)[^>]*>([^<]*)</g)].map((m) => m[1] as string);
+    assert.ok(names.length > 25, String(names.length));
+    assert.deepEqual(names.filter((name) => name.length > 20), [], "use a shorter name in docs/README.md, and say the rest behind it");
+  });
+
   it("show all that the Markdown has", () => {
     for (const [file, html] of guides) {
       const text = readFileSync(new URL(`../../docs/${file === "index.html" ? "README" : file.replace(".html", "")}.md`, import.meta.url), "utf8").replace(/\r\n/g, "\n");

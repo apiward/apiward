@@ -210,7 +210,7 @@ It runs both checks and writes one comment if something fails or the contract ch
 | Test the API at the limits of its contract | `npx apiward cases openapi.yaml` | [Test cases](cases.md) |
 | See which operations are public | `npx apiward access openapi.yaml` | [Who can call what](access.md) |
 | See whether what you publish is what you reviewed | `npx apiward drift https://api.example.com/openapi.json openapi.yaml` | [What is published](drift.md) |
-| Show the API to its readers | | [Documentation in your pages](embed.md) |
+| Show the API to its readers | | [Embedded docs](embed.md) |
 | Turn your API style guide into rules | `npx apiward rules test` | [Writing rules](rules.md) |
 | Use or convert a Spectral ruleset | `npx apiward import spectral` | [Spectral rulesets](from-spectral.md) |
 | Look up a field of `.apiward.yaml` | | [Configuration](configuration.md) |

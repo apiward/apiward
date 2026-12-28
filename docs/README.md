@@ -26,7 +26,7 @@ Apiward checks API descriptions, OpenAPI and GraphQL: whether they are correct, 
 - [Mocks](mock.md): a server that answers as your OpenAPI description says
 - [Verify a running API](verify.md): does it do what its contract says? With recorded traffic, or a proxy for your tests
 - [Test cases](cases.md): requests at the limits of a contract, to test an API with
-- [Documentation in your pages](embed.md): your API in three panels, with a mock to try it
+- [Embedded docs](embed.md): your API in a page of yours, in three panels, with a mock to try it
 
 ## Release and retire
 
@@ -50,7 +50,7 @@ Apiward checks API descriptions, OpenAPI and GraphQL: whether they are correct, 
 - **[Manual](https://apiward.github.io/apiward/manual/)**: every command, with its options, examples and exit codes
 - [Configuration](configuration.md): every field of `.apiward.yaml`, rule sets, waivers and baselines
 - [Recommended rules](recommended.md): what each one finds and why, and how to turn it off
-- [Built-in rules and breaking-change kinds](reference.md), generated from the code
+- [Rules and changes](reference.md): the built-in rules and the kinds of breaking changes, generated from the code
 - [GitHub Action inputs and outputs](../action/README.md)
 - [Known bugs](https://github.com/apiward/apiward/issues?q=is%3Aissue+is%3Aopen+label%3Abug), on GitHub, with what to do until they are fixed
 
