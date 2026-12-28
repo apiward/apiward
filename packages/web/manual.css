@@ -8,6 +8,8 @@
   --accent: light-dark(#2f5fd0, #7aa2ff);
   --accent-soft: light-dark(#e6edfb, #1f2a44);
   --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --width: 1100px;
+  --edge: 24px;
   color-scheme: light dark;
 }
 * { box-sizing: border-box; }
@@ -17,16 +19,17 @@ a:hover { text-decoration: underline; }
 code { font-family: var(--mono); font-size: .875em; }
 .skip { position: absolute; left: -999px; }
 .skip:focus { left: 8px; top: 8px; padding: 4px 10px; background: var(--bg); }
-header { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 24px; padding: 12px 24px; border-bottom: 1px solid var(--border); }
+header { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 24px; padding: 12px max(var(--edge), calc((100% - var(--width)) / 2 + var(--edge))); border-bottom: 1px solid var(--border); }
 .brand, .brand a { color: var(--text); font-weight: 700; }
 .brand span { color: var(--muted); font-weight: 400; }
 .links { display: flex; gap: 16px; }
-.columns { display: grid; grid-template-columns: 220px minmax(0, 1fr); max-width: 1100px; margin: 0 auto; }
+.columns { display: grid; grid-template-columns: 220px minmax(0, 1fr); max-width: var(--width); margin: 0 auto; }
+/* The text of the links is below the name in the header; the mark of the open page is wider. */
 nav { padding: 24px 12px; border-right: 1px solid var(--border); }
 nav ul { margin: 0; padding: 0; list-style: none; }
 nav a { display: block; padding: 3px 12px; border-radius: 6px; color: var(--text); }
 nav a[aria-current] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
-main { padding: 24px 40px 48px; }
+main { padding: 24px var(--edge) 48px 40px; }
 h1 { margin: 0; font-size: 28px; line-height: 1.3; }
 h2 { margin: 36px 0 12px; font-size: 20px; }
 .short { margin: 8px 0 20px; color: var(--muted); font-size: 18px; }
@@ -34,12 +37,12 @@ pre { margin: 0 0 16px; padding: 12px 16px; overflow-x: auto; background: var(--
 dl { margin: 0; }
 dt { overflow-wrap: anywhere; }
 dt:target { background: var(--accent-soft); }
-dd { margin: 0 0 14px 24px; }
+dd { margin: 2px 0 16px; }
 .what { margin: 0 0 6px; }
 .exits { padding: 0; list-style: none; }
 footer { margin-top: 40px; padding-top: 16px; border-top: 1px solid var(--border); color: var(--muted); font-size: 14px; }
 @media (max-width: 700px) {
   .columns { display: flex; flex-direction: column-reverse; }
   nav { border-right: 0; border-top: 1px solid var(--border); }
-  main { padding: 20px 20px 32px; }
+  main { padding: 20px var(--edge) 32px; }
 }

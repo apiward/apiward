@@ -507,6 +507,15 @@ paths:
   expect(await evaluate<boolean>("document.getElementById('tab-changes').hidden && document.getElementById('tab-problems').getAttribute('aria-selected') === 'true'"), "checking hides the comparison");
   await evaluate("document.getElementById('mode-compare').click()");
   await waitFor(`${tab} === 'Breaking changes (4)'`, "the comparison to come back");
+  // The header of the other pages ends where their text does, however wide the window is
+  for (const [path, below] of [["", "h1"], ["manual/check.html", "nav a"]] as const) for (const width of [390, 1200, 2000]) {
+    await s("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: width < 700 });
+    await s("Page.navigate", { url: `${site}/${path}` });
+    await waitFor(`location.pathname.endsWith(${JSON.stringify(`/${path}`)}) && document.readyState === 'complete' && document.querySelector('footer') !== null`, path);
+    const lines = await evaluate<number[]>(`['.brand', ${JSON.stringify(below)}].map(q => { const r = document.createRange(); r.selectNodeContents(document.querySelector(q)); return Math.round(r.getBoundingClientRect().left); }).concat(document.documentElement.scrollWidth - innerWidth)`);
+    expect(lines[0] === lines[1] && (lines[2] ?? 1) <= 0, `/${path} is in line with its header at ${width}`, lines.join());
+  }
+  await s("Emulation.clearDeviceMetricsOverride");
   await s("Page.navigate", { url: `${site}/?sample=changes` }); // the playground's address until 0.62.2: the homepage passes it on
   await waitFor(`${tab} === 'Breaking changes (4)'`, "a link to the example");
   expect(true, "a link can open the example");
