@@ -156,6 +156,25 @@ export function serverUrl(places: Places, server: Place): string {
   return url;
 }
 
+export const serversOf = (places: Places, owner: Place): string[] => places.list(owner, "servers").map((server) => serverUrl(places, server));
+
+/** The servers of an operation, or of the first part of its path that has some. Read once for each path and part: thousands of operations can share them. */
+export function ownServers(places: Places): (operation: Place, items: readonly Place[]) => readonly string[] | undefined {
+  const ofParts = new Map<Place, readonly string[]>();
+  const ofPaths = new Map<readonly Place[], readonly string[] | undefined>();
+  const ofPart = (part: Place) => {
+    const servers = ofParts.get(part) ?? serversOf(places, part);
+    ofParts.set(part, servers);
+    return servers;
+  };
+  return (operation, items) => {
+    const own = serversOf(places, operation);
+    if (own.length > 0) return own;
+    if (!ofPaths.has(items)) ofPaths.set(items, items.map(ofPart).find((servers) => servers.length > 0));
+    return ofPaths.get(items);
+  };
+}
+
 /** Also numbers: a version such as 1.0 is often without quotes. */
 export function written(place: Place | undefined, key: string): string | undefined {
   const v = isObj(place?.value) ? place.value[key] : undefined;

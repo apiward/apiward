@@ -71,6 +71,8 @@ They can be combined: `Prefer: code=404, example=gone`. If you ask for an error 
 
 The `Accept` header chooses the media type.
 
+If a path has a `$ref` and more next to it, the mock has the operations and parameters of both. [What is next to the `$ref` comes first](breaking-changes.md).
+
 ## Test retries
 
 What does a client do when it gets no answer? If it sends the request again without the same `Idempotency-Key`, things are ordered or paid twice. With `Prefer: no-answer`, the mock checks the request, and then closes the connection without an answer.

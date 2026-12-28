@@ -34,6 +34,20 @@ describe("text made to be slow: what recorded traffic uses", () => {
     observe("a net of schemas", await read(paths, schemas({ x: { type: "string" } })), await read(paths, schemas({})), list(n, (i) => exchange(`/p${i}`, '{"p1":{"p2":{"x":"1"}}}')));
   });
 
+  it("what traffic uses: thousands of operations behind chains of references that all have parameters", async () => {
+    const responses = { 200: { description: "" } };
+    const items = Object.fromEntries(list(32, (i) => [`I${i}`, i === 31 ? { get: { responses }, additionalOperations: Object.fromEntries(list(1000, (k) => [`M${k}`, { responses }])) } : { $ref: `#/components/pathItems/I${i + 1}`, parameters: [{ name: `p${i}`, in: "query", schema: ref("S") }] }]));
+    const graph = await openapiPack.assemble("mem:///a.json", new MemoryHost({ "mem:///a.json": JSON.stringify({ openapi: "3.2.0", info: { title: "A", version: "1" }, paths: Object.fromEntries(list(500, (i) => [`/p${i}`, { $ref: "#/components/pathItems/I0" }])), components: { pathItems: items, schemas: { S: { type: "string" } } } }) }));
+    const traffic = openapiPack.traffic!(graph, "3.2.0");
+    const check = new TrafficCheck(graph, traffic);
+    const usage = (check.usage = traffic.usage!());
+    sortTraffic([{ ...exchange("/p1", ""), query: "p1=a" }], [{ id: "a", version: "3.2.0", pack: openapiPack, graph, check }], undefined);
+    // Without diffApis, which has a limit for such paths
+    const before = graph.resolve(graph.entry!, "#/components/schemas/S")!;
+    const observed = quick("a chain of path items", () => usage.observed({ kind: "type-changed", direction: "input", subject: "", message: "", before }, []), 5000);
+    assert.equal(observed?.status, "seen");
+  });
+
   it("what traffic uses: bodies and schemas with very many parts", async () => {
     const x = (more: boolean) => (more ? { x: { type: "string" } } : {});
     const schemas = (more: boolean) => ({

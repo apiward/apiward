@@ -61,19 +61,21 @@ export class RequestCheck {
   /** Names in the query that are for the mock. */
   private readonly reserved: readonly string[];
 
-  constructor(places: Places, family: Family, item: Place, operation: Place, reserved = PREFERENCES) {
+  /** `items`: the parts of the path item. The first one that has a parameter counts. */
+  constructor(places: Places, family: Family, items: readonly Place[], operation: Place, reserved = PREFERENCES) {
     this.reserved = reserved;
     this.places = places;
     this.family = family;
     this.operation = operation;
+    const lists = [...items.toReversed(), operation].map((owner) => places.list(owner, "parameters").map((place) => ({ place, name: text(place, "name") ?? "", in: text(place, "in") ?? "" })));
+    // Swagger 2.0: there is one body, whatever its name is, or a form. The nearest list with one of them says which
+    const isSent = (p: Parameter) => p.in === "body" || p.in === "formData";
+    const nearest = lists.findLast((list) => list.some(isSent));
+    const sentIn = nearest?.some((p) => p.in === "body") ? "body" : "formData";
+    // There is only one body and one whole query, and their names are never sent
+    const keyOf = (p: Parameter) => (p.in === "body" || p.in === "querystring" ? p.in : `${p.in} ${p.in === "header" ? p.name.toLowerCase() : p.name}`);
     const all = new Map<string, Parameter>();
-    for (const owner of [item, operation]) {
-      for (const place of places.list(owner, "parameters")) {
-        const name = text(place, "name") ?? "";
-        const where = text(place, "in") ?? "";
-        all.set(`${where} ${where === "header" ? name.toLowerCase() : name}`, { place, name, in: where });
-      }
-    }
+    for (const list of lists) for (const p of list) if (!isSent(p) || p.in === sentIn || list === nearest) all.set(keyOf(p), p);
     this.parameters = [...all.values()].filter((p) => !(p.in === "header" && /^(?:accept|content-type|authorization)$/i.test(p.name)));
     if (family === "2.0") {
       const sent = this.parameters.find((p) => p.in === "body");
