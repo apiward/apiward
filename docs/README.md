@@ -51,7 +51,7 @@ Apiward checks API descriptions, OpenAPI and GraphQL: whether they are correct, 
 - [Configuration](configuration.md): every field of `.apiward.yaml`, rule sets, waivers and baselines
 - [Built-in rules and breaking-change kinds](reference.md), generated from the code
 - [GitHub Action inputs and outputs](../action/README.md)
-- [Known issues](known-issues.md)
+- [Known bugs](https://github.com/apiward/apiward/issues?q=is%3Aissue+is%3Aopen+label%3Abug), on GitHub, with what to do until they are fixed
 
 ## How Apiward is designed
 

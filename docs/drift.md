@@ -99,4 +99,4 @@ The value itself can't be given as an option, because others on the computer can
 
 The published one then has their content in the place of the references, or in its components. That is the same, whatever the components are called there.
 
-Names count in one case: a `discriminator` without a `mapping`. Clients send the names of the schemas there, so those of the variants in `oneOf` and `anyOf` are compared. Names of schemas that only extend the parent with `allOf` [aren't compared yet](known-issues.md), so give such a discriminator a `mapping`.
+Names count in one case: a `discriminator` without a `mapping`. Clients send the names of the schemas there, so those of the variants in `oneOf` and `anyOf` are compared. Names of schemas that only extend the parent with `allOf` [aren't compared yet](https://github.com/apiward/apiward/issues/293), so give such a discriminator a `mapping`.
