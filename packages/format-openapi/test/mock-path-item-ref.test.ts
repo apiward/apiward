@@ -40,8 +40,30 @@ describe("a path item with a $ref and more next to it", () => {
   });
 
   it("keeps what is there if the reference leads nowhere, and an empty operation hides nothing", async () => {
-    const ask = await mockOf({ "/p": { $ref: "no.json", get: says("1") }, "/n": { $ref: "no.json" }, "/e": { $ref: "x.json", get: null } }, { "x.json": { get: says("2", 201) } });
+    const ask = await mockOf({ "/p": { $ref: "no.json", get: says("1") }, "/n": { $ref: "no.json" }, "/e": { $ref: "x.json", get: null }, "/alone": { $ref: "empty.json" }, "/mark": { $ref: "empty.json", "x-a": 1 }, "/here": { get: null } }, { "x.json": { get: says("2", 201) }, "empty.json": { get: null } });
     assert.deepEqual([ask("GET", "/p"), ask("GET", "/n"), ask("GET", "/e")], [200, 404, 201]);
+    assert.deepEqual([ask("POST", "/here"), ask("POST", "/alone"), ask("POST", "/mark")], ["GET,HEAD", "GET,HEAD", "GET,HEAD"], "with nothing to hide, it is an operation");
+  });
+
+  it("has one body in Swagger 2.0: the nearest, whatever its name is", async () => {
+    const body = (name: string, type: string) => ({ name, in: "body", required: true, schema: { type } });
+    const field = { name: "f", in: "formData", required: true, type: "string" };
+    const status = async (beside: object[], behind: object[], own: object[], sent: string, type = "application/json") => {
+      const graph = await openapiPack.assemble("mem:///a.json", new MemoryHost({
+        "mem:///a.json": JSON.stringify({ swagger: "2.0", info: { title: "A", version: "1" }, consumes: ["application/json", "application/x-www-form-urlencoded"], paths: { "/p": { $ref: "x.json", parameters: beside, post: { parameters: own, ...says("Made") } } } }),
+        "mem:///x.json": JSON.stringify({ parameters: behind }),
+      }));
+      const found = openapiPack.mock!(graph, "2.0", { seed: 1, invalidStatus: 422 }).find("POST", "/p");
+      assert.ok(found !== undefined && "answer" in found);
+      return found.answer({ path: "/p", query: "", headers: { "content-type": type }, body: sent }).status;
+    };
+    const [near, far] = [body("order", "object"), body("payload", "string")];
+    assert.deepEqual([await status([near], [far], [], "{}"), await status([near], [far], [], '"a"')], [200, 422]);
+    assert.deepEqual([await status([far], [far], [near], "{}"), await status([far], [], [near], '"a"')], [200, 422], "that of the operation is the nearest");
+    assert.deepEqual([await status([], [near], [], "{}"), await status([], [near], [], '"a"')], [200, 422]);
+    const form = "application/x-www-form-urlencoded";
+    assert.deepEqual([await status([field], [far], [], "f=1", form), await status([field], [far], [], "g=1", form)], [200, 422], "a form hides a body");
+    assert.deepEqual([await status([near], [field], [], "{}"), await status([near], [field], [], '"a"')], [200, 422], "and a body a form");
   });
 
   it("is the same in test cases, traffic and the documentation", async () => {
@@ -50,7 +72,12 @@ describe("a path item with a $ref and more next to it", () => {
     assert.deepEqual(cases.map((o) => `${o.id} ${o.method} ${o.path}`), ["got GET /p", "put PUT /p", "made POST /p", "got GET /q", "hidden PUT /q"]);
     const traffic = openapiPack.traffic!(graph, "3.2.0");
     assert.deepEqual(traffic.operations.map((o) => o.label), ["GET /p", "PUT /p", "POST /p", "GET /q", "PUT /q"]);
+    // The servers behind the reference count for the operations next to it
+    assert.deepEqual(traffic.sites.map((s) => s.origins), [["https://x.example.com"]]);
     const docs = openapiPack.docs!(graph, "3.2.0");
+    const made = docs.operation(2);
+    assert.deepEqual([made?.about, made?.servers?.map((s) => s.url), made?.parameters.map((p) => `${p.name}: ${p.schema.type}`)], ["Behind", ["https://x.example.com"], ["both: string", "behind: string", "beside: string"]]);
+    assert.deepEqual(docs.writtenAt(2).map(({ uri, pointer }) => `${uri.split("/").at(-1)} ${pointer.join(" ")}`.trim()), ["a.json paths /p post", "a.json paths /p", "x.json", "a.json paths /p"]);
     assert.deepEqual(docs.overview().operations.map((o) => `${o.method} ${o.path}`), ["GET /p", "PUT /p", "POST /p", "GET /q", "PUT /q", "GET sent", "PUT sent", "POST sent"]);
   });
 });

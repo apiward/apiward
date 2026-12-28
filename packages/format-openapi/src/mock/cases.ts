@@ -7,7 +7,7 @@ import { isJson } from "../rules/util.ts";
 import type { Family } from "../types.ts";
 import { FORM, FormOf } from "./form.ts";
 import { pathsIn, pathsOfServers } from "./index.ts";
-import { isObj, pointerText, serverUrl, step, text, type Place, Places } from "./place.ts";
+import { isObj, ownServers, type Place, Places, pointerText, serversOf, step, text } from "./place.ts";
 import { mediaType, RequestCheck, strings, type Parameter } from "./request.ts";
 import { match, template, type Template } from "./route.ts";
 import { pairsOf } from "./read.ts";
@@ -86,10 +86,11 @@ export function casesOpenApi(graph: ApiGraph, family: Family, seed: number): Api
   const unknown = new Set(unknownSchemes(places, places.root));
   /** With the same method and number of segments: only those can take a request of another. */
   const routes = new Map<string, Route[]>();
+  const serversOfOperation = ownServers(places);
   const operations = paths.flatMap(({ path, items, operations }) =>
     operations.map(([method, place]) => {
       for (const name of unknownSchemes(places, place)) unknown.add(name);
-      const own = family === "2.0" ? undefined : [place, ...items].map((p) => serversOf(places, p)).find((s) => s.length > 0);
+      const own = family === "2.0" ? undefined : serversOfOperation(place, items);
       const base = pathsOfServers(own ?? servers)[0] ?? "";
       const route = routeOf(path);
       const key = `${method} ${route.texts.length} ${base}`;
@@ -608,8 +609,6 @@ class Maker {
     return out;
   }
 }
-
-const serversOf = (places: Places, owner: Place): string[] => places.list(owner, "servers").map((s) => serverUrl(places, s));
 
 function routeOf(path: string): Route {
   const route = template(path, path);

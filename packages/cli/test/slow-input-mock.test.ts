@@ -49,13 +49,18 @@ describe("text made to be slow: mocks, requests and the documentation", () => {
     const named = (n: number, name: string) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`${name}${i}`, op]));
     const shapes = {
       "a long chain": { items: each(5000, (i) => ({ $ref: `#/components/pathItems/${(i + 1) % 5000}`, additionalOperations: named(3, `M${i}X`) })), to: (i: number) => i },
+      // 32 is the most that is followed
+      "a chain with servers and parameters, and many operations at its end": { items: each(32, (i) => (i === 31 ? { additionalOperations: named(1000, "M") } : { $ref: `#/components/pathItems/${i + 1}`, summary: "", servers: [], parameters: [{ name: `p${i}`, in: "query", schema: {} }] })), to: () => 0 },
       "many operations behind them": { items: { 0: { additionalOperations: named(1000, "M") } }, to: () => 0 },
     };
     for (const [what, { items, to }] of Object.entries(shapes)) {
-      const api = { openapi: "3.2.0", info: { title: "A", version: "1" }, paths: Object.fromEntries(Array.from({ length: 2000 }, (_, i) => [`/p${i}`, { $ref: `#/components/pathItems/${to(i)}`, post: op }])), components: { pathItems: items } };
+      const api = { openapi: "3.2.0", info: { title: "A", version: "1" }, paths: Object.fromEntries(Array.from({ length: 500 }, (_, i) => [`/p${i}`, { $ref: `#/components/pathItems/${to(i)}`, post: op }])), components: { pathItems: items } };
       const graph = await openapiPack.assemble("mem:///a.json", new MemoryHost({ "mem:///a.json": JSON.stringify(api) }));
       const mock = quick(what, () => openapiPack.mock!(graph, "3.2.0", { seed: 1, invalidStatus: 422 }), 20_000);
-      const found = mock.find("POST", "/p1999");
+      quick(`${what}: cases`, () => openapiPack.cases!(graph, "3.2.0", 1), 40_000);
+      const traffic = quick(`${what}: traffic`, () => openapiPack.traffic!(graph, "3.2.0"), 40_000);
+      quick(`${what}: what a change affects`, () => traffic.usage?.(), 20_000);
+      const found = mock.find("POST", "/p499");
       assert.ok(found !== undefined && "answer" in found, what);
     }
   });

@@ -148,17 +148,20 @@ function pathItemAt(places: Places, item: Place, family: Family, known: Map<Plac
 const hasRef = (item: Place) => isObj(item.value) && typeof item.value["$ref"] === "string";
 const nextOf = (places: Places, item: Place): Place | undefined => (hasRef(item) ? places.resolve(item.uri, text(item, "$ref") as string, item.pointer) : undefined);
 
-/** What one of several says. Undefined if that is nothing but a reference; an empty operation says nothing either. */
+/** What one of several says. Undefined if there is only a reference, or extensions next to it. */
 function partOf(places: Places, item: Place, family: Family): PathItem | undefined {
-  if (hasRef(item) && Object.keys(item.value as object).length === 1) return undefined;
-  return { items: [item], operations: [...new Map(operationsIn(places, item, family).filter(([, place]) => isObj(place.value)))] };
+  if (hasRef(item) && Object.keys(item.value as object).every((key) => key === "$ref" || key.startsWith("x-"))) return undefined;
+  return { items: [item], operations: [...new Map(operationsIn(places, item, family))] };
 }
 
 function joined(first: PathItem | undefined, rest: PathItem): PathItem {
   if (first === undefined) return rest;
+  if (rest.items.length === 0) return first;
   const items = [...first.items, ...rest.items];
-  if (first.operations.length === 0 || rest.operations.length === 0) return { items, operations: first.operations.length === 0 ? rest.operations : first.operations };
-  const all = new Map([...rest.operations, ...first.operations]);
+  // With another part there, an empty operation says nothing
+  const [own, behind] = [first, rest].map(({ operations }) => (operations.every(([, place]) => isObj(place.value)) ? operations : operations.filter(([, place]) => isObj(place.value)))) as [PathItem["operations"], PathItem["operations"]];
+  if (own.length === 0 || behind.length === 0) return { items, operations: own.length === 0 ? behind : own };
+  const all = new Map([...behind, ...own]);
   const usual = [...HTTP_METHODS, "query"].flatMap((m) => {
     const place = all.get(m.toUpperCase());
     return place === undefined ? [] : [[m.toUpperCase(), place] as const];

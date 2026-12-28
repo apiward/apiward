@@ -125,20 +125,22 @@ export function openSession(apis: readonly SessionApi[], pathOf: (uri: string) =
     }),
     api: docsOf,
     at(path, line) {
-      for (const level of [0, 1, 2]) {
+      const written = [...graphs.keys()].map((id) => ({ id, operations: (docsOf(id)?.overview().operations ?? []).map((o, i) => ({ ...o, places: docsOf(id)?.writtenAt(i) ?? [] })) }));
+      const levels = written.reduce((n, { operations }) => operations.reduce((m, { places }) => Math.max(m, places.length), n), 0);
+      for (let level = 0; level < levels; level++) {
         let best: { api: string; operation: string; line: number } | undefined;
-        for (const [id, graph] of graphs) {
-          const docs = docsOf(id);
-          docs?.overview().operations.forEach(({ method, path: name }, i) => {
-            const place = docs.writtenAt(i)[level];
-            const doc = place && graph.documents.get(place.uri);
-            if (place === undefined || doc === undefined || pathOf(doc.uri) !== path) return;
+        for (const { id, operations } of written) {
+          const graph = graphs.get(id);
+          for (const { method, path: name, places } of operations) {
+            const place = places[level];
+            const doc = place && graph?.documents.get(place.uri);
+            if (place === undefined || doc === undefined || pathOf(doc.uri) !== path) continue;
             const start = markOf(doc, place.pointer).start.line;
             const node = at(doc.root, place.pointer);
             // The last one that starts before the line: an end can be on the line where the next one starts
-            if (node === undefined || start > line || positionAt(doc, node.range.end).line < line || start <= (best?.line ?? 0)) return;
+            if (node === undefined || start > line || positionAt(doc, node.range.end).line < line || start <= (best?.line ?? 0)) continue;
             best = { api: id, operation: `${method} ${name}`, line: start };
-          });
+          }
         }
         if (best !== undefined) return { api: best.api, operation: best.operation };
       }

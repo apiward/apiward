@@ -3,7 +3,7 @@ import { decodePointer, parseJson, placeAt, type ApiGraph, type ApiTraffic, type
 import { isJson } from "../rules/util.ts";
 import type { Family } from "../types.ts";
 import { bestOf, pathsIn, pathsOfServers } from "./index.ts";
-import { flag, isObj, Places, pointerText, serverUrl, step, text, type Place } from "./place.ts";
+import { flag, isObj, ownServers, type Place, Places, pointerText, serversOf, step, text } from "./place.ts";
 import { scalar } from "./read.ts";
 import { fittingMedia, headerOf, isWrongJson, mediaType, RequestCheck, strings } from "./request.ts";
 import { match, template, type Template } from "./route.ts";
@@ -16,12 +16,13 @@ const USUAL =
 export function trafficOpenApi(graph: ApiGraph, family: Family): ApiTraffic {
   const places = new Places(graph, family);
   const shared = family === "2.0" ? oldServers(places) : serversOf(places, places.root);
+  const serversOfOperation = ownServers(places);
   /** By the servers, each path with its operations there. */
   const groups = new Map<string, { readonly servers: readonly string[]; readonly paths: Map<string, Map<string, Operation>> }>();
   const all: Operation[] = [];
   for (const { path, items, operations } of pathsIn(places, family)) {
     for (const [method, place] of operations) {
-      const servers = family === "2.0" ? shared : [place, ...items].map((p) => serversOf(places, p)).find((s) => s.length > 0) ?? shared;
+      const servers = family === "2.0" ? shared : serversOfOperation(place, items) ?? shared;
       const key = JSON.stringify(servers);
       const group = groups.get(key) ?? { servers, paths: new Map<string, Map<string, Operation>>() };
       groups.set(key, group);
@@ -38,8 +39,6 @@ export function trafficOpenApi(graph: ApiGraph, family: Family): ApiTraffic {
     problems: places.lost().map(({ uri, message }) => ({ uri, message: message.replace("the mock doesn't have what it stands for", "what it stands for isn't compared").replace("the mock doesn't check it", "it isn't checked") })),
   };
 }
-
-const serversOf = (places: Places, owner: Place): string[] => places.list(owner, "servers").map((s) => serverUrl(places, s));
 
 function oldServers(places: Places): string[] {
   const [host, base] = [text(places.root, "host") ?? "", text(places.root, "basePath") ?? ""];

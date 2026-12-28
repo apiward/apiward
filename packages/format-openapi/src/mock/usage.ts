@@ -476,7 +476,21 @@ export class Usage implements ApiUsage {
 
   /** The definitions that operations lead to with what they are sent, or with their answers. Not those of callbacks: others send these. */
   private reach(operations: Iterable<Called>, flow: Flow): ReadonlySet<unknown> {
-    return this.follow([...operations].flatMap(({ items, place }) => [...(flow === "output" ? [] : [...items.map((item) => step(item, "parameters")), step(place, "parameters"), step(place, "requestBody")]), ...(flow === "input" ? [] : [step(place, "responses")])]));
+    const roots: (Place | undefined)[] = [];
+    // The operations of a path share its parts, and many paths can share a part
+    const parts = new Set<Place>();
+    for (const { items, place } of operations) {
+      if (flow !== "output") {
+        for (const item of items) {
+          if (parts.has(item)) continue;
+          parts.add(item);
+          roots.push(step(item, "parameters"));
+        }
+        roots.push(step(place, "parameters"), step(place, "requestBody"));
+      }
+      if (flow !== "input") roots.push(step(place, "responses"));
+    }
+    return this.follow(roots);
   }
 
   private follow(roots: Iterable<Place | undefined>): ReadonlySet<unknown> {

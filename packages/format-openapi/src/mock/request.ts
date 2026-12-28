@@ -67,14 +67,13 @@ export class RequestCheck {
     this.places = places;
     this.family = family;
     this.operation = operation;
+    const lists = [...items.toReversed(), operation].map((owner) => places.list(owner, "parameters").map((place) => ({ place, name: text(place, "name") ?? "", in: text(place, "in") ?? "" })));
+    // Swagger 2.0: there is one body, whatever its name is, or a form. The nearest list with one of them says which
+    const isSent = (p: Parameter) => p.in === "body" || p.in === "formData";
+    const nearest = lists.findLast((list) => list.some(isSent));
+    const sentIn = nearest?.some((p) => p.in === "body") ? "body" : "formData";
     const all = new Map<string, Parameter>();
-    for (const owner of [...items.toReversed(), operation]) {
-      for (const place of places.list(owner, "parameters")) {
-        const name = text(place, "name") ?? "";
-        const where = text(place, "in") ?? "";
-        all.set(`${where} ${where === "header" ? name.toLowerCase() : name}`, { place, name, in: where });
-      }
-    }
+    for (const list of lists) for (const p of list) if (!isSent(p) || p.in === sentIn || list === nearest) all.set(p.in === "body" ? "body" : `${p.in} ${p.in === "header" ? p.name.toLowerCase() : p.name}`, p);
     this.parameters = [...all.values()].filter((p) => !(p.in === "header" && /^(?:accept|content-type|authorization)$/i.test(p.name)));
     if (family === "2.0") {
       const sent = this.parameters.find((p) => p.in === "body");
