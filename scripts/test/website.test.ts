@@ -1,13 +1,21 @@
-/** The homepage and the manual on the website. The manual has everything that `--help` says, and its links lead somewhere. */
+/** The homepage, the manual and the guides on the website. The manual has everything that `--help` says, the guides are those of docs/, and all links lead somewhere. */
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { runInNewContext } from "node:vm";
 import { COMMANDS } from "../../packages/cli/src/help.ts";
+import { esc } from "../page.ts";
+import { diagram } from "../diagrams.ts";
+import { guidePages } from "../guides.ts";
 import { manualPages } from "../manual.ts";
 
 const pages = manualPages("../v-1/manual.css", "1.2.3");
+const guides = guidePages("../v-1/", "1.2.3");
+const web = (name: string) => readFileSync(new URL(`../../packages/web/${name}`, import.meta.url), "utf8");
+/** By address: the pages with their HTML. */
+const site = new Map([["", web("home.html")], ["playground/", web("index.html")], ...[["manual", pages] as const, ["guides", guides] as const].flatMap(([folder, all]) => [...all].map(([file, html]): [string, string] => [`${folder}/${file === "index.html" ? "" : file}`, html]))]);
+const idsOf = (html: string) => [...html.matchAll(/ id="([^"]*)"/g)].map((m) => m[1] as string);
 const written = (s: string) => s.replace(/\n/g, " ").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 describe("the homepage", () => {
@@ -15,10 +23,6 @@ describe("the homepage", () => {
     const html = readFileSync(new URL("../../packages/web/home.html", import.meta.url), "utf8");
     const hrefs = [...html.matchAll(/<a [^>]*href="([^"]*)"/g)].map((m) => m[1] as string);
     for (const needed of ["playground/", "manual/", "https://github.com/apiward/apiward-demo/pull/1"]) assert.ok(hrefs.includes(needed), needed);
-    for (const href of hrefs) {
-      const guide = /\/blob\/main\/(.+)$/.exec(href)?.[1];
-      if (guide !== undefined) assert.ok(existsSync(fileURLToPath(new URL(`../../${guide}`, import.meta.url))), href);
-    }
     const forward = readFileSync(new URL("../../packages/web/forward.js", import.meta.url), "utf8");
     const from = (search: string, hash = "", pasted?: string) => {
       let to: string | undefined;
@@ -41,6 +45,80 @@ describe("the homepage", () => {
   });
 });
 
+it("each link of the website leads to a page, a place or a file that exists", () => {
+  const HOME = "https://apiward.github.io/apiward/";
+  const FILE = /^https:\/\/github\.com\/apiward\/apiward\/(?:blob|tree)\/main\/([^#]+)/;
+  const wrong: string[] = [];
+  for (const [address, html] of site) {
+    const ids = idsOf(html);
+    assert.equal(new Set(ids).size, ids.length, `${address}: an id is there twice: ${ids.join(" ")}`);
+    for (const [, href = ""] of html.matchAll(/<a [^>]*href="([^"]*)"/g)) {
+      const to = new URL(href.replaceAll("&amp;", "&"), HOME + address);
+      const file = FILE.exec(to.href)?.[1];
+      if (file !== undefined) {
+        const guide = /^docs\/([\w-]+)\.md$/.exec(file)?.[1];
+        const isSource = address === `guides/${guide === "README" ? "" : `${guide}.html`}`;
+        if (!existsSync(fileURLToPath(new URL(`../../${file}`, import.meta.url))) || (guides.has(`${guide}.html`) && !isSource)) wrong.push(`${address}: ${href}`);
+      } else if (to.href.startsWith(HOME)) {
+        const page = site.get(to.pathname.slice("/apiward/".length).replace(/index\.html$/, ""));
+        if (page === undefined || (to.hash !== "" && !to.pathname.endsWith("/playground/") && !idsOf(page).includes(decodeURIComponent(to.hash.slice(1))))) wrong.push(`${address}: ${href}`);
+      }
+    }
+  }
+  assert.deepEqual(wrong, []);
+});
+
+describe("the guides", () => {
+  it("have a page for each one that the index links to, and none for the design", () => {
+    const index = readFileSync(new URL("../../docs/README.md", import.meta.url), "utf8").split("## How Apiward is designed");
+    const linked = (text = "") => [...text.matchAll(/\]\(([\w-]+)\.md\)/g)].map((m) => `${m[1]}.html`);
+    assert.ok(linked(index[1]).length > 0);
+    assert.deepEqual([...guides.keys()].sort(), ["index.html", ...linked(index[0])].sort());
+    for (const [file, html] of guides) assert.ok(html.includes(`<a href="${file}" aria-current="page">`), file);
+    const about = (file: string) => /<meta name="description" content="([^"]*)">/.exec(guides.get(file) ?? "")?.[1];
+    assert.match(about("index.html") ?? "", /^Guides and reference for Apiward/);
+    assert.match(about("flows.html") ?? "", /^Which part of Apiward to use, and when/);
+    for (const file of guides.keys()) assert.ok(about(file), file);
+  });
+
+  it("show all that the Markdown has", () => {
+    for (const [file, html] of guides) {
+      const text = readFileSync(new URL(`../../docs/${file === "index.html" ? "README" : file.replace(".html", "")}.md`, import.meta.url), "utf8").replace(/\r\n/g, "\n");
+      const code = [...text.matchAll(/^```(\w*)\n([\s\S]*?)\n```$/gm)];
+      for (const [, language, block = ""] of code) if (language !== "mermaid") assert.ok(html.includes(`<pre><code>${esc(block)}</code></pre>`), `${file}: ${block}`);
+      assert.equal(html.split('<svg viewBox="').length - 1, code.filter(([, language]) => language === "mermaid").length, file);
+      const rest = text.replace(/^```[\s\S]*?\n```$/gm, "");
+      // Without the lines below the heads, and heads without a text
+      const rows = rest.split("\n").map((line) => line.trim()).filter((line) => line.startsWith("|") && !/^[ |:-]+$/.test(line));
+      assert.equal(html.split("<tr>").length - 1, rows.length, `${file}: rows of tables`);
+      // What our Markdown doesn't know would be shown as text
+      const shown = html.replace(/<(pre|code)>[^]*?<\/\1>/g, "");
+      assert.doesNotMatch(shown, /&lt;[!/a-z]|\]\(|\*\*|```/, file);
+    }
+    assert.match(guides.get("mock.html") ?? "", /<details><summary>All codes<\/summary>\n<div class="table">[^]*<\/table><\/div>\n<\/details>/);
+    assert.match(guides.get("editors.html") ?? "", /<kbd>⌘\.<\/kbd>/);
+    assert.match(guides.get("embed.html") ?? "", /<source media="\(prefers-color-scheme: dark\)" srcset="\.\.\/v-1\/docs-dark\.png"><img src="\.\.\/v-1\/docs-light\.png" alt="The documentation/);
+  });
+
+  it("have diagrams with a text for screen readers, and none that can't be drawn", () => {
+    const flow = diagram('flowchart LR\n  a["One<br/>two"] --> b{"Is <it>?"}\n  b -- no --> c["End"]\n  b -. "or" .-> d["Else"]\n  d -.-> b');
+    assert.match(flow, /aria-label="One two → Is &lt;it&gt;\?; Is &lt;it&gt;\? → \(no\) End; Is &lt;it&gt;\? ↔ \(or\) Else"/);
+    assert.equal(flow.split('class="box"').length - 1, 4);
+    assert.equal(flow.split('class="point"').length - 1, 4, "one more for the way back");
+    assert.match(diagram("sequenceDiagram\n  participant A as Ann\n  participant B as Bob\n  A->>B: hello\n  Note over A,B: a note\n  B-->>A: hi\n  A->>A: think"), /aria-label="Ann → Bob: hello; a note; Bob → Ann: hi; Ann → Ann: think"/);
+    for (const [wrong, why] of [
+      ["pie\n  x", /can't be drawn: pie/],
+      ["flowchart LR\n  a[One]", /before it says what it is: a\[One\]/],
+      ['flowchart LR\n  a["A"] ==> b["B"]', /can't be drawn/],
+      ['flowchart LR\n  a["A"] --> b', /before it says what it is/],
+      ['flowchart LR\n  a["A"] --> b["B"]\n  b --> c["C"]\n  c --> a', /circle/],
+      ['flowchart LR\n  a["A"] --> b["B"]\n  b --> c["C"]\n  a --> c', /over other steps/],
+      ["sequenceDiagram\n  loop x", /can't be drawn: loop x/],
+      ["sequenceDiagram\n  participant A as Ann\n  A->>B: hello", /B, which isn't a participant/],
+    ] as const) assert.throws(() => diagram(wrong), why);
+  });
+});
+
 describe("the manual", () => {
   it("has a page for each command, with all that its help says", () => {
     assert.equal(pages.size, Object.keys(COMMANDS).length + 1);
@@ -49,19 +127,6 @@ describe("the manual", () => {
       const main = page.slice(page.indexOf("<main"));
       for (const part of [`apiward ${name}`, help.short, help.about ?? "", help.takes ?? "", ...(help.options ?? []).flat(), ...help.examples.flat(), ...help.exit.split(" · ").map((e) => e.replace(/^\d+/, "").trim())]) {
         assert.ok(main.includes(written(part)), `${name}: ${part}`);
-      }
-    }
-  });
-
-  it("links only to pages, places and guides that exist", () => {
-    for (const [file, html] of pages) {
-      const ids = [...html.matchAll(/ id="([^"]*)"/g)].map((m) => m[1] as string);
-      assert.equal(new Set(ids).size, ids.length, `${file}: an id is there twice: ${ids.join(" ")}`);
-      for (const [, href = ""] of html.matchAll(/<a [^>]*href="([^"]*)"/g)) {
-        const guide = /\/blob\/main\/(.+)$/.exec(href)?.[1];
-        if (guide !== undefined) assert.ok(existsSync(fileURLToPath(new URL(`../../${guide}`, import.meta.url))), `${file}: ${href}`);
-        else if (href.startsWith("#")) assert.ok(ids.includes(href.slice(1)), `${file}: ${href}`);
-        else if (!href.startsWith("https://") && !["../", "../playground/"].includes(href)) assert.ok(pages.has(href), `${file}: ${href}`);
       }
     }
   });

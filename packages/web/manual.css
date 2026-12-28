@@ -1,4 +1,4 @@
-/* The manual (scripts/manual.ts). Colours as in app.css. No external assets. */
+/* The manual (scripts/manual.ts) and the guides (scripts/guides.ts). Colours as in app.css. No external assets. */
 :root {
   --bg: light-dark(#ffffff, #141518);
   --panel: light-dark(#f7f7f8, #1b1d21);
@@ -29,11 +29,37 @@ nav { padding: 24px 12px; border-right: 1px solid var(--border); }
 nav ul { margin: 0; padding: 0; list-style: none; }
 nav a { display: block; padding: 3px 12px; border-radius: 6px; color: var(--text); }
 nav a[aria-current] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+nav h2 { margin: 20px 12px 6px; color: var(--muted); font-size: 13px; }
 main { padding: 24px var(--edge) 48px 40px; }
 h1 { margin: 0; font-size: 28px; line-height: 1.3; }
 h2 { margin: 36px 0 12px; font-size: 20px; }
+h3 { margin: 28px 0 8px; font-size: 17px; }
+h4 { margin: 24px 0 8px; font-size: 16px; }
 .short { margin: 8px 0 20px; color: var(--muted); font-size: 18px; }
 pre { margin: 0 0 16px; padding: 12px 16px; overflow-x: auto; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; }
+/* The guides */
+main > p, main > ul, main > ol, main > blockquote { overflow-wrap: anywhere; }
+h1 + p { margin-top: 12px; }
+.anchor { visibility: hidden; font-weight: 400; }
+:is(h2, h3, h4):hover .anchor, .anchor:focus { visibility: visible; }
+:is(h2, h3, h4):target { background: var(--accent-soft); }
+kbd { padding: 1px 5px; border: 1px solid var(--border); border-radius: 4px; background: var(--panel); font: .875em var(--mono); }
+blockquote { margin: 0 0 16px; padding: 1px 16px; border-left: 3px solid var(--border); color: var(--muted); }
+summary { margin-bottom: 8px; cursor: pointer; }
+.table { margin: 0 0 16px; overflow-x: auto; }
+table { border-collapse: collapse; font-size: 15px; }
+th, td { padding: 6px 12px; border: 1px solid var(--border); text-align: left; vertical-align: top; }
+th { background: var(--panel); }
+main img { display: block; max-width: 100%; height: auto; border: 1px solid var(--border); border-radius: 6px; }
+.diagram { margin: 0 0 16px; overflow-x: auto; }
+.diagram svg { display: block; max-width: 100%; min-width: 640px; height: auto; font-size: 14px; fill: var(--text); }
+.diagram .box { fill: var(--panel); stroke: var(--border); }
+.diagram .note { fill: var(--accent-soft); }
+.diagram .line, .diagram .life { fill: none; stroke: var(--muted); }
+.diagram .life { stroke: var(--border); }
+.diagram .dotted { stroke-dasharray: 4 4; }
+.diagram .point { fill: var(--muted); }
+.diagram .on-line { paint-order: stroke; stroke: var(--bg); stroke-width: 6px; }
 dl { margin: 0; }
 dt { overflow-wrap: anywhere; }
 dt:target { background: var(--accent-soft); }

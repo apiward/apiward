@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Build the website (homepage, playground and manual) into build/site/ (GitHub Pages).
+ * Build the website (homepage, playground, manual and guides) into build/site/ (GitHub Pages).
  *
  * No bundler: tsc emits ES modules the browser loads directly. `@apiward/*`
  * imports become relative paths and JSON imports become small JS modules, so
@@ -13,6 +13,7 @@ import { createHash } from "node:crypto";
 import { cpSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { guidePages } from "./guides.ts";
 import { manualPages } from "./manual.ts";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -68,7 +69,8 @@ for (const json of jsonModules) {
 
 // 2. Page, styles, samples.
 const FILES = ["app.css", "manual.css", "home.css", "forward.js"];
-const PICTURES = ["playground-light.png", "playground-dark.png"];
+const HOME_PICTURES = ["playground-light.png", "playground-dark.png"];
+const PICTURES = readdirSync(join(ROOT, "docs", "images"));
 for (const name of FILES) cpSync(join(WEB, name), join(OUT, name));
 for (const name of PICTURES) cpSync(join(ROOT, "docs", "images", name), join(OUT, name));
 // Each sample is one JSON bundle { path: text }: one request, and GitHub Pages
@@ -100,11 +102,13 @@ function pageOf(source: string, up: string, paths: readonly string[]): string {
   }
   return page;
 }
-writeFileSync(join(OUT, "index.html"), pageOf("home.html", "", ["manual.css", "home.css", "forward.js", ...PICTURES]));
+writeFileSync(join(OUT, "index.html"), pageOf("home.html", "", ["manual.css", "home.css", "forward.js", ...HOME_PICTURES]));
 mkdirSync(join(OUT, "playground"));
 writeFileSync(join(OUT, "playground", "index.html"), pageOf("index.html", "../", ["js/web/src/app.js", "app.css"]));
 mkdirSync(join(OUT, "manual"));
 for (const [name, html] of manualPages(`../${folder}/manual.css`, version)) writeFileSync(join(OUT, "manual", name), html);
+mkdirSync(join(OUT, "guides"));
+for (const [name, html] of guidePages(`../${folder}/`, version)) writeFileSync(join(OUT, "guides", name), html);
 writeFileSync(join(OUT, ".nojekyll"), "");
 cpSync(join(ROOT, "LICENSE"), join(OUT, "LICENSE.txt"));
 
