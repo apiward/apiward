@@ -4,7 +4,7 @@ Apiward comes with [built-in rules](reference.md). Add your own to check your te
 
 ## Your first rule
 
-This one requires lower-case paths with dashes:
+This one requires lower-case paths with dashes. Add it to `.apiward.yaml`:
 
 ```yaml
 # .apiward.yaml
@@ -20,12 +20,19 @@ rules:
     then: { function: pattern, match: "^(/([a-z0-9-]+|\\{[A-Za-z]+\\}))+$" }
 ```
 
+Then run `npx apiward check`. For an API with the path `/BookList`, it says:
+
+```
+openapi.yaml:4:3  error  /BookList must be kebab-case  shop/kebab-case-paths
+  One naming style makes URLs predictable for everyone who uses our APIs.
+```
+
 - **The name** is `<your prefix>/<rule>`. Prefixes of built-in rules, such as `apiward/`, are reserved.
 - **`given`** selects what to look at.
 - **`then`** says what must be true of it.
 - **`message`** is what people see. **`why`** is printed below it, and **`howToFix`** says what to do about it.
 
-You can try rules live in the [playground](https://apiward.github.io/apiward/playground/).
+To try a rule without a project, open **Try a rule** in the [playground](https://apiward.github.io/apiward/playground/).
 
 ## Selecting: `given`
 
@@ -52,7 +59,7 @@ rules:
 | `key`: the name it sits under | `{ type: Response, key: { match: "^[45]" } }` |
 | `where` | `{ type: Schema, where: request }` |
 | `parent` | `{ type: Schema, parent: Parameter }` |
-| Any property | `{ type: Parameter, in: header, required: true }` |
+| Any property with a plain value | `{ type: Parameter, in: header, required: true }` |
 
 **By concept**, for rules that apply to both OpenAPI and GraphQL: `{ concept: Field }` selects schema properties and GraphQL fields. The concepts are `Operation`, `Type`, `Field`, `Argument`, `EnumValue`, `Deprecation` and `Description`.
 
@@ -79,16 +86,16 @@ Paths see through `$ref`, also into other files, and return each place once. To 
 | `truthy`, `falsy` | is present and not empty, or the opposite | |
 | `defined`, `undefined` | is present, or absent | |
 | `pattern` | matches a regular expression | `match`, `notMatch` |
-| `casing` | is written in a style | `type`: `camel`, `pascal`, `kebab`, `snake`, `macro`, `cobol`, `flat` |
+| `casing` | is written in a style | `type`: `camel`, `pascal`, `kebab`, `snake`, `macro`, `cobol`, `flat`. `disallowDigits: true` refuses digits |
 | `enumeration` | is in a list | `values` |
 | `length` | has a length (text, list, object) or size (number) within limits | `min`, `max` |
 | `hasKey` | has a property | `key` |
-| `keys` | has the right properties | `required`, `allowed`, `pattern` |
+| `keys` | has the right properties. `allowed` always lets `x-…` pass | `required`, `allowed`, `pattern` |
 | `or`, `xor` | has at least one, or exactly one, of some properties | `properties` |
 | `schema` | is valid against a JSON Schema | `schema` |
 | `alphabetical` | is sorted | `keyedBy` |
-| `unique` | appears only once among everything selected | |
-| `refTarget` | has a `$ref` that points to an allowed place | `allow`, `deny` |
+| `unique` | appears only once among everything selected. For a list: has no value twice | |
+| `refTarget` | has a `$ref` that points to an allowed place | `allow`, `deny`: lists of what it may, or may not, start with |
 
 Most functions ignore a missing value. To require it, add a `truthy` or `defined` check.
 
@@ -97,9 +104,10 @@ Most functions ignore a missing value. To require it, add a `truthy` or `defined
 | Field | |
 |---|---|
 | `given`, `then`, `message` | Required |
-| `secret` | Instead of these three: a regular expression for [tokens of your own](secrets.md#tokens-of-your-own), which looks at every value and never shows it |
+| `secret` | Instead of `given` and `then`: a regular expression for [tokens of your own](secrets.md#tokens-of-your-own), which looks at every value and never shows it |
 | `severity` | `error`, `warn` (default), `info`, `hint` or `off`, or one per context: `{ dev: info, ci: error }` |
 | `why`, `howToFix`, `docs` | Why it matters, what to do about it, and a link to your style guide |
+| `description` | For `{{description}}` in the message, and used as `why` if there is none |
 | `category` | `compliance`, `security`, `design` (default; `security` for a rule with `secret`), `naming`, `docs`, `governance` or `lifecycle` |
 | `formats` | `[openapi]` or `[graphql]`, if the rule is for one only |
 | `versions` | `["2.0"]`, `["3.0", "3.1"]`, or `["3"]` for all 3.x, if the rule is for some versions only |
@@ -129,6 +137,15 @@ rules:
 ```bash
 npx apiward rules test
 ```
+
+```
+✔ shop/get-has-summary  pass fixtures/good.yaml
+✔ shop/get-has-summary  fail fixtures/bad.yaml
+
+✔ All rule tests passed
+```
+
+`expect` lists every place where the rule must report something: one that is missing fails the test, and so does one more. The exit code is then 1. With `message`, an entry also says what the message must contain.
 
 ## Rules in TypeScript
 
@@ -161,7 +178,8 @@ rules:
 | `ctx.report({ message, at })` | Report a problem. `at` is optional: `ctx.pointer("parameters", 0)` points inside the selected value |
 | `ctx.resolve(ref)` | What a `$ref` points to, also in another file of the API; `undefined` if there is nothing. It starts at the file of the selected value, so it can't follow a `$ref` that is inside a value from another file |
 | `ctx.options` | `options:` from the configuration |
-| `ctx.api`, `ctx.version`, `ctx.format`, `ctx.context` | The API's ID, its specification version, `openapi` or `graphql`, and `dev` or `ci` |
+| `ctx.api`, `ctx.version`, `ctx.format`, `ctx.context` | The API's ID, its specification version, `openapi` or `graphql`, and the severity context, such as `dev` or `ci` |
+| `ctx.type` | What was selected, such as `Operation`, if `given` has a `type` |
 
 A rule must be a single file without imports. It runs in a sandbox: it can't read files, use the network or start programs, so a rule pack can't harm your machine.
 
@@ -192,6 +210,6 @@ extends:
   - npm:@acme/api-standards@^1        # after npm install --save-dev @acme/api-standards
 ```
 
-npm packs are pinned in `apiward.lock`, which you commit, with the modules, folders and rulesets that they refer to. (Before 0.57, it didn't cover those. For a pack that has some, `check` asks you once to run `npx apiward lock`.) When you update a pack, `check` stops until you review the change and run `npx apiward lock`.
+npm packs are pinned in `apiward.lock`, with the modules, folders and rulesets that they refer to. Commit this file. When you update a pack, `check` stops until you review the change and run `npx apiward lock`. It also asks for that once if the file was written before Apiward 0.57, and a pack refers to other files.
 
 Later entries win: packs in order, then your project's `rules:`, then the `rules:` of a single API. `npx apiward explain --api <name>` [shows the result](configuration.md#what-applies-to-an-api), and where each severity comes from.

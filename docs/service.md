@@ -1,56 +1,53 @@
 # Apiward as a service
 
-`apiward serve` offers the checks over HTTP, so that other systems can use them: a pipeline that deploys to an API gateway, a developer portal, or a tool that isn't written for Node. You run it yourself. It stores nothing. The only requests it makes are for the keys of your identity provider, if you [use OAuth 2](#oauth-2).
+`apiward serve` offers the checks over HTTP, so that other systems can use them: a pipeline that deploys to an API gateway, a developer portal, or a tool that isn't written for Node. You run it yourself, with your own rules.
+
+It stores nothing. The only requests it makes are for the keys of your identity provider, if you [use OAuth 2](#oauth-2).
+
+## Start it
 
 ```bash
 npx apiward serve                          # http://127.0.0.1:8080, built-in and recommended rules
 npx apiward serve --config ./api-rules     # with your own rules
 ```
 
-Or with Docker, where `./api-rules` has your `.apiward.yaml`:
+Then send it an API description, from another terminal:
 
 ```bash
-docker run -p 8080:8080 -v ./api-rules:/rules:ro ghcr.io/apiward/apiward
+curl -sS -H 'Content-Type: application/yaml' --data-binary @openapi.yaml 'http://localhost:8080/v1/precheck?api=orders' | jq -r .report
 ```
+
+```
+✔ orders passed
+
+Breaking changes were not checked: there was no previous version in "base"
+
+Also found, but not a reason to stop: 3 warnings, 5 info
+```
+
+To see and try all requests in a browser, start the service with `--docs` and open http://localhost:8080/docs.
+
+Or run it with Docker, where `./api-rules` has your `.apiward.yaml`:
+
+```bash
+docker run -p 127.0.0.1:8080:8080 -v ./api-rules:/rules:ro ghcr.io/apiward/apiward
+```
+
+With `-p 8080:8080` instead, other computers can reach the service too. Then [ask for a token](#who-can-use-it): `-e APIWARD_TOKEN=<secret>`.
 
 Up to version 0.62.1 the image was called `ghcr.io/rahuljhs/apiward`. That one stays, but gets no new versions, also not under `latest`: change the name to `ghcr.io/apiward/apiward`.
 
-[Checking APIs before they reach a gateway](gateways.md) shows a whole pipeline.
+## Find your way
 
-## All servers at the same time
-
-Apiward has three servers. Each is a process of its own with a port of its own, so all of them can run on one computer, and one can stop without the others:
-
-| | Port | |
-|---|---|---|
-| `apiward serve` | `8080` | This service |
-| `apiward mock` | `4010` | [Mocks](mock.md) |
-| `apiward verify --proxy` | `4020` | [Checks requests](verify.md) on their way to an API |
-
-`--port` changes the port, and so does the variable `APIWARD_PORT`, which counts if there is no `--port`. With `0`, the server takes one that is free and prints it. (Kubernetes sets a variable with this name for a service called `apiward`, to a text that starts with `tcp://`. That one is ignored.) Two servers of the same kind need different ports. `--host 0.0.0.0` makes a server answer to other computers too.
-
-With Docker Compose:
-
-```yaml
-services:
-  checks:
-    image: ghcr.io/apiward/apiward
-    environment: { APIWARD_TOKEN: "${APIWARD_TOKEN}" }
-    volumes: ["./api-rules:/rules:ro"]
-    ports: ["8080:8080"]
-  mock:
-    image: ghcr.io/apiward/apiward
-    command: mock openapi.yaml --host 0.0.0.0
-    volumes: ["./specs:/rules:ro"]
-    ports: ["4010:4010"]
-  proxy:
-    image: ghcr.io/apiward/apiward
-    command: verify --proxy http://orders:3000 --spec openapi.yaml --host 0.0.0.0
-    volumes: ["./specs:/rules:ro"]
-    ports: ["4020:4020"]
-```
-
-The image has a health check for each of them. It finds the server that runs in the container and where it listens, and asks there: `/health` for this service and for mocks with `--uploads`. The paths of the other mocks and of the proxy belong to your API, so there it is enough that they take connections.
+| You want to | Read |
+|---|---|
+| Stop a deployment when an API isn't good enough | [Check before a deployment](#check-before-a-deployment), and [a whole pipeline with a gateway](gateways.md) |
+| Say what has to be right, and what is only reported | [Decide what is mandatory](#decide-what-is-mandatory) |
+| Use rules of your own, and change them safely | [Your rules](#your-rules), [Try changed rules first](#try-changed-rules-first) |
+| Know whether a backend does what its gateway promises | [Compare a backend with its gateway](#compare-a-backend-with-its-gateway) |
+| Let other people and pipelines in | [Who can use it](#who-can-use-it) |
+| Run it, with mocks and a proxy next to it | [Settings](#settings), [Monitoring](#monitoring), [All servers at the same time](#all-servers-at-the-same-time) |
+| Write a client | [Endpoints](#endpoints), with the form of a request and all error codes |
 
 ## Check before a deployment
 
@@ -68,33 +65,45 @@ The last line prints what was found, and fails when the API shouldn't be deploye
 ✖ orders did not pass
 
 Breaking changes
-  openapi.yaml:17:78  Maximum for query parameter "limit" lowered from 10 to 5
-  If it is intended, deprecate first and remove later, or …
+  openapi.yaml:10:37  The query parameter "limit" of GET /orders maximum changed from 10 to 5
+  If it is intended, deprecate first and remove later, or publish a new version
 
-Also found, but not a reason to stop: 2 warnings
+Also found, but not a reason to stop: 2 warnings, 5 info
 ```
 
-`report` names up to 10 places of each rule. The rest of the result has everything:
+`report` names up to 10 places of each rule. The rest of the result has everything. Here it is without the lists of `issues` and `changes`, which have the place, the reason and the fix of each:
 
 ```json
 {
   "version": 1,
   "pass": false,
   "reasons": ["1 breaking change"],
-  "advice": ["If it is intended, deprecate first and remove later, or …"],
+  "advice": ["If it is intended, deprecate first and remove later, or publish a new version"],
   "report": "✖ orders did not pass\n\n…",
   "notChecked": [],
   "gate": null,
-  "check": { "pass": true, "summary": { "errors": 0, "warnings": 2, "infos": 1, "accepted": 0 }, "issues": [] },
+  "check": { "pass": true, "summary": { "errors": 0, "warnings": 2, "infos": 5, "accepted": 0 }, "issues": [] },
   "diff": { "pass": false, "summary": { "breaking": 1, "failing": 1 }, "changes": [] },
-  "rules": { "revision": "5f0c1b2a9d3e" }
+  "rules": { "revision": "5f0c1b2a9d3e", "ruleset": null }
 }
 ```
 
-- The HTTP status is 200 whenever there is a result, also when `pass` is false. Other statuses mean that nothing was checked, so **treat everything except 200 with `"pass": true` as a no**.
-- `base` is optional. Without it only the rules count, and `diff` is null. If breaking changes are mandatory, the report says that they were not checked, and `notChecked` has `breaking-changes`. To insist on it, see [Breaking changes](#breaking-changes). If the gate names rules of [`apiward verify`](verify.md), such as `traffic/*`, `notChecked` has `traffic`: the service has no recorded requests. Take it from git, such as `git show v1.4.0:openapi.yaml`, and not from a gateway.
-- What fails is up to you: see [Decide what is mandatory](#decide-what-is-mandatory).
-- With `api`, the settings of that API in `.apiward.yaml` apply: its own rules, accepted breaking changes, waivers, baseline, and [limit for AI agents](agents.md#a-limit-for-ci). It is needed if the [access policy](access.md#say-what-is-intended) has classes with `apis`. If the config has no API with that name, `notChecked` has `access-policy`: another class may count than you think.
+**Treat everything except 200 with `"pass": true` as a no.** The HTTP status is 200 whenever there is a result, also when `pass` is false. Other statuses mean that nothing was checked.
+
+**Where `base` comes from.** Take the previous version from git, such as `git show v1.4.0:openapi.yaml`, and not from a gateway. `base` is optional: without it only the rules count, and `diff` is null. To insist on it, see [Breaking changes](#breaking-changes).
+
+**What `api` is for.** With it, the settings of that API in `.apiward.yaml` apply: its own rules, accepted breaking changes, waivers, baseline, and [limit for AI agents](agents.md#a-limit-for-ci). It is needed if the [access policy](access.md#say-what-is-intended) has classes with `apis`.
+
+**What fails** is up to you: see [Decide what is mandatory](#decide-what-is-mandatory).
+
+**`notChecked`** says what the result can't tell, and the report says it too:
+
+| `notChecked` has | Because |
+|---|---|
+| `breaking-changes` | They are mandatory, and the request has no `base` |
+| `traffic` | The gate names rules of [`apiward verify`](verify.md), such as `traffic/*`, and the service has no recorded requests |
+| `access-policy` | The access policy has classes for certain APIs, and the config has no API with the name in `api`: another class may count than you think |
+| `kong` | The config has [plugin files](#kongs-plugins) for this API, and the request doesn't have all of them |
 
 ### Several APIs at once
 
@@ -124,7 +133,7 @@ jq -n --rawfile orders orders.yaml --rawfile base orders-previous.yaml --rawfile
 ```
 
 - `pass` is true only if every item passed. As for one API, treat everything except 200 with `"pass": true` as a no.
-- `result` is the whole answer of `/v1/precheck`, shortened here. An item that can't be checked has a [`problem`](#endpoints) instead, and the others keep their results. The HTTP status is then still 200. It is another one only if the whole request is refused.
+- `result` is the whole answer of `/v1/precheck`, shortened here. An item that can't be checked has a [`problem`](#errors) instead, and the others keep their results. The HTTP status is then still 200. It is another one only if the whole request is refused.
 - All items are checked with the same rules, those of `revision`, also when the rules change in the meantime.
 - A batch counts as one request: `--max-body` and `--timeout` are for all items together, and one worker checks them one after another. If the time is up, the items that are done keep their results. The one that was being checked has `TIMEOUT`, and those after it `NOT_REACHED`.
 - A batch can have 50 items, or as many as `--max-batch` says. With more, the answer is 413 and nothing is checked. The results can have 16 million characters together, or less with more than 4 `--workers`. An item that doesn't fit any more has `TOO_LARGE`: send it to `/v1/precheck`.
@@ -164,7 +173,7 @@ If some descriptions need other rules, such as the ones that go to a gateway, gi
 { "api": "orders", "ruleset": "kong", "spec": "…" }
 ```
 
-Without `ruleset`, the general rules apply. The result has the name in `rules.ruleset`, so you can see in a log what an API was checked with. To decide it yourself for an API, list it: `apis: { orders-gateway: { ruleset: kong } }`. A request for that API then can't ask for another one.
+Without `ruleset`, the general rules apply. A rule set without a `gate` doesn't take over the general one: errors and breaking changes fail then. The result has the name in `rules.ruleset`, so you can see in a log what an API was checked with. To decide it yourself for an API, list it: `apis: { orders-gateway: { ruleset: kong } }`. A request for that API then can't ask for another one.
 
 To keep a rule set for what it was made for, say which APIs can ask for it:
 
@@ -183,7 +192,11 @@ If the plugins for Kong are in [a decK file](kong.md#plugins-in-a-file-of-their-
 { "api": "orders", "ruleset": "kong", "spec": "…", "kong": "…" }
 ```
 
-Several files go into `"kong": { "files": { "global.yaml": "…", "orders.yaml": "…" } }`. The rules must have `apiward:kong` or [`apiward:secrets`](secrets.md), or a rule with `secret`: otherwise the answer is an error, and not a result that leaves the file out. The service never reads the files that `kong` names in `.apiward.yaml`, so send them with each request. If one is missing, `notChecked` in the result has `kong`, and the report of a precheck says so; SARIF has it in `toolExecutionNotifications`. With several files, or [waivers](configuration.md#waivers) for them, use the same paths as in the config. A single text counts as the only file of the API.
+Several files go into `"kong": { "files": { "global.yaml": "…", "orders.yaml": "…" } }`.
+
+- **The rules must read them.** They need `apiward:kong` or [`apiward:secrets`](secrets.md), or a rule with `secret`. Otherwise the answer is an error, and not a result that leaves the file out.
+- **Send them with each request.** The service never reads the files that `kong` names in `.apiward.yaml`. If one is missing, `notChecked` in the result has `kong`, and the report of a precheck says so; SARIF has it in `toolExecutionNotifications`.
+- **Names count** with several files, or with [waivers](configuration.md#waivers) for them: use the same paths as in the config. A single text counts as the only file of the API.
 
 ### Breaking changes
 
@@ -210,96 +223,6 @@ The changes are then listed with `"accepted": { "by": "request", "reason": "…"
 ### What the service can't know
 
 It believes what a request says: the name of the API, and that `base` is the version in use. So the gate protects against mistakes, not against a team that wants to get around it. Let the pipeline fill in both, from a template that the central team owns, and keep the log: it names the client of each request with [OAuth 2](#oauth-2).
-
-## Compare a backend with its gateway
-
-What a gateway publishes differs from the backend on purpose, so `diff` isn't made for it. `POST /v1/compare` asks whether the backend does what the gateway promises to clients:
-
-```json
-{ "backend": "…", "gateway": "…", "gatewayPrefix": "/shop" }
-```
-
-| In the result | Meaning | Fails |
-|---|---|---|
-| `withoutBackend` | The gateway publishes it, but the backend doesn't have it | Yes |
-| `differences` | The two describe a shared operation differently | If clients of the gateway would break |
-| `notPublished` | The backend has it, but the gateway doesn't publish it | No |
-| `security` | Clients log in differently | No |
-
-Extensions such as `x-kong-…` or `x-amazon-apigateway-…`, and servers, don't count. A path prefix is found by comparing the paths, and is in the result. If it is wrong, or the gateway's description has several backends, give it as `gatewayPrefix`, or as `backendPrefix` when only the backend has one.
-
-## Endpoints
-
-| Endpoint | What it does |
-|---|---|
-| `POST /v1/precheck` | Rules and breaking changes, with one answer |
-| `POST /v1/precheck/batch` | The same for [several APIs](#several-apis-at-once), with the same rules |
-| `POST /v1/check` | Rules. With `Accept: application/sarif+json` the result is SARIF |
-| `POST /v1/diff` | Changes from `base` to `spec`. With a rule set that extends `apiward:agents`, also [changed descriptions](breaking-changes.md#changed-descriptions), with the old and new one under `text`. Many changes have their [old and new value](breaking-changes.md#old-and-new-values-for-scripts) under `details` |
-| `POST /v1/compare` | A backend, and what a gateway publishes of it |
-| `POST /v1/upgrade` | The description in a later OpenAPI version (`to`: 3.0, 3.1 or 3.2) |
-| `POST /v1/rules/test` | [What changed rules would mean](#try-changed-rules-first), before they are in use |
-| `GET /v1/rules` | The rules in use, yours included, and their revision. `?ruleset=kong` lists those of a rule set. `?limit=50` answers with the first 50, and `next`: send it as `after` for the ones that follow |
-| `GET /health` | For load balancers and containers. Until 0.43 it was `/healthz` |
-| `GET /metrics` | [How the service is doing](#monitoring), with `--metrics` |
-| `GET /openapi.json` | All of this in OpenAPI 3.1, to generate a client from |
-
-To see and try them in a browser, start the service with `--docs` and open `/docs`. The page needs no token, but the requests that it sends do: fill it in under **Authorization**.
-
-Problems with a request come as [problem details](https://www.rfc-editor.org/rfc/rfc9457), with a `detail` that tells people what to do and a `code` for programs. The texts can change, but a code keeps its meaning:
-
-```json
-{ "title": "The request can't be read", "status": 400, "code": "UNKNOWN_FIELD", "detail": "unknown field \"files\"; check takes spec, api, ruleset, kong" }
-```
-
-| `code` | Status | |
-|---|---|---|
-| `INVALID_REQUEST` | `400` | The request isn't valid JSON or UTF-8, or isn't an object |
-| `UNKNOWN_FIELD` | `400` | The request has a field that this operation doesn't take |
-| `MISSING_FIELD` | `400` | A field that is needed is missing |
-| `INVALID_FIELD` | `400` | A field has a value that can't be used |
-| `AMBIGUOUS_ENTRY` | `400` | Several files could be the description to use: name one in `entry` |
-| `UNKNOWN_RULESET` | `400`, `404` | The service has no rule set with this name |
-| `RULESET_NOT_ALLOWED` | `400` | The rule set can't be used for this API, or lacks rules that the request needs |
-| `TOKEN_REQUIRED` | `401` | There is no token, or not the right one |
-| `TOKEN_INVALID` | `401` | The access token can't be used, for example because it has expired |
-| `SCOPE_MISSING` | `403` | The access token lacks a scope |
-| `LOCAL_ONLY` | `403` | Without a token, the service only answers to localhost |
-| `NOT_FOUND` | `404` | There is nothing at this path |
-| `METHOD_NOT_ALLOWED` | `405` | The path takes another method, which is in `Allow` |
-| `TOO_LARGE` | `413` | The request is larger than the service takes, has too many items, or needs more memory than there is |
-| `UNSUPPORTED_CONTENT_TYPE` | `415` | Another `Content-Type` is needed |
-| `UNSUPPORTED_ENCODING` | `415` | The request is compressed |
-| `DESCRIPTION_UNREADABLE` | `422` | The text isn't an API description, or is nested too deeply |
-| `DESCRIPTION_NOT_SUPPORTED` | `422` | The operation can't be used for this kind of description |
-| `UPGRADE_NOT_POSSIBLE` | `422` | The description can't be changed to this version, or already has it |
-| `FORMATS_DIFFER` | `422` | `spec` and `base` are different kinds of descriptions |
-| `RULES_INVALID` | `422` | The rules in the request have a mistake |
-| `INTERNAL_ERROR` | `500` | Something went wrong in the service. Its log has the details |
-| `BUSY` | `503` | There are too many requests. Wait as long as `Retry-After` says |
-| `IDENTITY_PROVIDER_UNREACHABLE` | `503` | The token can't be checked at the moment. Wait as long as `Retry-After` says |
-| `TIMEOUT` | `504` | It took longer than the service allows |
-| `NOT_REACHED` | `503` | Only for an item of a batch: the batch was stopped before it. Send it again |
-
-Later versions can have more codes, so go by the status if you don't know one. Each answer with `503` has a `Retry-After`. Unknown fields are refused, because a typo in `base` would otherwise skip the comparison.
-
-### Sending a description
-
-`spec` and `base` are the text of a file. If an API has several files, send them by name, and `$ref`s between them work:
-
-```json
-{ "spec": { "files": { "openapi.yaml": "…", "schemas/order.yaml": "…" }, "entry": "openapi.yaml" } }
-```
-
-If you need nothing else, send the file as it is:
-
-```bash
-curl -sS -H 'Content-Type: application/yaml' --data-binary @openapi.yaml 'http://localhost:8080/v1/check?api=orders'
-```
-
-Fields in the address count next to a JSON body too. If both have the same field with different values, the service answers `400`.
-
-References to files that aren't in the request, and to other servers, are never followed.
 
 ## Your rules
 
@@ -367,11 +290,31 @@ That is the `report`. `pass` is false if an API would start to fail, `apis` has 
 - Breaking changes aren't looked for, because rules have no part in them.
 - Rules in TypeScript only run if the service has the same ones already, since a request can't bring code. For new ones, and for packs from npm, start a second service with the new rules and compare the results.
 
+## Compare a backend with its gateway
+
+What a gateway publishes differs from the backend on purpose, so `diff` isn't made for it. `POST /v1/compare` tells whether the backend does what the gateway promises to clients:
+
+```json
+{ "backend": "…", "gateway": "…", "gatewayPrefix": "/shop" }
+```
+
+| In the result | Meaning | Fails |
+|---|---|---|
+| `withoutBackend` | The gateway publishes it, but the backend doesn't have it | Yes |
+| `differences` | The two describe a shared operation differently | If clients of the gateway would break |
+| `notPublished` | The backend has it, but the gateway doesn't publish it | No |
+| `security` | Clients log in differently | No |
+| `outsidePrefix` | Paths of the gateway that aren't below the `gatewayPrefix` that you gave. They weren't compared | No |
+
+`pass` is also false if the two have no operation in common. Extensions such as `x-kong-…` or `x-amazon-apigateway-…`, and `servers`, don't count.
+
+You need no prefix in most cases: the service finds it by comparing the paths, and the result has it. If it is wrong, or the gateway's description has several backends, give it as `gatewayPrefix`, or as `backendPrefix` when only the backend has one. It is what the `paths` start with, and not the path in `servers`.
+
 ## Who can use it
 
 | | Set | Requests need |
 |---|---|---|
-| Everyone who can reach it | nothing | nothing. By default, that is only this computer |
+| Everyone who can reach it | nothing | nothing. By default, that is only this computer. In a container, it is everyone who can reach its port |
 | Who has the shared token | `APIWARD_TOKEN` | `Authorization: Bearer <that token>` |
 | Who gets a token from your identity provider | `service.oauth2` in the config | `Authorization: Bearer <access token>` |
 
@@ -390,7 +333,7 @@ service:
     scopes: [apiward.check]
 ```
 
-| Field | |
+| Field | What it is |
 |---|---|
 | `issuer` | The provider's address, exactly as in the `iss` field of its tokens |
 | `audience` | What the token must have in `aud`. Without it, a token for any other service of yours would work here too |
@@ -414,9 +357,9 @@ curl -sS -H "Authorization: Bearer $token" -H "Content-Type: application/yaml" \
 
 ## Settings
 
-| Option | Default | |
+| Option | Default | What it does |
 |---|---|---|
-| `--port` | `APIWARD_PORT`, or 8080 | |
+| `--port` | `APIWARD_PORT`, or 8080 | Where it listens. `0` takes a port that is free, and prints it |
 | `--host` | 127.0.0.1 | Only this computer can reach it. `0.0.0.0` lets others in |
 | `APIWARD_TOKEN` (variable) | none | The shared token: see [Who can use it](#who-can-use-it) |
 | `--config` | the closest `.apiward.yaml` | A file, or the folder it is in |
@@ -446,10 +389,10 @@ scrape_configs:
 
 It needs [the same token](#who-can-use-it) as the checks. With OAuth 2, use `oauth2` in the configuration of Prometheus instead of `authorization`.
 
-| Metric | |
+| Metric | What it says |
 |---|---|
 | `apiward_http_request_duration_seconds` | Requests and how long they took, by `operation` (such as `precheck`) and `status`. It is a histogram, so `…_count` is the number of requests. `status` is `cancelled` if the client didn't wait |
-| `apiward_problems_total` | Requests that were answered with a problem, by its [`code`](#endpoints): `TOO_LARGE`, `BUSY`, `TIMEOUT` and so on |
+| `apiward_problems_total` | Requests that were answered with a problem, by its [`code`](#errors): `TOO_LARGE`, `BUSY`, `TIMEOUT` and so on |
 | `apiward_requests_active`, `apiward_requests_queued` | Requests that a worker is doing, and that wait for one |
 | `apiward_request_bytes_held` | Size of the requests that aren't answered yet |
 | `apiward_workers`, `apiward_workers_max` | Workers there are, and `--workers` |
@@ -477,3 +420,119 @@ Three alerts to start with:
 - A batch is one request. An item that couldn't be checked isn't in `apiward_problems_total`, but a worker that was stopped is counted.
 - Each instance has its own numbers, which start at 0 with it.
 - Requests to `/metrics` and `/health` that work aren't in the log.
+
+## All servers at the same time
+
+Apiward has three servers. Each is a process of its own with a port of its own, so all of them can run on one computer, and one can stop without the others:
+
+| Server | Port | What it does |
+|---|---|---|
+| `apiward serve` | `8080` | This service |
+| `apiward mock` | `4010` | [Mocks](mock.md) |
+| `apiward verify --proxy` | `4020` | [Checks requests](verify.md) on their way to an API |
+
+- `--port` changes the port, and so does the variable `APIWARD_PORT`, which counts if there is no `--port`. With `0`, the server takes one that is free and prints it. Two servers of the same kind need different ports.
+- `--host 0.0.0.0` makes a server answer to other computers too. In a container, it has to be there.
+- Kubernetes sets `APIWARD_PORT` for a service called `apiward`, to a text that starts with `tcp://`. That one is ignored.
+
+With Docker Compose, where `./api-rules` has the rules and `./specs` an `openapi.yaml`. Set `APIWARD_TOKEN` first: the service doesn't start with an empty one.
+
+```yaml
+services:
+  checks:
+    image: ghcr.io/apiward/apiward
+    environment: { APIWARD_TOKEN: "${APIWARD_TOKEN}" }
+    volumes: ["./api-rules:/rules:ro"]
+    ports: ["8080:8080"]
+  mock:
+    image: ghcr.io/apiward/apiward
+    command: mock openapi.yaml --host 0.0.0.0
+    volumes: ["./specs:/rules:ro"]
+    ports: ["4010:4010"]
+  proxy:
+    image: ghcr.io/apiward/apiward
+    command: verify --proxy http://orders:3000 --spec openapi.yaml --host 0.0.0.0
+    volumes: ["./specs:/rules:ro"]
+    ports: ["4020:4020"]
+```
+
+The mock and the proxy ask for no token. To let only this computer use them, write `127.0.0.1:4010:4010` and `127.0.0.1:4020:4020`.
+
+The image has a health check for each of them. It finds out which server runs in the container and where it listens. It asks this service, and mocks with `--uploads`, for `/health`. The paths of other mocks and of the proxy belong to your API, so there it is enough that they take connections.
+
+## Endpoints
+
+| Endpoint | Takes | What it does |
+|---|---|---|
+| `POST /v1/precheck` | `spec`, `base`, `api`, `ruleset`, `kong`, `acceptBreaking` | [Rules and breaking changes](#check-before-a-deployment), with one answer |
+| `POST /v1/precheck/batch` | `items` | The same for [several APIs](#several-apis-at-once), with the same rules |
+| `POST /v1/check` | `spec`, `api`, `ruleset`, `kong` | Rules. With `Accept: application/sarif+json` the result is SARIF |
+| `POST /v1/diff` | `spec`, `base`, `api`, `ruleset` | Changes from `base` to `spec`. Many have their [old and new value](breaking-changes.md#old-and-new-values-for-scripts) under `details`. With a rule set that extends `apiward:agents`, also [changed descriptions](breaking-changes.md#changed-descriptions), with the old and new one under `text` |
+| `POST /v1/compare` | `backend`, `gateway`, `gatewayPrefix`, `backendPrefix` | [A backend, and what a gateway publishes of it](#compare-a-backend-with-its-gateway) |
+| `POST /v1/upgrade` | `spec`, `to` | The description in a later OpenAPI version: 3.0, 3.1 or 3.2, or the next one without `to`. The new text is in `files`, and `remarks` says what to look at |
+| `POST /v1/rules/test` | `rules`, `specs` | [What changed rules would mean](#try-changed-rules-first), before they are in use |
+| `GET /v1/rules` | `?ruleset`, `?limit`, `?after` | The rules in use, yours included, and their revision. `?ruleset=kong` lists those of a rule set. `?limit=50` answers with the first 50, and `next`: send it as `after` for the ones that follow |
+| `GET /health` | | For load balancers and containers. (Until version 0.43 it was `/healthz`) |
+| `GET /metrics` | | [How the service is doing](#monitoring), with `--metrics` |
+| `GET /openapi.json` | | All of this in OpenAPI 3.1, to generate a client from |
+
+To see and try them in a browser, start the service with `--docs` and open `/docs`. The page needs no token, but the requests that it sends do: fill it in under **Authorization**.
+
+### Sending a description
+
+`spec` and `base` are the text of a file. If an API has several files, send them by name, and `$ref`s between them work:
+
+```json
+{ "spec": { "files": { "openapi.yaml": "…", "schemas/order.yaml": "…" }, "entry": "openapi.yaml" } }
+```
+
+If you need nothing else, send the file as it is, with the other fields in the address:
+
+```bash
+curl -sS -H 'Content-Type: application/yaml' --data-binary @openapi.yaml 'http://localhost:8080/v1/check?api=orders'
+```
+
+Fields in the address count with a JSON body too. If both have the same field with different values, the service answers `400`.
+
+Fields that the service doesn't know are refused, because a typo in `base` would otherwise skip the comparison.
+
+References to files that aren't in the request, and to other servers, are never followed.
+
+### Errors
+
+Problems with a request come as [problem details](https://www.rfc-editor.org/rfc/rfc9457), with a `detail` that tells people what to do and a `code` for programs. The texts can change, but a code keeps its meaning:
+
+```json
+{ "title": "The request can't be read", "status": 400, "code": "UNKNOWN_FIELD", "detail": "unknown field \"files\"; check takes spec, api, ruleset, kong" }
+```
+
+| `code` | Status | What it means |
+|---|---|---|
+| `INVALID_REQUEST` | `400` | The request isn't valid JSON or UTF-8, or isn't an object |
+| `UNKNOWN_FIELD` | `400` | The request has a field that this operation doesn't take |
+| `MISSING_FIELD` | `400` | A field that is needed is missing |
+| `INVALID_FIELD` | `400` | A field has a value that can't be used |
+| `AMBIGUOUS_ENTRY` | `400` | Several files could be the description to use: name one in `entry` |
+| `UNKNOWN_RULESET` | `400`, `404` | The service has no rule set with this name |
+| `RULESET_NOT_ALLOWED` | `400` | The rule set can't be used for this API, or lacks rules that the request needs |
+| `TOKEN_REQUIRED` | `401` | There is no token, or not the right one |
+| `TOKEN_INVALID` | `401` | The access token can't be used, for example because it has expired |
+| `SCOPE_MISSING` | `403` | The access token lacks a scope |
+| `LOCAL_ONLY` | `403` | Without a token, the service only answers to localhost |
+| `NOT_FOUND` | `404` | There is nothing at this path |
+| `METHOD_NOT_ALLOWED` | `405` | The path takes another method, which is in `Allow` |
+| `TOO_LARGE` | `413` | The request is larger than the service takes, has too many items, or needs more memory than there is |
+| `UNSUPPORTED_CONTENT_TYPE` | `415` | Another `Content-Type` is needed |
+| `UNSUPPORTED_ENCODING` | `415` | The request is compressed |
+| `DESCRIPTION_UNREADABLE` | `422` | The text isn't an API description, or is nested too deeply |
+| `DESCRIPTION_NOT_SUPPORTED` | `422` | The operation can't be used for this kind of description |
+| `UPGRADE_NOT_POSSIBLE` | `422` | The description can't be changed to this version, or already has it |
+| `FORMATS_DIFFER` | `422` | `spec` and `base` are different kinds of descriptions |
+| `RULES_INVALID` | `422` | The rules in the request have a mistake |
+| `INTERNAL_ERROR` | `500` | Something went wrong in the service. Its log has the details |
+| `BUSY` | `503` | There are too many requests. Wait as long as `Retry-After` says |
+| `IDENTITY_PROVIDER_UNREACHABLE` | `503` | The token can't be checked at the moment. Wait as long as `Retry-After` says |
+| `TIMEOUT` | `504` | It took longer than the service allows |
+| `NOT_REACHED` | `503` | Only for an item of a batch: the batch was stopped before it. Send it again |
+
+Later versions can have more codes, so go by the status if you don't know one. Each answer with `503` has a `Retry-After`.

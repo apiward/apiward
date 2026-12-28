@@ -2,35 +2,48 @@
 
 A pipeline checks an API, and later something else publishes it: a job for the registry, a gateway, another team. `apiward attest` writes a manifest that connects the two. It has a hash of each file that passed, so that anyone can see whether what is being published is the same.
 
+Write it in the pipeline of the release:
+
 ```bash
 npx apiward attest --base v1.4.0 --context ci --output apiward-manifest.json
 ```
 
-It runs `check` for the APIs in [`.apiward.yaml`](configuration.md), and `diff` against `--base`. **There is a manifest only if everything passes**, by your [gate](configuration.md) if you have one. Otherwise it says what failed, and the exit code is that of `check` or `diff`.
+It runs `check` for the APIs in [`.apiward.yaml`](configuration.md), and `diff` against `--base`. **There is a manifest only if everything passes**, by your [gate](service.md#decide-what-is-mandatory) if you have one. Otherwise it says what failed, and the exit code is that of `check` or `diff`.
 
-Before a deployment, compare the files with it:
+Give the manifest to whoever publishes the files, together with them. Before the deployment, compare the two. Here, the files are in the folder `release/`:
 
 ```bash
 npx apiward attest verify apiward-manifest.json release/
 ```
 
 ```text
+✔ orders 1.5.0: 2 files, as attested
+
+apiward-manifest.json: Apiward 0.62.2, commit eb8f8350b3cf, compared with 63fa3275a87b
+Rules: ce92f72f5a1c (the files with the rules weren't looked at; --policy does that)
+```
+
+If somebody changed a file in between, it says which:
+
+```text
 ✖ orders 1.5.0: not what was attested
     changed  schemas/order.yaml
 
-apiward-manifest.json: Apiward 0.57.0, commit 48e39b791647, compared with 9c1f0a72be10
-Rules: 3fc48bb5e7b5 (the files with the rules weren't looked at; --policy does that)
+apiward-manifest.json: Apiward 0.62.2, commit eb8f8350b3cf, compared with 63fa3275a87b
+Rules: ce92f72f5a1c (the files with the rules weren't looked at; --policy does that)
 ```
 
 This runs no rules, and needs no config, git or network. The exit code is 0 if the files are the same, 1 if not, and 3 if the manifest can't be used.
 
 ## Sign it
 
-The manifest isn't signed: who can change the files could change it too. Sign it where you make it, and check the signature **before** `attest verify`. Apiward has no keys. For example, with [cosign](https://docs.sigstore.dev/) in GitHub Actions:
+The manifest isn't signed: who can change the files could change it too. Sign it where you make it, and check the signature **before** `attest verify`. Apiward has no keys. For example, with [cosign](https://docs.sigstore.dev/) in GitHub Actions, where the job needs `permissions: { id-token: write }`:
 
 ```bash
 cosign sign-blob --yes --bundle apiward-manifest.sigstore.json apiward-manifest.json
 ```
+
+Before the deployment:
 
 ```bash
 cosign verify-blob --bundle apiward-manifest.sigstore.json \
@@ -76,6 +89,8 @@ It has no part of the descriptions, no reasons of waivers and no credentials, on
 - For GraphQL, a new file that fits the patterns of the API counts too, because it can change the schema. For OpenAPI, files that nothing refers to make no difference.
 - The files with the rules don't have to be in the release. With `--policy`, they are compared as well. To accept only certain rules, compare `policy.digest` with the one you expect.
 - Commit before you attest, or `source` says `modified`.
-- With `requireBase: true` in the [gate](service.md), `attest` needs `--base`.
+- With `requireBase: true` in the [gate](service.md#decide-what-is-mandatory), `attest` needs `--base`.
 - Patterns of a GraphQL API can have `*`, `**`, `?`, `[…]` and `{a,b}`, and upper and lower case count on every system. Others, such as `+(a|b)`, can't be written into a manifest.
 - `--api <id>` attests or verifies only one API.
+
+After the deployment, [`apiward drift`](drift.md) tells whether what is at the public address is what you reviewed.

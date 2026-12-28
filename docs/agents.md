@@ -1,34 +1,51 @@
 # APIs that AI agents use
 
-Many tools turn an OpenAPI description into tools for an AI agent: each operation becomes a tool, its `operationId` the name, and its schemas the input. They are often stricter than the specification. For such an API, add these rules (one is an error, one a warning, and eleven are suggestions; one more is off until you turn it on):
+Many tools turn an OpenAPI description into tools for an AI agent: each operation becomes a tool, its `operationId` the name, and its schemas the input. They are often stricter than the specification: one unusual name can make them refuse a tool. For such an API, add these rules:
 
 ```yaml
 # .apiward.yaml
 extends: [apiward:recommended, apiward:agents]
 ```
 
-To see them at work, open the sample **Tasks** in the [playground](https://apiward.github.io/apiward/playground/).
+Then run `npx apiward check`. For example:
+
+```text
+tasks.yaml:35:5  warn   This creates something, and has no key such as a required `Idempotency-Key` header that makes it safe to repeat  agents/create-is-repeatable
+tasks.yaml:37:20  error  operationId "tasks.add one/now" can't be the name of a tool: it has other characters than letters, digits, '_' and '-'  agents/operation-id-is-tool-name
+```
+
+This is from the sample **Tasks**, which you can open in the [playground](https://apiward.github.io/apiward/playground/).
+
+## The rules
+
+| Rule | Severity | What it finds |
+|---|---|---|
+| [`agents/operation-id-is-tool-name`](#agentsoperation-id-is-tool-name) | error | A name that a tool can't have |
+| [`agents/create-is-repeatable`](#agentscreate-is-repeatable) | warn | A `POST` that makes two orders if it is sent twice |
+| [`agents/error-has-code`](#agentserror-has-code) | info | An error that only has a text for people |
+| [`agents/list-has-limit`](#agentslist-has-limit) | info | A list that can have any length |
+| [`agents/page-says-more`](#agentspage-says-more) | info | A page that doesn't say that there is more |
+| [`agents/list-can-be-narrowed`](#agentslist-can-be-narrowed) | off | A list without filters |
+| [`agents/body-refuses-unknown`](#agentsbody-refuses-unknown) | info | A body whose misspelled fields are ignored |
+| [`agents/argument-has-simple-name`](#agentsargument-has-simple-name) | info | Arguments such as `filter[name]`, which some models can't write |
+| [`agents/money-has-currency`](#agentsmoney-has-currency) | info | An amount without a currency |
+| [`agents/money-is-exact`](#agentsmoney-is-exact) | info | An amount as a floating point number |
+| [`agents/quantity-has-unit`](#agentsquantity-has-unit) | info | A `timeout` that could be seconds or milliseconds |
+| [`agents/type-described`](#agentstype-described) | info | GraphQL only: types and fields without a description |
+| [`agents/accepted-says-next`](#agentsaccepted-says-next) | info | A `202` that doesn't say how to see the result |
+| [`agents/busy-says-when`](#agentsbusy-says-when) | info | A `429` or `503` that doesn't say when to try again |
+| [`agents/description-tells-apart`](#agentsdescription-tells-apart) | info | Two operations with the same description |
+
+Only the error fails the command. The rules are opinions about what an agent needs. To change one, or turn it off, write for example `rules: { agents/list-has-limit: off }`.
 
 `apiward:recommended` already has two rules that matter here:
 
 - [`apiward/operation-id`](../packages/format-openapi/src/recommended/README.md#apiwardoperation-id): without an `operationId`, a tool gets a made-up name.
 - [`apiward/pattern-portable`](../packages/format-openapi/src/recommended/README.md#apiwardpattern-portable): one pattern with a lookahead can make an agent refuse all tools of an API. It is a warning. To let it fail, write `rules: { apiward/pattern-portable: error }`.
 
-`apiward diff` then also lists every changed `summary` and `description` with the old and the new text, because agents go by them. See [Changed descriptions](breaking-changes.md#changed-descriptions).
+With these rules, `apiward diff` also lists every changed `summary` and `description` with the old and the new text, because agents go by them. See [Changed descriptions](breaking-changes.md#changed-descriptions).
 
-## GraphQL
-
-Agents that use a GraphQL API learn its schema by introspection. For a schema, `apiward:agents` has these rules:
-
-| Rule | In GraphQL |
-|---|---|
-| [`agents/type-described`](#agentstype-described) | A type without a description, or with fields or arguments that have none |
-| [`agents/money-is-exact`](#agentsmoney-is-exact) | An amount as `Float`. A `total` counts too, as a `Float` isn't a count |
-| [`agents/money-has-currency`](#agentsmoney-has-currency) | An amount without a currency next to it or above it, also in arguments and input types. An argument can say it too: `price(currency: Currency!)` |
-| [`agents/quantity-has-unit`](#agentsquantity-has-unit) | `duration: Int` without a unit, or an argument for it such as `weight(unit: WeightUnit)` |
-| [`agents/list-has-limit`](#agentslist-has-limit) | A field of `Query` that answers with a list and has no argument such as `first`, `last` or `limit`. Connections, lists of enum values and fields that take a list, such as `nodes(ids: [ID!]!)`, are left out, and so are those whose description says how many there are: "At most 20" |
-
-All of them are suggestions. A severity in `rules:` counts for both formats. The rest of this page is about OpenAPI, unless it says otherwise.
+This page is about OpenAPI. Five of the rules are also [for GraphQL](#graphql). To give an agent Apiward's own checks as tools, see [AI agents](mcp.md).
 
 ## The size of the API
 
@@ -40,12 +57,18 @@ npx apiward tools --format json
 ```
 
 ```text
-shop: 11 operations, 13,900 characters
-  3,210   23%  POST /orders  createOrder
-  …
+tasks: 2 operations, 703 characters
+  523  74%  POST /tasks  tasks.add one/now
+  180  26%  GET /tasks  listTasks
 ```
 
-This is the length of `{"name", "description", "inputSchema"}` for each operation, as JSON without spaces. The parameters are fields of the input, and the request body is the field `body`. A shared schema is counted once in each tool that uses it. Answers, examples, cookies and `readOnly` fields aren't counted. An operation that several paths share is counted once. If a path has a `$ref` and more next to it, both count, here and in the rules; [the one next to the `$ref` comes first](breaking-changes.md). What makes your tools can do some of this differently, so compare versions of an API rather than trust the exact number. How many tokens it is depends on the model.
+The 10 largest are listed, and all with `--all`. What makes your tools can do some of this differently, so compare versions of an API rather than trust the exact number. How many tokens it is depends on the model.
+
+<details><summary>What is counted</summary>
+
+It is the length of `{"name", "description", "inputSchema"}` for each operation, as JSON without spaces. The parameters are fields of the input, and the request body is the field `body`. A shared schema is counted once in each tool that uses it. Answers, examples, cookies and `readOnly` fields aren't counted. An operation that several paths share is counted once. If a path has a `$ref` and more next to it, both count, here and in the rules; [the one next to the `$ref` comes first](breaking-changes.md). GraphQL isn't measured.
+
+</details>
 
 ### A limit for CI
 
@@ -63,9 +86,11 @@ apis:
   shop: { entry: openapi.yaml, tools: { maxCharacters: 40000 } }
 ```
 
-`apiward check` then reports an API that is larger, as `apiward/tools-limit`, and so do the editor, the GitHub Action, [`apiward serve`](service.md) and the [`check` tool for AI agents](mcp.md): an agent sees that it wrote too much before it pushes. It is an error like any other, so a baseline or a waiver can accept it, `rules:` can make it a warning, and with a [gate](configuration.md) it has to be in `mandatory` to fail.
+`apiward check` then reports an API that is larger, as `apiward/tools-limit`, and so do the editor, the GitHub Action, [`apiward serve`](service.md) and the [`check` tool for AI agents](mcp.md): an agent sees that it wrote too much before it pushes. It is an error like any other, so a baseline or a waiver can accept it, `rules:` can make it a warning, and with a [gate](service.md#decide-what-is-mandatory) it has to be in `mandatory` to fail.
 
-`apiward tools` fails too, and lists the operations. There, `--max-characters` counts instead of the limits in the config. An API that is too large to measure is over any limit. GraphQL isn't measured, so a limit does nothing there.
+`apiward tools` fails too, and lists the operations. There, `--max-characters` counts instead of the limits in the config. An API that is too large to measure is over any limit. For GraphQL, a limit does nothing.
+
+### What made it larger
 
 To see which operations grew, keep an earlier result and compare:
 
@@ -75,22 +100,20 @@ npx apiward tools --compare before.json
 ```
 
 ```text
-shop: 11 → 12 operations, 13,900 → 15,250 characters (+10%)
-  +910            new  POST /orders/{id}/refunds  createRefund
-  +440  2,770 → 3,210  POST /orders  createOrder
+tasks: 2 → 3 operations, 703 → 868 characters (+23%)
+  +139        new  POST /tasks/{id}/done  finishTask
+   +26  523 → 549  POST /tasks  tasks.add one/now
 ```
 
 Without a limit, the exit code is 0 for any change. `--format json` has the same as `compared`. Operations are compared by method and path, so one with another path is gone and new.
 
-`apiward diff` shows how the size changed, next to the [changed descriptions](breaking-changes.md#changed-descriptions). GraphQL schemas aren't measured.
-
-To give an agent Apiward's own checks as tools, see [AI agents](mcp.md).
+`apiward diff` shows how the size changed, next to the [changed descriptions](breaking-changes.md#changed-descriptions).
 
 ## `agents/operation-id-is-tool-name`
 
 Common limits for the name of a tool are 1 to 64 letters, digits, `_` and `-`. An `operationId` such as `things.add one/now` is valid in OpenAPI, and can't be such a name. Only the operations that `paths` leads to are checked. Webhooks and callbacks aren't, as an agent doesn't call them, and neither are path items under `components` that no path refers to.
 
-The other rules are opinions about what an agent needs. To change one, or turn it off, write for example `rules: { agents/list-has-limit: off }`. They look at the same operations. Where a `$ref` leads to a file that isn't loaded, they say nothing, and neither do they about a schema with more than 200 parts (its `allOf`, `oneOf` and `anyOf` members and the references to them, all together).
+The other rules look at the same operations. Where a `$ref` leads to a file that isn't loaded, they say nothing, and neither do they about a schema with more than 200 parts (its `allOf`, `oneOf` and `anyOf` members and the references to them, all together).
 
 ## `agents/create-is-repeatable`
 
@@ -98,7 +121,7 @@ When an answer gets lost, an agent sends the request again. Without a key by whi
 
 `Idempotency-Key` is the usual name for the header, but some models can't write a `-` in the name of an argument. Whatever makes the tools has to choose a simpler name there, such as `idempotency_key`, or send the header itself.
 
-A `POST` that only searches or calculates answers with `200`, and isn't reported. If a second request does no harm, [waive](configuration.md) the issue.
+A `POST` that only searches or calculates answers with `200`, and isn't reported. If a second request does no harm, [waive](configuration.md#waivers) the issue.
 
 The [mock server](mock.md#test-retries) can leave requests without an answer, to test what an agent does then.
 
@@ -129,7 +152,7 @@ It is off by default. Many lists are always short, such as the labels of an issu
 rules: { agents/list-can-be-narrowed: info }
 ```
 
-Then [waive](configuration.md) it for the lists that stay short.
+Then [waive](configuration.md#waivers) it for the lists that stay short.
 
 ## `agents/body-refuses-unknown`
 
@@ -201,3 +224,17 @@ An answer that operations share with `$ref` is reported once. So are copies with
 An agent chooses between tools by their names and descriptions. If two operations have the same description, only the names are left. Often one of them was copied, and says something wrong. The rule compares the `description` of each operation, or its `summary` if it has none, and ignores case and spaces. Operations that share one are reported together, at the first of them.
 
 If their summaries differ, the message says so. That helps where the tools are made from both texts, as [`apiward tools`](#the-size-of-the-api) counts them, but not everything that makes tools does that. Operations that are `deprecated` aren't compared, and neither are `HEAD` and `OPTIONS`.
+
+## GraphQL
+
+Agents that use a GraphQL API learn its schema by introspection. For a schema, `apiward:agents` has these rules:
+
+| Rule | In GraphQL |
+|---|---|
+| [`agents/type-described`](#agentstype-described) | A type without a description, or with fields or arguments that have none |
+| [`agents/money-is-exact`](#agentsmoney-is-exact) | An amount as `Float`. A `total` counts too, as a `Float` isn't a count |
+| [`agents/money-has-currency`](#agentsmoney-has-currency) | An amount without a currency next to it or above it, also in arguments and input types. An argument can say it too: `price(currency: Currency!)` |
+| [`agents/quantity-has-unit`](#agentsquantity-has-unit) | `duration: Int` without a unit, or an argument for it such as `weight(unit: WeightUnit)` |
+| [`agents/list-has-limit`](#agentslist-has-limit) | A field of `Query` that answers with a list and has no argument such as `first`, `last` or `limit`. Connections, lists of enum values and fields that take a list, such as `nodes(ids: [ID!]!)`, are left out, and so are those whose description says how many there are: "At most 20" |
+
+All of them are suggestions. A severity in `rules:` counts for both formats.

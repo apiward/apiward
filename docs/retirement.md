@@ -1,13 +1,24 @@
 # Can a deprecated API go?
 
-When you [replace an API with a new version](flows.md#4-make-a-breaking-change), the old one stays until nobody calls it. `apiward retirement` shows what recorded traffic says about that:
+When you [replace an API with a new version](flows.md#4-make-a-breaking-change), the old one stays until nobody calls it. `apiward retirement` shows who still does, by what recorded traffic says.
+
+First say in [`.apiward.yaml`](configuration.md) which API is deprecated, until when, and what replaces it:
+
+```yaml
+# .apiward.yaml
+apis:
+  orders-v1: { entry: v1.yaml, status: deprecated, sunset: 2027-01-05 }
+  orders-v2: { entry: v2.yaml, supersedes: orders-v1 }
+```
+
+Then name a [recording](verify.md#recordings), such as a HAR file, or several. The best place to make one is where all clients go through, such as a gateway.
 
 ```bash
 npx apiward retirement traffic.har
 ```
 
 ```text
-orders-v1  deprecated, sunset 2027-01-05, in 10 days
+orders-v1  deprecated, sunset 2027-01-05, in 8 days
   Still used: 3 requests for 2 of 3 operations, last on 2026-12-20
     GET /orders  2 requests (200: 2), last on 2026-12-20
     GET /orders/{id}  1 request (404: 1), last on 2026-12-03
@@ -21,16 +32,6 @@ Recording: 5 requests, from 2026-11-01 to 2026-12-24
   1 request fits no API of the project, so nothing is said about it
 ```
 
-It reads which APIs are deprecated, until when, and what replaces them from [`.apiward.yaml`](configuration.md):
-
-```yaml
-apis:
-  orders-v1: { entry: v1.yaml, status: deprecated, sunset: 2027-01-05 }
-  orders-v2: { entry: v2.yaml, supersedes: orders-v1 }
-```
-
-The [recordings](verify.md#recordings) are the same as for `apiward verify`, and you can name several. The best place to make them is one that all clients go through, such as a gateway.
-
 ## What the result means
 
 | Result | Meaning |
@@ -41,9 +42,16 @@ The [recordings](verify.md#recordings) are the same as for `apiward verify`, and
 
 **It never says that an API can go.** A recording only has the clients that called while it was made. The report says when it has requests on fewer than 30 days, when it ended more than 14 days ago, and when it doesn't say when requests were sent. Whether to retire the API is up to its owner; the command changes no file.
 
-When two versions have the same paths, only the address tells them apart. If a request could be for either, it is counted for none, and the report says how many there were. That happens when tests call both at an address that no description has, or when both have the same `servers`. A request at a host that isn't in `servers` is unclear too, once others in the recording are at theirs: list all addresses that the API has.
+## Which requests count
 
-Requests below the server's path that the contract doesn't have are counted without an operation. For GraphQL, that includes queries that only got errors, persisted queries without their text, and WebSockets, if the API has its `endpoint` in `.apiward.yaml`. While there are such requests, the list of operations that weren't called has another title, as some can be for these. APIs that are already `retired` are left out unless you name them.
+**When two versions have the same paths**, only the address tells them apart. If a request could be for either, it is counted for none, and the report says how many there were. To avoid that:
+
+- Give each version its own address in `servers`, and list all addresses that it has. Once some requests in the recording go to a host in `servers`, those to other hosts are unclear.
+- Record where clients call these addresses. Tests often call both versions at one that no description has.
+
+**Requests that the contract doesn't have**, but that are below the server's path, are counted without an operation. For GraphQL, that includes queries that only got errors, persisted queries without their text, and WebSockets, if the API has its `endpoint` in `.apiward.yaml`. While there are such requests, the list of operations that weren't called has another title, as some can be for these.
+
+APIs that are already `retired` are left out unless you name them with `--api`.
 
 The output has numbers and names from the contract. It has no addresses, values or anything else about who called.
 
@@ -59,3 +67,5 @@ The output has numbers and names from the contract. It has no addresses, values 
 The exit code is 0 when there is a report, whatever it says, and 3 if a recording, a reported API or its replacement can't be read, or if no request fits any API of the project.
 
 To see how often recorded requests use what a single change touches, use [`apiward diff --traffic`](breaking-changes.md#what-recorded-traffic-uses).
+
+When nobody calls it any more, [remove the API](breaking-changes.md#removing-an-api).

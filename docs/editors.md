@@ -12,7 +12,7 @@ code --install-extension apiward.apiward-vscode
 
 Each [release](https://github.com/apiward/apiward/releases) also has the same extension as `apiward-vscode.vsix`, for computers without access to the Marketplace.
 
-It needs nothing else: Apiward is inside it and runs on VS Code's own Node.js.
+It needs nothing else: Apiward is inside it and runs on VS Code's own Node.js. Open an OpenAPI or GraphQL file to see the results, underlined in the file and listed under **Problems**.
 
 | | |
 |---|---|
@@ -35,6 +35,14 @@ Quick fixes are offered for:
 
 A fix changes only what it says: your comments and formatting stay. Every other problem says how to fix it.
 
+### Settings
+
+| Setting | Default | |
+|---|---|---|
+| `apiward.enable` | `true` | Check the files in this folder |
+| `apiward.compareWith` | the main branch | What [breaking changes](#breaking-changes) are compared with: a branch, tag or commit, or `off` |
+| `apiward.nodePath` | VS Code's own | The Node.js that runs Apiward |
+
 Rules written in TypeScript or JavaScript run in a sandbox that needs Node 26 or later. Until VS Code includes it, set `apiward.nodePath` to a Node 26 to see them; otherwise they are skipped in the editor and still run in CI. They never run in a folder you haven't trusted.
 
 ### Breaking changes
@@ -44,6 +52,10 @@ In a git repository, an edit that can break clients is underlined as you make it
 - The comparison is with the commit where your branch left the main branch, so what others merged since doesn't count as yours. To compare with another branch, tag or commit, set `apiward.compareWith`, for example to `origin/develop`. Set it to `off` to turn this off.
 - If a breaking change is intended, choose **Accept this breaking change** on the light bulb. It adds an entry to [`.apiward/waivers.yaml`](breaking-changes.md#accepting-an-intended-change). Write the reason and save: the problem stays until there is one.
 - It needs `git`, and doesn't run in a folder you haven't trusted.
+
+### If you see no results
+
+Run **Apiward: Show Output** from the Command Palette. It says whether Apiward started, what your edits are compared with, and which mistakes are in the configuration. **Apiward: Restart Language Server** starts it again.
 
 ## Other editors
 

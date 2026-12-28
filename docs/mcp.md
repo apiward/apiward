@@ -20,9 +20,19 @@ Most other clients have a file with their servers:
 }
 ```
 
-The folder at the end is the project. Without it, it is the folder that the client starts the server in, which is not your project in every client.
+The outer name can differ, such as `servers` in VS Code: the documentation of your client says it. The folder at the end is your project. Without it, it is the folder that the client starts the server in, which isn't your project in every client.
 
 To give the agent the version that the project uses, install Apiward there (`npm i -D apiward`) and leave out `-y`.
+
+The project needs an [`.apiward.yaml`](configuration.md) for most of this. If it has none, run `npx apiward init` first.
+
+## Try it
+
+Ask your agent, for example:
+
+> Add a `status` filter to `GET /orders` in our API description. Check it, and make sure that nothing breaks compared with origin/main.
+
+It should call `check` and `diff`, and correct what they find. The server also tells the agent when to use them, and not to accept a breaking change or turn off a rule without asking you.
 
 ## Tools
 
@@ -32,13 +42,11 @@ To give the agent the version that the project uses, install Apiward there (`npm
 | `diff` | Breaking changes since a git revision, or between two files, with a way to avoid each | `base` and `apis`, or `old` and `new`; `includeSafe`, `limit` |
 | `explain` | What a rule checks, why, and how to fix it. Also for the rules of the project and its packs, with the file that has them | `rule` |
 
-Each runs the command of the same name, so the results are those of the command line. What fails comes first: mandatory rules, errors and breaking changes. The first 50 are listed and all are counted; `limit` changes that.
+Each runs the command of the same name, so the results are those of the command line. What fails comes first: mandatory rules, errors and breaking changes. The first 50 are listed and all are counted; with `limit`, up to 1,000 are listed.
 
 `check` uses the severities of the context `ci`, so its `pass` is what [CI](ci.md) with `--context ci` says. If `.apiward.yaml` sets another `context` than `dev`, it uses that one. To choose, start the server with `--context <name>`.
 
 If the project has a [`gate`](service.md#decide-what-is-mandatory), `mandatoryRulesThatFail` lists what makes it fail. A mandatory rule can also fail where an issue was accepted; `acceptedIn` then says where that was.
-
-For example, ask: *"Add a `status` filter to `GET /orders` in our API description. Check it, and make sure that nothing breaks compared with origin/main."*
 
 ## Does it help?
 
@@ -54,3 +62,5 @@ In [a test with 52 runs](benchmarks/2026-12-agents.md), an agent with these tool
 Rules in TypeScript or JavaScript [run in the sandbox](rules.md), as always.
 
 It speaks version 2026-07-28 of the protocol, and 2025-11-25, 2025-06-18 and 2024-11-05 for earlier clients.
+
+If agents also use your API itself, see [APIs that AI agents use](agents.md).

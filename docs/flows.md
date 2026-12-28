@@ -1,11 +1,10 @@
 # Flows
 
-Which part of Apiward to use, and when. All of them use the same rules and the same `.apiward.yaml`.
+Which part of Apiward to use, and when. All of them use the same rules and the same `.apiward.yaml`. If you haven't used Apiward yet, begin with [Getting started](getting-started.md).
 
 | You want to | Use | Flow |
 |---|---|---|
 | Write or change an API | The editor, `check --watch`, the playground | [1](#1-write-an-api) |
-| Let clients start before the API exists | `mock` | [10](#10-mock-an-api) |
 | Stop mistakes before they are merged | The GitHub Action, or `check` and `diff` in CI | [2](#2-review-a-change) |
 | Start with an API that has a lot of problems | `baseline` | [3](#3-adopt-it-on-an-existing-api) |
 | Break clients on purpose | A waiver with a reason, or a new version | [4](#4-make-a-breaking-change) |
@@ -14,6 +13,11 @@ Which part of Apiward to use, and when. All of them use the same rules and the s
 | Publish an API with a gateway | `serve`, `apiward:kong` | [7](#7-publish-with-a-gateway) |
 | Get to a newer OpenAPI version | `upgrade` | [8](#8-move-to-a-newer-openapi-version) |
 | Use your Spectral ruleset, or replace Spectral | `extends`, `import spectral` | [9](#9-use-a-spectral-ruleset) |
+| Let clients start before the API exists | `mock` | [10](#10-mock-an-api) |
+| Know that the running API does what its contract says | `cases`, `verify` | [11](#11-test-the-running-api) |
+| Know that you publish what you reviewed | `attest`, `drift` | [12](#12-release-and-publish) |
+| Know which operations are public | `access` | [Who can call what](access.md) |
+| Give an API to AI agents as tools | `tools`, `apiward:agents` | [APIs that agents use](agents.md) |
 
 ```mermaid
 flowchart LR
@@ -161,6 +165,26 @@ To look at the answers without installing anything, choose **Docs** in the [play
 
 More: [Mocks](mock.md)
 
+## 11. Test the running API
+
+A contract can pass every rule and still be wrong about the server.
+
+1. Record the traffic of your integration tests as a HAR file, and run `npx apiward verify traffic.har`. Or let the tests run through a proxy: `npx apiward verify --proxy http://localhost:3000`.
+2. The report says where the API breaks its contract, and which operations no request covered.
+3. For what your tests leave out, `npx apiward cases openapi.yaml --output cases.jsonl` makes requests at the limits of the contract. Your tests send them.
+
+More: [Verify a running API](verify.md), [Test cases](cases.md)
+
+## 12. Release and publish
+
+1. In the pipeline of the release, `npx apiward attest --base v1.4.0 --context ci --output apiward-manifest.json` writes a manifest if everything passes.
+2. Before the deployment, `npx apiward attest verify apiward-manifest.json release/` says whether the files are the ones that passed.
+3. Afterwards, and every night, `npx apiward drift https://api.example.com/openapi.json openapi.yaml` compares what is published with what you reviewed.
+
+More: [Prove what passed](attest.md), [What is published](drift.md)
+
 ## GraphQL
 
-Flows 1 to 6 work for GraphQL schemas too. List the files: `catalog: { format: graphql, files: ["schema/**/*.graphql"] }`. `upgrade`, `compare`, `mock` and `apiward:kong` are for OpenAPI only.
+Flows 1 to 6 work for GraphQL schemas too, and so do `verify` with a recording, `attest` and `drift`. List the files: `catalog: { format: graphql, files: ["schema/**/*.graphql"] }`.
+
+These are for OpenAPI only: `upgrade`, `mock`, `cases`, `access`, `tools`, `verify --proxy`, `apiward:kong`, and `compare` of the service.

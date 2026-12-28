@@ -4,7 +4,7 @@ A repository can pass all checks while the description in your portal, in your g
 
 ```bash
 npx apiward drift https://api.example.com/openapi.json openapi.yaml
-npx apiward drift https://api.example.com/openapi.json --api shop     # an API from .apiward.yaml
+npx apiward drift https://api.example.com/openapi.json --api shop       # an API from .apiward.yaml
 npx apiward drift https://api.example.com/openapi.json openapi.yaml --format json --output drift.json
 ```
 
@@ -22,7 +22,7 @@ openapi.yaml and https://api.example.com/openapi.json
 ✖ What is published isn't what was reviewed
 ```
 
-The changes go from the file that you reviewed to what is published, and mean the same as in [`apiward diff`](breaking-changes.md). Below them are all places with another value, also those that no client notices, such as an example. The first 20 are shown. How a description is written doesn't matter: YAML and JSON with the same content are the same.
+It works for OpenAPI, Swagger 2.0 and GraphQL schemas. The changes go from the file that you reviewed to what is published, and mean the same as in [`apiward diff`](breaking-changes.md). Below them are all places with another value, also those that no client notices, such as an example. The first 20 are shown. How a description is written doesn't matter: YAML and JSON with the same content are the same.
 
 `sha256` is the digest of the bytes that were fetched. The query of the address isn't shown, because it can have a token in it.
 
@@ -58,7 +58,25 @@ A build often writes the real version into the description, or a deployment sets
 npx apiward drift https://api.example.com/openapi.json openapi.yaml --ignore /info/version --ignore /servers
 ```
 
-These places are taken out of both descriptions before they are compared, with everything below them. It is for parts that stand for themselves, such as `info`, `servers`, `x-…` or a path that a gateway adds. `components` and the version of OpenAPI can't be left out, because other parts depend on them, and neither can a part of a list or of what a `$ref` leads to: leave out the whole. A place that a reference elsewhere leads to is refused too. The output names each one, and says whether it differs, so a green result hides nothing. A pointer that neither description has is probably a mistake, and is named as well. In Git Bash on Windows, write `--ignore '#/info/version'`, because it changes what starts with a slash.
+The output names each one, and says whether it differs, so a green result hides nothing:
+
+```text
+  Left out:
+    /info/version  (differs)
+    /servers  (differs)
+
+✔ What is published is what was reviewed
+```
+
+These places are taken out of both descriptions before they are compared, with everything below them. Some can't be left out, and the exit code is 3 then:
+
+- `components` and the version of OpenAPI, because other parts depend on them.
+- A place that a reference elsewhere leads to.
+- A part of a list, or of what a `$ref` leads to. Leave out the whole list, or the place with the `$ref`.
+
+A pointer that neither description has is probably a mistake, and is marked `(in neither of them)`. In a pointer, a `/` inside a name is written `~1`, as in `/paths/~1health`. `--ignore` is for OpenAPI only.
+
+In Git Bash on Windows, write `--ignore '#/info/version'`, because it changes what starts with a slash.
 
 ## Credentials
 
@@ -77,4 +95,8 @@ The value itself can't be given as an option, because others on the computer can
 - It doesn't fetch files that the published description refers to. Publish it as one file.
 - It stops after 30 seconds, or 50 MB.
 
-Your own description can have several files. The published one then has their content in the place of the references, or in its components, whatever they are called there: that is the same. Only for a `discriminator` without a mapping do the names of the variants in `oneOf` and `anyOf` count, because clients send them.
+## If your description has several files
+
+The published one then has their content in the place of the references, or in its components. That is the same, whatever the components are called there.
+
+Names count in one case: a `discriminator` without a `mapping`. Clients send the names of the schemas there, so those of the variants in `oneOf` and `anyOf` are compared. Names of schemas that only extend the parent with `allOf` [aren't compared yet](known-issues.md), so give such a discriminator a `mapping`.
