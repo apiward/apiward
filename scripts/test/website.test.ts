@@ -76,7 +76,7 @@ describe("the guides", () => {
     assert.deepEqual([...guides.keys()].sort(), ["index.html", ...linked(index[0])].sort());
     for (const [file, html] of guides) assert.ok(html.includes(`<a href="${file}" aria-current="page">`), file);
     const about = (file: string) => /<meta name="description" content="([^"]*)">/.exec(guides.get(file) ?? "")?.[1];
-    assert.match(about("index.html") ?? "", /^Guides and reference for Apiward/);
+    assert.match(about("index.html") ?? "", /^Apiward checks API descriptions/);
     assert.match(about("flows.html") ?? "", /^Which part of Apiward to use, and when/);
     for (const file of guides.keys()) assert.ok(about(file), file);
   });
