@@ -968,6 +968,10 @@ describe("mock with state: requests that are sent again", () => {
     // The example of a 404 is about just that, and one of a 422 is about any mistake
     const example = { status: 404, detail: "No such order" };
     assert.deepEqual(await ask(example), [used, example]);
+    // Described without a body
+    const { call } = await mockOf({ ...PATHS, "/orders/{orderId}": { ...PATHS["/orders/{orderId}"], get: { operationId: "getOrder", responses: { 200: { description: "OK", ...json({}) }, 404: { description: "None" } } } } });
+    const bare = call("GET", "/orders/nope");
+    assert.deepEqual([bare.status, bare.headers["content-type"], bare.json], [404, "application/problem+json", { title: "Not found", status: 404, detail: "the session has no such resource" }]);
   });
 
   it("can have the key in the query or the body, but only if the contract has it", async () => {
