@@ -62,8 +62,8 @@ export interface Change {
   readonly before?: ChangeLocation;
   readonly after?: ChangeLocation;
   readonly acknowledged?: { readonly reason: string; readonly owner?: string; readonly expires?: string };
-  /** It was acknowledged, but only until this day. `place`: only there, for a shared element with several places. Only on a change that fails. */
-  readonly expired?: { readonly reason: string; readonly owner?: string; readonly expires: string; readonly place?: string };
+  /** It was acknowledged, but only until this day. `places`: where, if not everywhere that a shared element is used. Only on a change that fails. */
+  readonly expired?: { readonly reason: string; readonly owner?: string; readonly expires: string; readonly places?: readonly string[] };
   /** For an edit to a shared element that was found in several places: those places. */
   readonly usedBy?: readonly string[];
   /** The whole texts, when a text changed. The message has a part of them. */
@@ -221,10 +221,11 @@ function mergeShared(raw: readonly RawChange[], options: DiffOptions): (RawChang
     const same = details !== undefined && places.every((p) => p.details === details || JSON.stringify(p.details) === JSON.stringify(details));
     // One of the places can have had its own, which says nothing about the others
     let { expired } = wasAcknowledged({ kind: first.kind, subject: shared.subject }, options);
-    for (let i = 0; i < places.length && expired === undefined; i++) {
-      const place = places[i] as RawChange;
-      const own = wasAcknowledged(place, options).expired;
-      if (own !== undefined) expired = { ...own, place: place.group ?? place.subject };
+    if (expired === undefined) {
+      const own = places.flatMap((p) => (findAck(p, options, true) === undefined ? [] : [{ place: p.group ?? p.subject, expired: wasAcknowledged(p, options).expired as NonNullable<Change["expired"]> }]));
+      const last = own.reduce<(typeof own)[number] | undefined>((a, b) => (a === undefined || b.expired.expires > a.expired.expires ? b : a), undefined)?.expired;
+      const same = own.filter((o) => o.expired.expires === last?.expires && o.expired.reason === last.reason);
+      if (last !== undefined) expired = same.length === places.length ? last : { ...last, places: [...new Set(same.map((o) => o.place))].sort(cmp) };
     }
     return { ...rest, ...shared, ...(same ? { details } : {}), ...(direct.size > 0 ? { usedBy } : {}), ...(expired !== undefined ? { expired } : {}) };
   });
@@ -354,7 +355,7 @@ function wasAcknowledged(r: Pick<RawChange, "kind" | "subject">, options: DiffOp
 }
 
 /** For reports: why a change that was accepted fails now. */
-export const describeExpired = ({ expires, reason, place }: NonNullable<Change["expired"]>): string => `accepted until ${expires}${place === undefined ? "" : ` for ${place} only`}: ${reason}`;
+export const describeExpired = ({ expires, reason, places }: NonNullable<Change["expired"]>): string => `accepted until ${expires}${places === undefined ? "" : ` for ${describeUses(places).slice("used by ".length)}`}: ${reason}`;
 
 const fileName = (uri: string) => uri.split("/").pop() ?? uri;
 

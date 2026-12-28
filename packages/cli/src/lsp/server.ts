@@ -690,9 +690,9 @@ const MAX_LISTED = 5;
 /** `changes` are of one kind. `api` is set in a project, which can accept them. */
 function changeDiagnostic(changes: readonly Change[], range: LspRange, base: string, api: string | undefined): Diagnostic {
   const first = changes[0] as Change;
-  const lines = changes.slice(0, MAX_LISTED).map((c) => c.message);
+  const lines = changes.slice(0, MAX_LISTED).map((c) => `${c.message}${c.expired === undefined ? "" : ` (was ${describeExpired(c.expired)})`}`);
   if (changes.length > MAX_LISTED) lines.push(`and ${changes.length - MAX_LISTED} more`);
-  lines.push(first.why, ...(first.instead !== undefined ? [`Instead: ${first.instead}`] : []), ...(first.expired !== undefined ? [`It was ${describeExpired(first.expired)}`] : []), `Compared with ${base}.`);
+  lines.push(first.why, ...(first.instead !== undefined ? [`Instead: ${first.instead}`] : []), `Compared with ${base}.`);
   if (first.fails && api !== undefined && changes.length === 1) lines.push(`If it is intended, add to .apiward/waivers.yaml:\n- { change: ${first.kind}, api: ${api}, subject: ${JSON.stringify(first.subject)}, reason: "…" }`);
   return { range, severity: first.fails ? SEVERITY.warn : SEVERITY.info, source: "apiward", code: first.kind, codeDescription: { href: "https://github.com/apiward/apiward/blob/main/docs/breaking-changes.md" }, message: lines.join("\n") };
 }

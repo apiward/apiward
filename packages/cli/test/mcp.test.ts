@@ -252,10 +252,10 @@ describe("apiward mcp", () => {
     await project({ ".apiward.yaml": "apis:\n  a: { entry: a.yaml }\n", "a.yaml": api(", maximum: 9") }, async (client, root) => {
       writeFileSync(join(root, "a.yaml"), api(", maximum: 5"));
       mkdirSync(join(root, ".apiward"));
-      for (const [day, pass, accepted, until] of [["2020-05-31", false, undefined, "2020-05-31"], ["2999-05-31", true, "Until May", undefined]] as const) {
+      for (const [day, pass, accepted, until] of [["2020-05-31", false, undefined, { on: "2020-05-31", reason: "Until May" }], ["2999-05-31", true, "Until May", undefined]] as const) {
         writeFileSync(join(root, ".apiward/waivers.yaml"), waiver(day));
         const got = (await client.call("diff", { base: "HEAD" })).json();
-        assert.deepEqual([got.pass, got.changes[0]?.accepted, got.changes[0]?.acceptedUntil], [pass, accepted, until]);
+        assert.deepEqual([got.pass, got.changes[0]?.accepted, got.changes[0]?.expired], [pass, accepted, until]);
       }
     });
   });

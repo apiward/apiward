@@ -447,7 +447,7 @@ export function formatDiffText(diffs: readonly ApiDiff[], options: { showSafe: b
     const shown = new Map<string, { change: (typeof r.changes)[number]; count: number; observed: Map<string, Observed | undefined> }>();
     for (const c of r.changes) {
       if (c.class === "safe" && !options.showSafe) continue;
-      const key = `${c.class}\u0000${c.kind}\u0000${c.message}\u0000${c.fails}`;
+      const key = `${c.class}\u0000${c.kind}\u0000${c.message}\u0000${c.fails}\u0000${c.expired === undefined ? "" : describeExpired(c.expired)}`;
       // Several can be about one place, such as an answer that two statuses share. Its requests count once
       const place = `${c.before?.uri}#${c.before?.pointer}`;
       const seen = shown.get(key);
