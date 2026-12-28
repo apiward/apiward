@@ -13,6 +13,8 @@ Or with Docker, where `./api-rules` has your `.apiward.yaml`:
 docker run -p 8080:8080 -v ./api-rules:/rules:ro ghcr.io/apiward/apiward
 ```
 
+Up to version 0.62.1 the image was called `ghcr.io/rahuljhs/apiward`. That one stays, but gets no new versions, also not under `latest`: change the name to `ghcr.io/apiward/apiward`.
+
 [Checking APIs before they reach a gateway](gateways.md) shows a whole pipeline.
 
 ## All servers at the same time

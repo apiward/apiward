@@ -54,6 +54,8 @@ npm trusts that workflow file by name ([trusted publishing](https://docs.npmjs.c
 npm trust github apiward --file release.yml --repo apiward/apiward --env npm --allow-publish
 ```
 
+The VS Code Marketplace trusts the workflow in the same way, with the environment `marketplace`. After a move to another owner, the first release makes a new container image, which is private: make it public in the settings of the package, then use "Re-run failed jobs".
+
 ## Automation
 
 | What | Where |
