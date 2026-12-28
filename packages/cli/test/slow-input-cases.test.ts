@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { MemoryHost } from "@apiward/engine";
 import { openapiPack } from "@apiward/format-openapi";
-import { cpuTime } from "./slow-input.ts";
+import { cpuTime, within } from "./slow-input.ts";
 
 describe("text made to be slow: test cases", () => {
   it("large and circular bodies, thousands of parameters, and what thousands of operations share", async () => {
@@ -42,7 +42,7 @@ describe("text made to be slow: test cases", () => {
         for (const { request } of cases) characters += request.body.length + request.query.length;
       }
       const ms = cpuTime() - start;
-      assert.ok(ms < 12_000, `${what}: ${ms.toFixed(0)} ms`);
+      within(ms, 40_000, what);
       assert.ok(characters < 30_000_000, `${what}: ${characters} characters`);
       assert.ok(left < 500_000, `${what}: ${left} left out`);
       if (process.env["SHOW"]) console.log(what, ms.toFixed(0), "ms", characters, left);

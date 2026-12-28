@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { compileSchema, Effort, fromValue, isUnchecked, Schemas } from "../src/index.ts";
-import { cpuTime } from "./cpu-time.ts";
+import { cpuTime, within } from "./cpu-time.ts";
 
 const compile = (schema: object) => compileSchema(schema, { dialect: "2020-12", baseUri: "mem:///s", skipBadPatterns: true });
 /** Each refers twice to the next one. */
@@ -12,7 +12,7 @@ const validate = (schema: object, value: unknown, steps = 1_000_000) => {
   const start = cpuTime();
   const errors = compiled.validate(node, { effort: new Effort(steps) });
   const ms = cpuTime() - start;
-  assert.ok(ms < 1500, `${ms.toFixed(0)} ms`);
+  within(ms, 1500);
   return { messages: errors.filter((e) => e.unchecked !== true).map((e) => e.message), unchecked: errors.at(-1)?.unchecked === true };
 };
 
@@ -95,6 +95,6 @@ describe("generated values", () => {
     assert.equal(isUnchecked(schemas.generate(at("Hard"), { seed: 1 }).errors), true);
     const { value, errors } = schemas.generate(at("S"), { seed: 1 });
     assert.deepEqual([typeof value, isUnchecked(errors)], ["string", true]);
-    assert.ok(cpuTime() - start < 3000);
+    within(cpuTime() - start, 3000);
   });
 });

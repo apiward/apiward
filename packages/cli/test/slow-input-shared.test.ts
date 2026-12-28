@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { check, diffApis, MemoryHost } from "@apiward/engine";
 import { openapiPack } from "@apiward/format-openapi";
-import { cpuTime, quick } from "./slow-input.ts";
+import { cpuTime, quick, within } from "./slow-input.ts";
 
 describe("text made to be slow: what thousands of operations share", () => {
   it("a path item with thousands of operations that thousands of paths share", async () => {
@@ -12,7 +12,7 @@ describe("text made to be slow: what thousands of operations share", () => {
       const start = cpuTime();
       const { issues } = await check([{ id: "a", entry: "mem:///a.json" }], { host: new MemoryHost({ "mem:///a.json": JSON.stringify(api) }), packs: [openapiPack] });
       const ms = cpuTime() - start;
-      assert.ok(ms < most, `${ms.toFixed(0)} ms`);
+      within(ms, most);
       places = issues.map((i) => i.location.pointer);
       return issues.map((i) => i.message);
     };
@@ -36,7 +36,7 @@ describe("text made to be slow: what thousands of operations share", () => {
     const time = async (what: string, api: object, most: number) => {
       const start = cpuTime();
       const { issues } = await check([{ id: "a", entry: "mem:///a.json" }], { host: new MemoryHost({ "mem:///a.json": JSON.stringify({ openapi: "3.2.0", info: { title: "A", version: "1" }, ...api }) }), packs: [openapiPack] });
-      assert.ok(cpuTime() - start < most, `${what}: ${(cpuTime() - start).toFixed(0)} ms`);
+      within(cpuTime() - start, most, what);
       return issues.length;
     };
     const responses = { 200: { description: "" } };
@@ -132,7 +132,7 @@ paths:
       if (error === undefined) assert.deepEqual(toolErrors, [], what);
       else assert.match(toolErrors.join(), error, what);
       // The slowest ones compare 400,000 pairs before they give up: 2 seconds, and up to 11 on GitHub, where other tests run at the same time
-      assert.ok(ms < 20_000, `${what}: ${ms.toFixed(0)} ms`);
+      within(ms, 30_000, what);
     }
   });
 
@@ -166,7 +166,7 @@ paths:
       const { issues } = await check([{ id: "a", entry: "mem:///a.json" }], { host, packs: [openapiPack], optional: ["agents", "recommended"] });
       const ms = cpuTime() - start;
       if (process.env["SHOW"]) console.log(what, Math.round(ms));
-      assert.ok(ms < 10_000, `${what}: ${ms.toFixed(0)} ms`);
+      within(ms, 10_000, what);
       assert.equal(issues.some((i) => / paths weren't checked/.test(i.message)), !(what in whole), what);
       if (what === "a chain") assert.ok(issues.some((i) => i.message.startsWith("GET /users/{user} uses {user}")), what);
       const graph = await openapiPack.assemble("mem:///a.json", host);

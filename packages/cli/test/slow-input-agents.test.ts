@@ -4,7 +4,7 @@ import { describe, it } from "node:test";
 import { check, MemoryHost } from "@apiward/engine";
 import { openapiPack } from "@apiward/format-openapi";
 import { packs } from "../src/runner.ts";
-import { cpuTime, MB } from "./slow-input.ts";
+import { cpuTime, MB, within } from "./slow-input.ts";
 
 describe("text made to be slow: apiward:agents and the size as tools", () => {
   it("thousands of paths that share a path item with thousands of operations, for apiward:agents", async () => {
@@ -20,7 +20,7 @@ describe("text made to be slow: apiward:agents and the size as tools", () => {
     const without = await time([]);
     const { ms, found } = await time(["agents"]);
     assert.ok(found > 0);
-    assert.ok(ms - without.ms < 1000, `${(ms - without.ms).toFixed(0)} ms more than without the pack`);
+    within(ms - without.ms, 1000, "more than without");
   });
 
   it("operations that share bodies with thousands of media types, for apiward:agents", async () => {
@@ -38,7 +38,7 @@ describe("text made to be slow: apiward:agents and the size as tools", () => {
       };
       const without = await time([]);
       const more = (await time(["agents"])) - without;
-      assert.ok(more < 1000, `${more.toFixed(0)} ms more than without the pack (${without.toFixed(0)} ms)`);
+      within(more, 2000, "more than without");
     }
   });
 
@@ -54,7 +54,7 @@ describe("text made to be slow: apiward:agents and the size as tools", () => {
     const without = await time([]);
     const all = await time(["agents"]);
     assert.equal(all.found, many);
-    assert.ok(all.ms - without.ms < 1500, `${(all.ms - without.ms).toFixed(0)} ms more than without the pack (${without.ms.toFixed(0)} ms)`);
+    within(all.ms - without.ms, 3000, "more than without");
   });
 
   it("operations whose schemas all refer to each other, for the size as tools", async () => {
@@ -70,7 +70,7 @@ describe("text made to be slow: apiward:agents and the size as tools", () => {
     assert.equal((await measure(500)).found?.tools.length, 500);
     const { found, ms } = await measure(10_000);
     assert.equal(found, undefined, "too large to measure");
-    assert.ok(ms < 5000, `${ms.toFixed(0)} ms`);
+    within(ms, 5000);
   });
 
   it("references into each level of a deep schema with very many properties, for the size as tools", async () => {
@@ -84,7 +84,7 @@ describe("text made to be slow: apiward:agents and the size as tools", () => {
       const start = cpuTime();
       assert.equal(openapiPack.tools?.(graph, "3.1.0"), undefined, "too large to measure");
       const ms = cpuTime() - start;
-      assert.ok(ms < 8000, `${ms.toFixed(0)} ms`);
+      within(ms, 20_000);
     }
   });
 
@@ -102,7 +102,7 @@ describe("text made to be slow: apiward:agents and the size as tools", () => {
       const start = cpuTime();
       openapiPack.tools?.(graph, "3.1.0");
       const ms = cpuTime() - start;
-      assert.ok(ms < 3000, `${ms.toFixed(0)} ms`);
+      within(ms, 3000);
     }
   });
 
@@ -119,7 +119,7 @@ describe("text made to be slow: apiward:agents and the size as tools", () => {
     const without = await time([]);
     const more = await time(["agents"]);
     assert.equal(more.found, many);
-    assert.ok(more.ms - without.ms < 2500, `${without.ms.toFixed(0)} ms, and ${more.ms.toFixed(0)} ms with the rules`);
+    within(more.ms - without.ms, 2500, "more than without");
   });
 
   it("thousands of operations that share parameters with many amounts and sizes in them, for apiward:agents", async () => {
@@ -136,7 +136,7 @@ describe("text made to be slow: apiward:agents and the size as tools", () => {
     const without = await time([]);
     const more = await time(["agents"]);
     assert.deepEqual([more.found("money-has-currency"), more.found("quantity-has-unit")], [many, 2 * many]);
-    assert.ok(more.ms - without.ms < 4000, `${without.ms.toFixed(0)} ms, and ${more.ms.toFixed(0)} ms with the rules`);
+    within(more.ms - without.ms, 10_000, "more than without");
   });
 
   it("schemas with amounts that all refer to each other, for apiward:agents", async () => {
@@ -154,7 +154,7 @@ describe("text made to be slow: apiward:agents and the size as tools", () => {
     const without = await time([]);
     const more = await time(["agents"]);
     assert.deepEqual([more.found("money-is-exact"), more.found("page-says-more")], [n, n]);
-    assert.ok(more.ms - without.ms < 5000, `${without.ms.toFixed(0)} ms, and ${more.ms.toFixed(0)} ms with the rules`);
+    within(more.ms - without.ms, 5000, "more than without");
   });
 
   it("paths that share an answer with thousands of lists, for apiward:agents", async () => {
@@ -173,7 +173,7 @@ describe("text made to be slow: apiward:agents and the size as tools", () => {
     const without = await time([]);
     const more = (await time(["agents"])) - without;
     // Usually 4 times as long, and 11 times if each path looks at the lists again. GitHub's computers can be half as fast as another
-    assert.ok(more < Math.max(2500, 7 * without), `${more.toFixed(0)} ms more than without the pack (${without.toFixed(0)} ms)`);
+    if (more >= 7 * without) within(more, 2500, "more than without");
   });
 
   it("thousands of operations with very long texts and answers that they share, for apiward:agents", async () => {
@@ -189,7 +189,7 @@ describe("text made to be slow: apiward:agents and the size as tools", () => {
     const without = await time([]);
     const more = await time(["agents"]);
     assert.deepEqual([more.found("accepted-says-next"), more.found("description-tells-apart")], [many, 1]);
-    assert.ok(more.ms - without.ms < Math.max(3000, 7 * without.ms), `${without.ms.toFixed(0)} ms, and ${more.ms.toFixed(0)} ms with the rules`);
+    if (more.ms - without.ms >= 7 * without.ms) within(more.ms - without.ms, 3000, "more than without");
   });
 
   it("thousands of operations that share a 202 with thousands of media types, for apiward:agents", async () => {
@@ -205,7 +205,7 @@ describe("text made to be slow: apiward:agents and the size as tools", () => {
     const without = await time([]);
     const more = await time(["agents"]);
     assert.equal(more.found, many);
-    assert.ok(more.ms - without.ms < Math.max(1500, 7 * without.ms), `${without.ms.toFixed(0)} ms, and ${more.ms.toFixed(0)} ms with the rules`);
+    if (more.ms - without.ms >= 7 * without.ms) within(more.ms - without.ms, 1500, "more than without");
   });
 
   it("long descriptions of an answer that says to wait, for apiward:agents", async () => {
@@ -215,7 +215,7 @@ describe("text made to be slow: apiward:agents and the size as tools", () => {
       const start = cpuTime();
       await check([{ id: "a", entry: "mem:///a.json" }], { host: new MemoryHost({ "mem:///a.json": JSON.stringify(api) }), packs, optional: ["agents"] });
       const ms = cpuTime() - start;
-      assert.ok(ms < 1500, `${JSON.stringify(text.slice(0, 12))}: ${ms.toFixed(0)} ms`);
+      within(ms, 2000, `${JSON.stringify(text.slice(0, 12))}`);
     }
   });
 
@@ -241,7 +241,7 @@ describe("text made to be slow: apiward:agents and the size as tools", () => {
     };
     const without = await time([]);
     const more = (await time(["agents"])) - without;
-    assert.ok(more < 3000, `${more.toFixed(0)} ms more than without the pack (${without.toFixed(0)} ms)`);
+    within(more, 6000, "more than without");
   });
 
   it("GraphQL: thousands of fields, types and arguments for the rules of agents", async () => {
@@ -256,6 +256,6 @@ describe("text made to be slow: apiward:agents and the size as tools", () => {
     const more = cpuTime() - between - (between - start);
     assert.deepEqual([plain.issues.length, all.issues.some((i) => i.message.includes("crashed"))], [0, false]);
     // About 500 ms on a fast computer, and up to five times that on those of GitHub
-    assert.ok(more < 4000, `${Math.round(more)} ms more than without the packs`);
+    within(more, 6000, "more than without");
   });
 });

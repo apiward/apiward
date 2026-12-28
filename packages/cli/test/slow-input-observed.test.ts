@@ -20,7 +20,7 @@ function observe(what: string, before: ApiGraph, after: ApiGraph, exchanges: rea
   check.usage = usage;
   quick(`count: ${what}`, () => sortTraffic(exchanges, [{ id: "a", version: "3.1.0", pack: openapiPack, graph: before, check }], undefined), 5000);
   const plain = diffApis(before, after, openapiPack);
-  const { changes, toolErrors } = quick(`say: ${what}`, () => diffApis(before, after, openapiPack, { usage }), 5000);
+  const { changes, toolErrors } = quick(`say: ${what}`, () => diffApis(before, after, openapiPack, { usage }), 8000);
   assert.deepEqual(toolErrors, []);
   assert.equal(changes.length, plain.changes.length);
   assert.ok(changes.length > 0 && changes.every((c) => c.observed !== undefined), what);

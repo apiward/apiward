@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 import { check, MemoryHost } from "@apiward/engine";
 import { openapiPack } from "@apiward/format-openapi";
 import { packs } from "../src/runner.ts";
-import { cpuTime } from "./slow-input.ts";
+import { cpuTime, within } from "./slow-input.ts";
 
 describe("text made to be slow: apiward:recommended", () => {
   it("thousands of schemas that share very large ones, for apiward:recommended", async () => {
@@ -26,7 +26,7 @@ describe("text made to be slow: apiward:recommended", () => {
     };
     const without = await time({});
     const more = (await time({ recommended: true, optional: ["agents"] })) - without;
-    assert.ok(more < Math.max(3000, 7 * without), `${more.toFixed(0)} ms more than without the rules (${without.toFixed(0)} ms)`);
+    if (more >= 7 * without) within(more, 3000, "more than without");
   });
 
   it("thousands of schemas that share a very long list of required names, for apiward:recommended", async () => {
@@ -44,7 +44,7 @@ describe("text made to be slow: apiward:recommended", () => {
     const without = await time(false);
     const more = await time(true);
     assert.ok(more.issues.some((i) => i.message.startsWith("`required` wasn't checked in all schemas")));
-    assert.ok(more.ms - without.ms < Math.max(1500, 7 * without.ms), `${without.ms.toFixed(0)} ms, and ${more.ms.toFixed(0)} ms with the rules`);
+    if (more.ms - without.ms >= 7 * without.ms) within(more.ms - without.ms, 1500, "more than without");
   });
 
   it("circles of lists that are put together, and callbacks inside each other, for apiward:recommended", async () => {
@@ -68,7 +68,7 @@ describe("text made to be slow: apiward:recommended", () => {
     };
     const without = await time("off");
     const more = (await time("warn")) - without;
-    assert.ok(more < Math.max(4000, 7 * without), `${more.toFixed(0)} ms more than without the rules (${without.toFixed(0)} ms)`);
+    if (more >= 7 * without) within(more, 4000, "more than without");
   });
 
   it("thousands of references to one that has a very large object beside it", async () => {
@@ -79,6 +79,6 @@ describe("text made to be slow: apiward:recommended", () => {
     const { issues } = await check([{ id: "a", entry: "mem:///a.json" }], { host: new MemoryHost({ "mem:///a.json": text }), packs: [openapiPack], recommended: true });
     const ms = cpuTime() - start;
     assert.ok(!issues.some((i) => i.message.includes("crashed")));
-    assert.ok(ms < 3000, `${ms.toFixed(0)} ms`);
+    within(ms, 3000);
   });
 });
