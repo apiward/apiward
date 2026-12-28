@@ -625,7 +625,8 @@ async function runFix(files: string[], opts: CheckFlags): Promise<{ result: Chec
     // Only the project's own files: a $ref can lead anywhere
     (uri) => isNamed(uri) || ([last?.root, last?.config?.root].some((root) => root !== undefined && uri.startsWith(root)) && !uri.includes("/node_modules/")),
   );
-  const { root, notes, warnings } = last as NonNullable<typeof last>;
+  const { root, notes } = last as NonNullable<typeof last>;
+  const reported = (opts["dry-run"] ? first : last) as NonNullable<typeof last>;
   for (const uri of skipped) notes.push(`${displayPath(uri, cwd)} has problems that could be fixed, but it is outside the project, so it was not changed`);
   let failed = false;
   const written = new Set<string>();
@@ -640,7 +641,7 @@ async function runFix(files: string[], opts: CheckFlags): Promise<{ result: Chec
   for (const f of shown) say(`${opts["dry-run"] ? "would fix" : "fixed"}  ${displayPath(f.uri, cwd)}:${f.line}  ${f.title}  (${f.ruleId})`);
   const count = `${shown.length} problem${shown.length === 1 ? "" : "s"} in ${written.size} file${written.size === 1 ? "" : "s"}`;
   say(shown.length === 0 ? "Nothing to fix automatically\n" : opts["dry-run"] ? `Would fix ${count}; nothing was written\n` : `✔ Fixed ${count}\n`);
-  return { result: (opts["dry-run"] ? (first as NonNullable<typeof first>) : (last as NonNullable<typeof last>)).result, root, notes, warnings, failed, ...(last?.config !== undefined ? { config: last.config } : {}) };
+  return { result: reported.result, root, notes, warnings: reported.warnings, failed, ...(last?.config !== undefined ? { config: last.config } : {}) };
 }
 
 /** What applies to APIs of the project, or only what becomes of one rule for them. */

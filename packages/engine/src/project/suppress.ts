@@ -1,3 +1,4 @@
+import { visible } from "../visible.ts";
 import { resolveUri } from "../host.ts";
 import { closest } from "../fix.ts";
 import type { Issue, Suppression } from "../issue.ts";
@@ -143,8 +144,7 @@ const LONGEST_NAME = 60;
 const MOST_PROBLEMS = 20;
 
 /** A name from a description on one line, without codes that a terminal or a build log would act on. */
-const quoted = (name: string) => `"${escaped(name.length > LONGEST_NAME ? `${name.slice(0, LONGEST_NAME)}…` : name)}"`;
-const escaped = (text: string) => text.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
+const quoted = (name: string) => `"${visible(name.length > LONGEST_NAME ? `${name.slice(0, LONGEST_NAME)}…` : name)}"`;
 
 /** The value of an entry. An API can be called 2024.10, which is a number in YAML: its name is what is written. */
 function entryOf(item: Node, text: string): Record<string, unknown> {
@@ -247,7 +247,7 @@ export function inlineWaivers(docs: Iterable<Document>, api: string): { waivers:
             for (const w of r.waivers) waivers.push(w);
             const kept = r.problems.slice(0, MOST_PROBLEMS - problems.length);
             more += r.problems.length - kept.length;
-            for (const p of kept) problems.push({ message: p.message, source: escaped(p.source), at: { uri: doc.uri, start: positionAt(doc, e.keyRange.start) } });
+            for (const p of kept) problems.push({ message: p.message, source: visible(p.source), at: { uri: doc.uri, start: positionAt(doc, e.keyRange.start) } });
             continue;
           }
           path.push(e.key);
@@ -302,6 +302,9 @@ function waiversFrom(list: Node, text: string, source: string, pointer: string |
   return { waivers, problems };
 }
 
+/** Whether a waiver, or what it did, is from an `x-apiward-waive` in a description. */
+export const isInline = ({ source }: { readonly source?: string }): boolean => /\/x-apiward-waive \[\d+\]$/.test(source ?? "");
+
 /**
  * Suppress waived issues. Expired waivers no longer apply; they're returned so
  * reports can say so (FR-WV-2). `today` is YYYY-MM-DD from the host clock. An issue in one
@@ -321,30 +324,32 @@ export function applyWaivers(
   const matched = new Set<Waiver>();
   const out = issues.map((i) => {
     if (i.suppressed !== undefined) return i;
-    // Of no interest if another one, such as its successor, waives the issue
     const over: Waiver[] = [];
+    let by: Waiver | undefined;
     for (const w of waivers) {
       if ((w.rule !== i.ruleId && nameOf(w.rule) !== nameOf(i.ruleId)) || (w.api !== undefined && w.api !== i.api)) continue;
       if (w.file === undefined ? files.companions?.has(i.location.uri) : uriOf.get(w) !== i.location.uri) continue;
       const p = i.location.pointer;
       if (!(p === w.pointer || p.startsWith(w.pointer === "" ? "/" : `${w.pointer}/`))) continue;
-      if (w.expires !== undefined && w.expires < today) {
-        matched.add(w);
-        over.push(w);
-        continue;
-      }
-      used.add(w);
-      const s: Suppression = {
-        kind: "waiver",
-        reason: w.reason,
-        source: w.source,
-        ...(w.owner !== undefined ? { owner: w.owner } : {}),
-        ...(w.expires !== undefined ? { expires: w.expires } : {}),
-      };
-      return { ...i, suppressed: s };
+      if (w.expires !== undefined && w.expires < today) over.push(w);
+      else by ??= w;
     }
-    for (const w of over) expired.add(w);
-    return i;
+    // Of no interest once another one, such as its successor, waives the issue. One in the
+    // description is no successor of one in the waivers file: a gate doesn't accept it
+    for (const w of over) {
+      matched.add(w);
+      if (by === undefined || (isInline(by) && !isInline(w))) expired.add(w);
+    }
+    if (by === undefined) return i;
+    used.add(by);
+    const s: Suppression = {
+      kind: "waiver",
+      reason: by.reason,
+      source: by.source,
+      ...(by.owner !== undefined ? { owner: by.owner } : {}),
+      ...(by.expires !== undefined ? { expires: by.expires } : {}),
+    };
+    return { ...i, suppressed: s };
   });
   return { issues: out, expired: [...expired], unused: waivers.filter((w) => !used.has(w) && !matched.has(w)) };
 }

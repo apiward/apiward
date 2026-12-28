@@ -2,7 +2,7 @@
  * What decides whether an API passes (`gate:` in the config). The owner of the rules lists the mandatory ones;
  * everything else is reported and doesn't fail anything. Without a gate, errors and breaking changes do.
  */
-import { ACCESS_POLICY, formatOf, severityFor, TOOLS_LIMIT, TRAFFIC_RULES, viewPointer, type CheckResult, type ConfigError, type DiffResult, type FormatPack, type Gate, type Issue, type ProjectConfig, type Rule, type Severity, type TrafficRule } from "@apiward/engine";
+import { ACCESS_POLICY, formatOf, isInline, severityFor, TOOLS_LIMIT, TRAFFIC_RULES, viewPointer, type CheckResult, type ConfigError, type DiffResult, type FormatPack, type Gate, type Issue, type ProjectConfig, type Rule, type Severity, type TrafficRule } from "@apiward/engine";
 import { ConfigProblem, type ProjectRun } from "./project.ts";
 import { OPTIONAL_PACKS } from "./packs.ts";
 import { complianceRules, optionalRules, recommendedRules } from "./runner.ts";
@@ -44,7 +44,7 @@ export const trafficRulesFor = (entry: string, pack?: FormatPack): readonly stri
   Object.entries(TRAFFIC_RULES).flatMap(([name, { id }]) => (covers(entry, id) && (pack === undefined || pack.trafficRules?.includes(name as TrafficRule) === true) ? [id] : []));
 
 /** Accepted by the owner of the rules. A description can't excuse itself from a mandatory rule with `x-apiward-waive`. */
-const accepted = (i: Issue) => i.suppressed !== undefined && !/\/x-apiward-waive \[\d+\]$/.test(i.suppressed.source ?? "");
+const accepted = (i: Issue) => i.suppressed !== undefined && !isInline(i.suppressed);
 
 /** Whether an entry of `mandatory` asks for a rule that has this severity. */
 export const asksFor = (entry: string, rule: string, severity: Severity | "off"): boolean => covers(entry, rule) || (entry === SPECIFICATION && severity === "error" && complianceRules().has(rule));

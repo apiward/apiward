@@ -1,5 +1,6 @@
 import type { CheckResult } from "../engine.ts";
 import type { Issue, Severity } from "../issue.ts";
+import { visible } from "../visible.ts";
 
 export interface TextOptions {
   /** Also list baselined and waived issues (normally only counted). */
@@ -83,7 +84,7 @@ export function formatText(result: CheckResult, options: TextOptions = {}): stri
   const notes: string[] = [];
   for (const a of result.apis) {
     for (const w of a.expiredWaivers ?? []) {
-      notes.push(`${s("yellow", "⚠")} ${a.api}: waiver for ${w.rule} at ${w.pointer || "/"} expired on ${w.expires} (${relSource(w.source)})`);
+      notes.push(`${s("yellow", "⚠")} ${a.api}: waiver for ${w.rule} at ${visible(w.pointer || "/")} expired on ${w.expires} (${visible(relSource(w.source))})`);
     }
     for (const p of a.waiverProblems ?? []) notes.push(`${s("yellow", "⚠")} ${a.api}: ignored waiver: ${p.message} (${relSource(p.source)})`);
     if (a.fixed !== undefined && a.fixed.length > 0) {

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { after, before, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { HostError, loadConfig, type Host, type ProjectConfig } from "@apiward/engine";
@@ -70,6 +70,40 @@ describe("a waivers file or baseline that can't be read", () => {
     assert.equal(again.status, 0, again.stderr);
     assert.match(again.stderr, /waivers ignored/, "its issues are recorded for good");
     assert.doesNotMatch(run("check").stderr, /baseline ignored/);
+  });
+
+  it("reports a waiver that has expired, as text without line breaks of the description", () => {
+    const at = mkdtempSync(join(tmpdir(), "apiward-expired-"));
+    try {
+      const run = (...args: string[]) => spawnSync(process.execPath, [main, ...args], { cwd: at, encoding: "utf8", env: { ...process.env, NO_COLOR: "1" } });
+      const write = (path: string, text: string) => (mkdirSync(dirname(join(at, path)), { recursive: true }), writeFileSync(join(at, path), text));
+      const api = (paths: object, more: object = {}) => write("openapi.yaml", JSON.stringify({ openapi: "3.1.0", info: { title: "T", version: "1" }, ...more, paths }));
+      write(".apiward.yaml", CONFIG);
+      const waive = [{ rule: "oas3.1/schema-valid", reason: "x", expires: "2020-01-01" }];
+      const get = { responses: { 200: { descripton: "OK" } } };
+      api({ "/a\n::error::Forged\u001b[31m": { "x-apiward-waive": waive, get } });
+      for (const format of ["text", "json"]) {
+        const r = run("check", "--format", format);
+        const shown = `${format === "text" ? r.stdout : ""}${r.stderr}`.split("\n").filter((line) => line.includes("expired on 2020-01-01"));
+        assert.ok(shown.length > 0 && shown.every((line) => line.includes("\\u000a::error::Forged\\u001b[31m")), `${format}: ${r.stdout}${r.stderr}`);
+      }
+
+      // What --fix would correct is still there
+      api({ "/a": { get } });
+      write(".apiward/waivers.yaml", "- { rule: oas3.1/schema-valid, pointer: /paths, reason: x, expires: 2020-01-01 }\n");
+      const dry = run("check", "--fix", "--dry-run", "--strict-config", "--format", "json");
+      assert.match(dry.stderr, /would fix/);
+      assert.deepEqual([dry.status, JSON.parse(dry.stdout).configWarnings.length], [3, 1], dry.stderr);
+
+      // A mandatory rule isn't waived by the description, so it is of interest that the project did until a day
+      write(".apiward.yaml", `${CONFIG}gate: { mandatory: [oas3.1/schema-valid] }\n`);
+      api({ "/a": { get } }, { "x-apiward-waive": [{ rule: "oas3.1/schema-valid", reason: "mine" }] });
+      const gated = run("check");
+      assert.equal(gated.status, 1, gated.stdout);
+      assert.match(gated.stdout, /waiver for oas3\.1\/schema-valid at \/paths expired on 2020-01-01/);
+    } finally {
+      rmSync(at, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+    }
   });
 
   it("reports a waiver in a description that can't be used, in every format", () => {
