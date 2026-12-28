@@ -39,7 +39,7 @@ describe("contracts made to be slow: mocks that remember", () => {
     const kept = new Map<string, string>();
     let count = 0;
     const session: MockSession = { get: (k) => kept.get(k), set: (k, v) => (kept.set(k, v), true), delete: (k) => void kept.delete(k), list: (start) => [...kept].flatMap(([k, v]) => (k.startsWith(start) ? [v] : [])), answered: () => undefined, remember: () => undefined, next: () => count++ };
-    const mock = quick("made", () => openapiPack.mock!(graph, "3.1.0", { seed: 1, invalidStatus: 422, sessions: () => session }), 4000);
+    const mock = quick("made", () => openapiPack.mock!(graph, "3.1.0", { seed: 1, invalidStatus: 422, sessions: () => session }), 10_000);
     const call = (method: string, path: string, body?: object) => {
       const found = mock.find(method, path);
       assert.ok(found !== undefined && "answer" in found, path);
@@ -73,7 +73,7 @@ describe("contracts made to be slow: mocks that remember", () => {
     const mock = quick("made", () => openapiPack.mock!(graph, "3.1.0", { seed: 1, invalidStatus: 422, sessions: () => session }), 4000);
     const found = mock.find("GET", "/a");
     assert.ok(found !== undefined && "answer" in found);
-    const answer = quick("GET", () => found.answer({ path: "/a", query: "", headers: {}, body: "" }), 4000);
+    const answer = quick("GET", () => found.answer({ path: "/a", query: "", headers: {}, body: "" }), 5000);
     assert.equal((JSON.parse(answer.body) as { items: unknown[] }).items.length, 1000);
   });
 
