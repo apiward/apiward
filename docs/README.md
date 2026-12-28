@@ -29,6 +29,7 @@
 
 ## Reference
 
+- **[Manual](https://apiward.github.io/apiward/manual/)**: every command, with its options, examples and exit codes
 - [Configuration](configuration.md): every field of `.apiward.yaml`, rule sets, waivers and baselines
 - [Built-in rules and breaking-change kinds](reference.md), generated from the code
 - [GitHub Action inputs and outputs](../action/README.md)

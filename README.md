@@ -112,7 +112,7 @@ Exit codes: `0` clean, `1` rule violations, `2` breaking changes, `3` tool or co
 - [Breaking changes](docs/breaking-changes.md) · [Upgrading OpenAPI](docs/upgrading.md) · [Writing rules](docs/rules.md) · [CI](docs/ci.md) · [Mocks](docs/mock.md) · [Checking a running API](docs/verify.md) · [Retiring an API](docs/retirement.md) · [Test cases](docs/cases.md) · [Documentation in your pages](docs/embed.md) · [Editors](docs/editors.md) · [AI agents](docs/mcp.md) · [Service](docs/service.md) · [Gateways](docs/gateways.md) · [Leaked credentials](docs/secrets.md) · [Spectral rulesets](docs/from-spectral.md)
 - Reference: [configuration](docs/configuration.md), [built-in rules and change kinds](docs/reference.md), [GitHub Action](action/README.md)
 
-[All documentation](docs/README.md), including the design and decision records.
+[Manual of all commands](https://apiward.github.io/apiward/manual/) · [All documentation](docs/README.md), including the design and decision records.
 
 ## License
 
