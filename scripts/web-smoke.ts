@@ -508,7 +508,7 @@ paths:
   await evaluate("document.getElementById('mode-compare').click()");
   await waitFor(`${tab} === 'Breaking changes (4)'`, "the comparison to come back");
   // The header of the other pages ends where their text does, however wide the window is
-  for (const [path, below] of [["", "h1"], ["manual/check.html", "nav a"]] as const) for (const width of [390, 1200, 2000]) {
+  for (const [path, below] of [["", "h1"], ["manual/check.html", "nav a"], ["guides/embed.html", "nav a"]] as const) for (const width of [390, 1200, 2000]) {
     await s("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: width < 700 });
     await s("Page.navigate", { url: `${site}/${path}` });
     await waitFor(`location.pathname.endsWith(${JSON.stringify(`/${path}`)}) && document.readyState === 'complete' && document.querySelector('footer') !== null`, path);
