@@ -3,7 +3,7 @@ import { Effort, type Like, type MockIssue, type Schemas, type ApiGraph, type Ap
 import type { Family } from "../types.ts";
 import { HTTP_METHODS } from "../types.ts";
 import { FormOf } from "./form.ts";
-import { Places, serverUrl, step, text, type Place } from "./place.ts";
+import { isObj, Places, serverUrl, step, text, type Place } from "./place.ts";
 import { PREFERENCES, RequestCheck, type Found, WITH_SESSION } from "./request.ts";
 import { problem, Responses, wantedBy } from "./response.ts";
 import { decoded, match, template } from "./route.ts";
@@ -15,11 +15,11 @@ import { missingCredentials, unknownSchemes } from "./security.ts";
 export function mockOpenApi(graph: ApiGraph, family: Family, options: MockOptions): ApiMock {
   const places = new Places(graph, family);
   const unknown = new Set(unknownSchemes(places, places.root));
-  const paths = pathsIn(places, family).flatMap(({ path, item, operations: found }) => {
+  const paths = pathsIn(places, family).flatMap(({ path, items, operations: found }) => {
     const operations = new Map<string, Operation>();
     for (const [method, place] of found) {
       for (const name of unknownSchemes(places, place)) unknown.add(name);
-      operations.set(method, new Operation(method, path, places, family, item, place, options));
+      operations.set(method, new Operation(method, path, places, family, items, place, options));
     }
     return operations.size === 0 ? [] : [template(path, operations)];
   });
@@ -111,9 +111,59 @@ function fitting<O>(operations: readonly O[], check: (o: O) => Found): O[] {
 
 const withoutMark = (path: string | undefined) => path?.split(/[?#]/, 1)[0];
 
+interface PathItem {
+  /** The path item, and what its `$ref` leads to if there is more next to it. The first one that says something counts. */
+  readonly items: readonly Place[];
+  readonly operations: readonly (readonly [string, Place])[];
+}
+
 /** The operations that can be called. The documentation has them in the same order. */
-export function pathsIn(places: Places, family: Family): { readonly path: string; readonly item: Place; readonly operations: readonly (readonly [string, Place])[] }[] {
-  return places.entries(places.root, "paths").flatMap(([path, item]) => (path.startsWith("/") ? [{ path, item, operations: [...new Map(operationsIn(places, item, family))] }] : []));
+export function pathsIn(places: Places, family: Family, key: "paths" | "webhooks" = "paths"): (PathItem & { readonly path: string })[] {
+  const map = places.at(places.root, key);
+  if (!isObj(map?.value)) return [];
+  const known = new Map<Place, PathItem>();
+  return Object.keys(map.value).flatMap((path) => {
+    const item = (key === "paths" ? path.startsWith("/") : true) ? step(map, path) : undefined;
+    const found = item === undefined ? undefined : pathItemAt(places, item, family, known);
+    return found === undefined ? [] : [{ path, ...found }];
+  });
+}
+
+const MOST_STEPS = 32;
+
+/** `known` has what references lead to: thousands of paths can share it. */
+function pathItemAt(places: Places, item: Place, family: Family, known: Map<Place, PathItem>): PathItem | undefined {
+  const next = nextOf(places, item);
+  if (next === undefined) return hasRef(item) ? partOf(places, item, family) : { items: [item], operations: [...new Map(operationsIn(places, item, family))] };
+  let behind = known.get(next);
+  if (behind === undefined) {
+    const parts: Place[] = [];
+    for (let part: Place | undefined = next; part !== undefined && parts.length < MOST_STEPS && !parts.includes(part); part = nextOf(places, part)) parts.push(part);
+    behind = parts.reduceRight<PathItem>((rest, part) => joined(partOf(places, part, family), rest), { items: [], operations: [] });
+    known.set(next, behind);
+  }
+  return joined(partOf(places, item, family), behind);
+}
+
+const hasRef = (item: Place) => isObj(item.value) && typeof item.value["$ref"] === "string";
+const nextOf = (places: Places, item: Place): Place | undefined => (hasRef(item) ? places.resolve(item.uri, text(item, "$ref") as string, item.pointer) : undefined);
+
+/** What one of several says. Undefined if that is nothing but a reference; an empty operation says nothing either. */
+function partOf(places: Places, item: Place, family: Family): PathItem | undefined {
+  if (hasRef(item) && Object.keys(item.value as object).length === 1) return undefined;
+  return { items: [item], operations: [...new Map(operationsIn(places, item, family).filter(([, place]) => isObj(place.value)))] };
+}
+
+function joined(first: PathItem | undefined, rest: PathItem): PathItem {
+  if (first === undefined) return rest;
+  const items = [...first.items, ...rest.items];
+  if (first.operations.length === 0 || rest.operations.length === 0) return { items, operations: first.operations.length === 0 ? rest.operations : first.operations };
+  const all = new Map([...rest.operations, ...first.operations]);
+  const usual = [...HTTP_METHODS, "query"].flatMap((m) => {
+    const place = all.get(m.toUpperCase());
+    return place === undefined ? [] : [[m.toUpperCase(), place] as const];
+  });
+  return { items, operations: [...new Map([...usual, ...all])] };
 }
 
 export function operationsIn(places: Places, item: Place, family: Family): (readonly [string, Place])[] {
@@ -163,7 +213,7 @@ class Operation implements MockListing {
   private made: Parts | undefined;
   private filled: MockForm | undefined;
 
-  constructor(method: string, path: string, places: Places, family: Family, item: Place, place: Place, options: MockOptions) {
+  constructor(method: string, path: string, places: Places, family: Family, items: readonly Place[], place: Place, options: MockOptions) {
     this.method = method;
     this.path = path;
     this.label = `${method} ${path}`;
@@ -177,7 +227,7 @@ class Operation implements MockListing {
     this.reserved = options.sessions === undefined ? PREFERENCES : WITH_SESSION;
     // When it is first used: an API can have thousands of operations
     this.make = () => {
-      const check = new RequestCheck(places, family, item, place, this.reserved);
+      const check = new RequestCheck(places, family, items, place, this.reserved);
       return { check, responses: new Responses(places, family, place, options.seed), form: new FormOf(places, family, path, place, check, options.seed) };
     };
   }

@@ -86,10 +86,10 @@ export function casesOpenApi(graph: ApiGraph, family: Family, seed: number): Api
   const unknown = new Set(unknownSchemes(places, places.root));
   /** With the same method and number of segments: only those can take a request of another. */
   const routes = new Map<string, Route[]>();
-  const operations = paths.flatMap(({ path, item, operations }) =>
+  const operations = paths.flatMap(({ path, items, operations }) =>
     operations.map(([method, place]) => {
       for (const name of unknownSchemes(places, place)) unknown.add(name);
-      const own = family === "2.0" ? undefined : [place, item].map((p) => serversOf(places, p)).find((s) => s.length > 0);
+      const own = family === "2.0" ? undefined : [place, ...items].map((p) => serversOf(places, p)).find((s) => s.length > 0);
       const base = pathsOfServers(own ?? servers)[0] ?? "";
       const route = routeOf(path);
       const key = `${method} ${route.texts.length} ${base}`;
@@ -99,7 +99,7 @@ export function casesOpenApi(graph: ApiGraph, family: Family, seed: number): Api
       const origin = own?.[0] === undefined ? undefined : originOf(own[0]);
       const elsewhere = origin !== undefined && !servers.some((s) => originOf(s) === origin) ? [`it goes to ${origin}`] : [];
       const id = text(place, "operationId");
-      return { ...(id !== undefined ? { id } : {}), method, path, base, make: () => effort.part(OPERATION_STEPS, (steps) => places.schemas.together(() => new Maker(places, family, route, same, elsewhere, item, place, seed, shared).make(), steps)) };
+      return { ...(id !== undefined ? { id } : {}), method, path, base, make: () => effort.part(OPERATION_STEPS, (steps) => places.schemas.together(() => new Maker(places, family, route, same, elsewhere, items, place, seed, shared).make(), steps)) };
     }),
   );
   return {
@@ -139,7 +139,7 @@ class Maker {
   private readonly skipped: Skip[] = [];
   private readonly names = new Set<string>();
 
-  constructor(places: Places, family: Family, route: Route, same: readonly Route[], always: readonly string[], item: Place, operation: Place, seed: number, shared: Shared) {
+  constructor(places: Places, family: Family, route: Route, same: readonly Route[], always: readonly string[], items: readonly Place[], operation: Place, seed: number, shared: Shared) {
     this.places = places;
     this.schemas = places.schemas;
     this.family = family;
@@ -151,7 +151,7 @@ class Maker {
     this.rivals = same.filter((r) => r !== route && canTake(r, route));
     this.always = always;
     this.operation = operation;
-    this.check = new RequestCheck(places, family, item, operation);
+    this.check = new RequestCheck(places, family, items, operation);
     this.form = new FormOf(places, family, path, operation, this.check, seed);
     this.other = new FormOf(places, family, path, operation, this.check, seed + 1);
     this.shared = shared;

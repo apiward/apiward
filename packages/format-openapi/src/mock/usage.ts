@@ -10,7 +10,7 @@ import { fittingMedia, headerOf, isWrongJson, mediaType, type Media, type Reques
 /** An operation as the comparison with traffic knows it. */
 export interface Called extends TrafficOperation {
   readonly place: Place;
-  readonly item: Place;
+  readonly items: readonly Place[];
   readonly all: ReadonlyMap<string, Place>;
   readonly check: RequestCheck;
   media(response: Place): readonly Media[];
@@ -214,14 +214,14 @@ export class Usage implements ApiUsage {
   private open(operation: Called): void {
     if (this.opened.has(operation)) return;
     this.opened.add(operation);
-    const { place, item } = operation;
+    const { place, items } = operation;
     const own = this.part(place);
     const schema = (of: Place, part: Part) => {
       const at = step(of, "schema");
       if (at !== undefined) this.part(at, part, true);
     };
     const media = (of: Place, part: Part) => this.listed(of, "content", part, schema);
-    for (const owner of [item, place]) this.listed(owner, "parameters", own, (at, part) => { schema(at, part); media(at, part); });
+    for (const owner of [...items.toReversed(), place]) this.listed(owner, "parameters", own, (at, part) => { schema(at, part); media(at, part); });
     const body = this.places.at(place, "requestBody");
     if (body !== undefined) {
       const part = this.part(body, own);
@@ -476,7 +476,7 @@ export class Usage implements ApiUsage {
 
   /** The definitions that operations lead to with what they are sent, or with their answers. Not those of callbacks: others send these. */
   private reach(operations: Iterable<Called>, flow: Flow): ReadonlySet<unknown> {
-    return this.follow([...operations].flatMap(({ item, place }) => [...(flow === "output" ? [] : [step(item, "parameters"), step(place, "parameters"), step(place, "requestBody")]), ...(flow === "input" ? [] : [step(place, "responses")])]));
+    return this.follow([...operations].flatMap(({ items, place }) => [...(flow === "output" ? [] : [...items.map((item) => step(item, "parameters")), step(place, "parameters"), step(place, "requestBody")]), ...(flow === "input" ? [] : [step(place, "responses")])]));
   }
 
   private follow(roots: Iterable<Place | undefined>): ReadonlySet<unknown> {

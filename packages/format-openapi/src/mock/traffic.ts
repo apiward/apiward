@@ -19,13 +19,13 @@ export function trafficOpenApi(graph: ApiGraph, family: Family): ApiTraffic {
   /** By the servers, each path with its operations there. */
   const groups = new Map<string, { readonly servers: readonly string[]; readonly paths: Map<string, Map<string, Operation>> }>();
   const all: Operation[] = [];
-  for (const { path, item, operations } of pathsIn(places, family)) {
+  for (const { path, items, operations } of pathsIn(places, family)) {
     for (const [method, place] of operations) {
-      const servers = family === "2.0" ? shared : [place, item].map((p) => serversOf(places, p)).find((s) => s.length > 0) ?? shared;
+      const servers = family === "2.0" ? shared : [place, ...items].map((p) => serversOf(places, p)).find((s) => s.length > 0) ?? shared;
       const key = JSON.stringify(servers);
       const group = groups.get(key) ?? { servers, paths: new Map<string, Map<string, Operation>>() };
       groups.set(key, group);
-      const operation = new Operation(method, path, places, family, item, place);
+      const operation = new Operation(method, path, places, family, items, place);
       all.push(operation);
       group.paths.set(path, (group.paths.get(path) ?? new Map<string, Operation>()).set(method, operation));
     }
@@ -87,18 +87,18 @@ class Operation implements TrafficOperation {
   readonly answers: TrafficOperation["answers"];
   private readonly places: Places;
   private readonly family: Family;
-  readonly item: Place;
+  readonly items: readonly Place[];
   /** The answers, by their names in capitals. */
   readonly all: ReadonlyMap<string, Place>;
   private readonly lost: ReadonlySet<string>;
   private made: RequestCheck | undefined;
 
-  constructor(method: string, path: string, places: Places, family: Family, item: Place, place: Place) {
+  constructor(method: string, path: string, places: Places, family: Family, items: readonly Place[], place: Place) {
     this.label = `${method} ${path}`;
     this.path = path;
     this.places = places;
     this.family = family;
-    this.item = item;
+    this.items = items;
     this.place = place;
     this.all = new Map(places.entries(place, "responses").map(([k, v]) => [/^default$/i.test(k) ? "default" : k.toUpperCase(), v]));
     // Where the operation names them, and not where shared ones are
@@ -110,7 +110,7 @@ class Operation implements TrafficOperation {
   }
 
   get check(): RequestCheck {
-    return (this.made ??= new RequestCheck(this.places, this.family, this.item, this.place));
+    return (this.made ??= new RequestCheck(this.places, this.family, this.items, this.place));
   }
 
   compare(exchange: Exchange, request: MockRequest, path: ReadonlyMap<string, string>): Compared {

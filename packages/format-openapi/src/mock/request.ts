@@ -61,13 +61,14 @@ export class RequestCheck {
   /** Names in the query that are for the mock. */
   private readonly reserved: readonly string[];
 
-  constructor(places: Places, family: Family, item: Place, operation: Place, reserved = PREFERENCES) {
+  /** `items`: the parts of the path item. The first one that has a parameter counts. */
+  constructor(places: Places, family: Family, items: readonly Place[], operation: Place, reserved = PREFERENCES) {
     this.reserved = reserved;
     this.places = places;
     this.family = family;
     this.operation = operation;
     const all = new Map<string, Parameter>();
-    for (const owner of [item, operation]) {
+    for (const owner of [...items.toReversed(), operation]) {
       for (const place of places.list(owner, "parameters")) {
         const name = text(place, "name") ?? "";
         const where = text(place, "in") ?? "";
