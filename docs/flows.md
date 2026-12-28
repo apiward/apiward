@@ -32,7 +32,7 @@ You don't need all of them. One team with one repository has enough with 1 and 2
 2. See problems while you type in [VS Code and other editors](editors.md), or on each save with `npx apiward check --watch`.
 3. `npx apiward check --fix` corrects what has only one sensible answer, such as a misspelled field.
 
-Without a project, paste the description in the [playground](https://apiward.github.io/apiward/). It stays in your browser.
+Without a project, paste the description in the [playground](https://apiward.github.io/apiward/playground/). It stays in your browser.
 
 More: [Getting started](getting-started.md)
 
@@ -157,7 +157,7 @@ More: [Spectral rulesets](from-spectral.md)
 2. Clients send their requests to it. One that breaks the contract gets the API's own error with the reasons, or `422` if the description has none for it.
 3. For a whole team, one server can take descriptions over HTTP: `APIWARD_TOKEN=<secret> npx apiward mock --uploads ./mocks --host 0.0.0.0`.
 
-To look at the answers without installing anything, choose **Docs** in the [playground](https://apiward.github.io/apiward/) and open an operation. The same view can be [in your own pages](embed.md).
+To look at the answers without installing anything, choose **Docs** in the [playground](https://apiward.github.io/apiward/playground/) and open an operation. The same view can be [in your own pages](embed.md).
 
 More: [Mocks](mock.md)
 

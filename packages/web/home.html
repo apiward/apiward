@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<meta name="description" content="Apiward catches API changes that break your clients, before you merge them. Checks for OpenAPI and GraphQL contracts, mocks and documentation, in one free tool.">
+<title>Apiward: catch API changes that break your clients</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%232f5fd0'/%3E%3Ctext x='8' y='12' font-family='sans-serif' font-size='11' font-weight='700' text-anchor='middle' fill='white'%3EA%3C/text%3E%3C/svg%3E">
+<script src="forward.js"></script>
+<link rel="stylesheet" href="manual.css">
+<link rel="stylesheet" href="home.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header><a class="brand" href="./">Apiward</a> <span class="links"><a href="playground/">Playground</a> <a href="manual/">Manual</a> <a href="https://github.com/apiward/apiward/blob/main/docs/README.md">Guides</a> <a href="https://github.com/apiward/apiward">GitHub</a></span></header>
+<main id="content" class="home">
+<section class="hero">
+<h1>Catch API changes that break your clients, before you merge them</h1>
+<p class="short">Apiward checks OpenAPI and GraphQL descriptions on every pull request: what a change would break, what is wrong or missing, and whether your team's own rules are kept.</p>
+<p class="actions"><a class="button primary" href="playground/?sample=changes">Try it in your browser</a> <a class="button" href="https://github.com/apiward/apiward/blob/main/docs/getting-started.md">Get started</a></p>
+<p class="what">Or in a terminal, with Node.js 24 or later and nothing to install:</p>
+<pre><code>npx apiward check openapi.yaml</code></pre>
+</section>
+<a class="picture" href="playground/?sample=changes"><picture>
+<source media="(prefers-color-scheme: dark)" srcset="playground-dark.png">
+<img src="playground-light.png" alt="The playground compares two versions of a bookshop API and lists four breaking changes, each linked to its line and with advice on how to avoid it">
+</picture></a>
+<h2>Where to go</h2>
+<ul class="cards">
+<li><a href="playground/">Playground</a><p>Drop your files, or open a sample. It runs on the page, and nothing is uploaded.</p></li>
+<li><a href="manual/">Manual</a><p>Every command, with its options, examples and exit codes.</p></li>
+<li><a href="https://github.com/apiward/apiward/blob/main/docs/README.md">Guides</a><p>Breaking changes, your own rules, CI, mocks, and what else you can do with a contract.</p></li>
+<li><a href="https://github.com/apiward/apiward-demo/pull/1">Example pull request</a><p>What Apiward says about a change that looks harmless and isn't.</p></li>
+<li><a href="https://apiward.github.io/apiward-demo/">Example documentation</a><p>An API in three panels, with a mock that answers your requests.</p></li>
+<li><a href="https://github.com/apiward/apiward/blob/main/action/README.md">GitHub Action</a><p>The checks on each pull request, with a comment that explains the result.</p></li>
+<li><a href="https://marketplace.visualstudio.com/items?itemName=apiward.apiward-vscode">VS Code extension</a><p>Problems and breaking changes while you type.</p></li>
+<li><a href="https://github.com/apiward/apiward/blob/main/docs/mcp.md">For AI agents</a><p>The same checks as tools, so that an agent can correct its work first.</p></li>
+<li><a href="https://github.com/apiward/apiward/blob/main/docs/reference.md">Rules</a><p>All that is checked, why it matters, and how to fix it.</p></li>
+</ul>
+<footer>Open source under the Apache 2.0 license. No account, and your files stay on your machine. <a href="https://www.npmjs.com/package/apiward">npm</a> · <a href="https://github.com/apiward/apiward/releases">Releases</a> · <a href="https://github.com/apiward/apiward/issues">Report a problem</a></footer>
+</main>
+</body>
+</html>

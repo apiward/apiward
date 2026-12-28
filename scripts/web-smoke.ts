@@ -26,7 +26,8 @@ if (arg("--url") === undefined && !existsSync(join(SITE, "index.html"))) throw n
 // ---- static server ----
 let broken = false; // leave out a file of the engine
 const { server, origin: here } = await serve((path) => (broken && path.endsWith("/engine/src/index.js") ? undefined : inFolder(SITE, path)));
-const origin = (arg("--url") ?? here).replace(/\/$/, "");
+const site = (arg("--url") ?? here).replace(/\/$/, "");
+const origin = `${site}/playground`;
 const { page: s, evaluate, callWith, errors, close } = await openChrome(arg("--chrome"));
 const waitFor = async (expression: string, what: string, ms = 20_000) => {
   const end = Date.now() + ms;
@@ -505,7 +506,7 @@ paths:
   expect(await evaluate<boolean>("document.getElementById('tab-changes').hidden && document.getElementById('tab-problems').getAttribute('aria-selected') === 'true'"), "checking hides the comparison");
   await evaluate("document.getElementById('mode-compare').click()");
   await waitFor(`${tab} === 'Breaking changes (4)'`, "the comparison to come back");
-  await s("Page.navigate", { url: `${origin}/?sample=changes` });
+  await s("Page.navigate", { url: `${site}/?sample=changes` }); // the playground's address until 0.62.2: the homepage passes it on
   await waitFor(`${tab} === 'Breaking changes (4)'`, "a link to the example");
   expect(true, "a link can open the example");
   await s("Page.navigate", { url: "about:blank" });

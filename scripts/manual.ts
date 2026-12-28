@@ -32,7 +32,7 @@ function page(o: { title: string; about: string; css: string; version: string; c
 </head>
 <body>
 <a class="skip" href="#content">Skip to content</a>
-<header><a class="brand" href="index.html">Apiward <span>Manual</span></a> <span class="links"><a href="../">Playground</a> <a href="${DOCS}README.md">Guides</a> <a href="https://github.com/apiward/apiward">GitHub</a></span></header>
+<header><span class="brand"><a href="../">Apiward</a> <a href="index.html"><span>Manual</span></a></span> <span class="links"><a href="../playground/">Playground</a> <a href="${DOCS}README.md">Guides</a> <a href="https://github.com/apiward/apiward">GitHub</a></span></header>
 <div class="columns">
 ${menu(o.command)}
 <main id="content">

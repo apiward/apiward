@@ -50,6 +50,7 @@ h3 { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: v
 .app { display: flex; flex-direction: column; height: 100vh; }
 .topbar { display: flex; align-items: center; gap: 12px; padding: 8px 14px; background: var(--panel); border-bottom: 1px solid var(--border); }
 .brand { font-weight: 700; display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.brand .home { display: flex; align-items: center; gap: 8px; color: inherit; }
 .brand .logo { width: 20px; height: 20px; border-radius: 5px; background: var(--accent); display: inline-grid; place-items: center; color: light-dark(#fff, #10131a); font-size: 12px; }
 .privacy { font-size: 12px; color: var(--ok); }
 .select, .btn { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 4px 10px; cursor: pointer; }

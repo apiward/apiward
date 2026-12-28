@@ -4,5 +4,5 @@ contact_links:
     url: https://github.com/apiward/apiward/security/advisories/new
     about: Report it privately, please
   - name: Try it in the browser
-    url: https://apiward.github.io/apiward/
+    url: https://apiward.github.io/apiward/playground/
     about: The playground, to make a small example

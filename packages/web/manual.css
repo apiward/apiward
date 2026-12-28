@@ -18,7 +18,7 @@ code { font-family: var(--mono); font-size: .875em; }
 .skip { position: absolute; left: -999px; }
 .skip:focus { left: 8px; top: 8px; padding: 4px 10px; background: var(--bg); }
 header { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 24px; padding: 12px 24px; border-bottom: 1px solid var(--border); }
-.brand { color: var(--text); font-weight: 700; }
+.brand, .brand a { color: var(--text); font-weight: 700; }
 .brand span { color: var(--muted); font-weight: 400; }
 .links { display: flex; gap: 16px; }
 .columns { display: grid; grid-template-columns: 220px minmax(0, 1fr); max-width: 1100px; margin: 0 auto; }
