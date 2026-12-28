@@ -42,7 +42,9 @@ curl -o openapi.yaml https://raw.githubusercontent.com/apiward/apiward/main/pack
 python3 -m http.server 8123 --bind 127.0.0.1
 ```
 
-Open <http://127.0.0.1:8123/>, choose **Place an order** and press **Send**: the mock answers, without any setup. The web server is needed because a browser doesn't let a page that is opened from a folder read the file next to it.
+Open http://127.0.0.1:8123/, choose **Place an order** and press **Send**: the mock answers, without any setup. The web server is needed because a browser doesn't let a page that is opened from a folder read the file next to it.
+
+The next sections show how to put it into your own site, what readers can do with it, and at the end all [settings](#settings) and [what to do when nothing shows](#when-it-doesnt-show).
 
 ## Which way fits
 
@@ -324,7 +326,7 @@ To publish it on GitHub Pages, set **Settings → Pages** to the branch and fold
 | `export` | `export` | The tools to [export for](#a-collection-for-postman-or-bruno): `postman`, `bruno` or `none`. Without it, both. In JavaScript, a list such as `["bruno"]`, or `false` |
 | `tryIt` | `try-it` | `false` leaves out the form |
 | `server` | `server` | The address of the real API, such as `https://api.example.com/v1`. **Try it** then [sends requests there](#requests-to-a-server) |
-| `mock` | `mock` | The address of the API in [`apiward mock`](mock.md), to send requests there |
+| `mock` | `mock` | The address of the API in [`apiward mock`](mock.md), such as `http://127.0.0.1:4010/v1`, to send requests there |
 | `headers` | (property only) | Headers for the requests to `server` or `mock`, and for loading descriptions from your own site |
 
 | Event | `detail` |
@@ -347,6 +349,18 @@ Without `server` or `mock`, the form is answered in the page. With one of them, 
 ```html
 <apiward-docs src="openapi.yaml" server="https://api.example.com/v1"></apiward-docs>
 ```
+
+To try out a page with a mock that remembers what it got, start [`apiward mock`](mock.md) and give its address as `mock`:
+
+```bash
+npx apiward mock openapi.yaml --state
+```
+
+```html
+<apiward-docs src="openapi.yaml" mock="http://127.0.0.1:4010/v1"></apiward-docs>
+```
+
+Only pages from `localhost` can read the answers of `apiward mock`, so this is for your own computer.
 
 - Nothing is sent before a reader presses **Send**. With `server`, a request does what it says, also if it deletes something.
 - If the API is on another site, it has to allow your page (CORS).
@@ -384,7 +398,9 @@ Only the operation that is open is on the page, and nested schemas come when a r
 
 ## When it doesn't show
 
-| What you see | Why |
+If the script is there, the page says "The API description can't be shown", and why. Otherwise the browser's console helps:
+
+| What you see | Why, and what helps |
 |---|---|
 | "can't be loaded: … (CORS)" | The server of the description doesn't let your page read it. Put the description on the same site, or let that server send `Access-Control-Allow-Origin` |
 | "answered HTTP 404" | `src` starts from the address of the page. `/openapi.yaml` starts from the site |

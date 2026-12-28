@@ -1,15 +1,29 @@
 # The rules for Kong
 
-Kong is configured from an OpenAPI description with `deck file openapi2kong`. Some valid descriptions are refused on the way. Others are accepted, but Kong does something else than they say: an API that needs a key in its description can be open to everyone, without a message. `apiward:kong` finds both before a deployment.
+Kong is configured from an OpenAPI description with `deck file openapi2kong`. Some valid descriptions are refused on the way. Others are accepted, but Kong does something else than they say: an API that needs a key in its description can be open to everyone, without a message. The rules of `apiward:kong` find both before a deployment.
+
+To see them at work, open the sample **Kong** in the [playground](https://apiward.github.io/apiward/playground/). To use them, name them in the config of your project:
 
 ```yaml
 # .apiward.yaml
 extends: [apiward:recommended, apiward:kong]
 ```
 
-To see them at work, open the sample **Kong** in the [playground](https://apiward.github.io/apiward/playground/).
+Then run `npx apiward check`. For the sample, it finds this and more (shortened):
 
-They are for the description that decK gets, with its `x-kong-…` extensions. [Checking APIs before they reach a gateway](gateways.md) shows where that fits in a pipeline, and how to make the rules mandatory for it with a [rule set](configuration.md#rule-sets).
+```
+gateway.yaml
+  gateway.yaml:13:3  warn   No Kong plugin checks "apiKey", so Kong lets everyone use 2 operations  kong/security-enforced
+    …
+  gateway.yaml:20:19  error  `x-kong-plugin-proxy-cache` has no field "strategy", and Kong refuses it; a plugin's own settings go inside `config`  kong/settings
+    …
+  gateway.yaml:27:9  error  Kong has no plugin "request-size-limitng"; did you mean "request-size-limiting"?  kong/plugin-name
+    …
+
+✖ 5 errors, 4 warnings in 1 API
+```
+
+The rules are for the description that decK gets, with its `x-kong-…` extensions. [Checking APIs before they reach a gateway](gateways.md) shows where that fits in a pipeline, and how to make the rules mandatory for it with a [rule set](configuration.md#rule-sets).
 
 - An **error** means that decK or Kong refuses it, or that it can't work.
 - A **warning** means that Kong accepts it, and ignores or changes something.
@@ -49,10 +63,14 @@ deck file openapi2kong -s openapi.yaml -o api.yaml
 deck file merge api.yaml kong/plugins.yaml -o kong.yaml
 ```
 
-- **Names:** the service is called like the title of the API, and a route like the service and the `operationId`, or else the path and the method, in small letters: `orders_createorder`, `orders_orders-id_get`. `x-kong-name` changes that. A message about such a name ends with what decK makes it from, such as `info.title` or the `operationId`, so you know what to look at. That part doesn't count for a baseline.
+Here, the API has the title `Orders`, and an operation `createOrder`.
+
+- **Names** come from the description, in small letters. The service is called like the title of the API: `orders`. A route is called like the service and the `operationId`, or else the path and the method: `orders_createorder`, `orders_orders-id_get`. `x-kong-name` changes that.
+- **A message about a name** ends with what decK makes it from, such as `info.title` or the `operationId`, so you know what to look at. That part doesn't count for a baseline.
 - **Several files** can be listed, such as one with plugins for all APIs and one for this API.
 - **A file can have JSON** instead of YAML.
-- **Rules of your own** see only the description, except those with [`secret`](secrets.md#tokens-of-your-own). `apiward:secrets` looks for credentials in the file too. For one such as "every API needs a rate limit", keep that plugin in the description, or [add it with `deck file patch`](gateways.md#in-the-pipeline-with-kong) and check the result.
+- **`apiward:secrets`** looks for [credentials](secrets.md) in the file too.
+- **Rules of your own** see only the description, except those with [`secret`](secrets.md#tokens-of-your-own). For one such as "every API needs a rate limit", keep that plugin in the description, or [add it with `deck file patch`](gateways.md#in-the-pipeline-with-kong) and check the result.
 - **[Waivers](configuration.md#waivers)** for a problem in the file need its name: `file: kong/plugins.yaml`.
 - **Values that decK fills in later**, such as `${{ env "DECK_SERVICE" }}`, aren't checked. A warning says so.
 - Kubernetes manifests (`kind: KongPlugin`) and files for `deck file add-plugins` aren't supported, and an error says so.
@@ -164,3 +182,5 @@ A route from decK has the whole path, so `strip_path: true` removes all of it, a
 
 - **The settings inside `config`.** They depend on the plugin and on your version of Kong. `deck gateway validate` asks your Kong.
 - **Plugins that your Kong doesn't have.** `deck gateway validate` says so.
+
+To check descriptions in a pipeline before they reach Kong, go on with [Checking APIs before they reach a gateway](gateways.md).

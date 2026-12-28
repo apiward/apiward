@@ -1,6 +1,18 @@
 # Configuration
 
-Apiward reads `.apiward.yaml` from the current folder or a parent folder. `npx apiward init` writes one. New to Apiward? Begin with [Getting started](getting-started.md).
+`.apiward.yaml` says which APIs you have, and what they are checked with. `npx apiward init` writes it. New to Apiward? Begin with [Getting started](getting-started.md).
+
+Most projects need only this:
+
+```yaml
+# .apiward.yaml
+extends: [apiward:recommended]
+apis:
+  orders:
+    entry: openapi.yaml
+```
+
+Apiward looks for the file in the current folder, then in its parent folders. It can also be called `.apiward.yml` or `.apiward.json`. This is a larger one, with two versions of an API, a GraphQL schema, and settings for rules:
 
 ```yaml
 # .apiward.yaml
@@ -31,7 +43,9 @@ rules:
     then: { function: pattern, match: "^[a-z0-9/{}-]+$" }
 ```
 
-The second line gives you completion and checking in editors that support YAML schemas. An unknown field is an error, so typos don't go unnoticed. If you name files, as in `npx apiward check openapi.yaml`, this file isn't used: they are checked with the specification's rules and `apiward:recommended`. To use it for them too, name it: `npx apiward check openapi.yaml --config .apiward.yaml`. A file that belongs to an API (`entry` or `files`) is then checked as that API, with its own rules, gate, baseline and waivers.
+The line with `$schema` gives you completion and checking in editors that support YAML schemas. An unknown field is an error, so typos don't go unnoticed.
+
+**If you name files**, as in `npx apiward check openapi.yaml`, the configuration isn't used: they are checked with the specification's rules and `apiward:recommended`. To use it for them too, name it: `npx apiward check openapi.yaml --config .apiward.yaml`. A file that belongs to an API (`entry` or `files`) is then checked as that API, with its own rules, gate, baseline and waivers.
 
 ## Fields
 
@@ -46,7 +60,7 @@ The second line gives you completion and checking in editors that support YAML s
 | `rulesets` | none | Other rules by name: see [Rule sets](#rule-sets) |
 | `service` | | For `apiward serve`: [OAuth 2](service.md#oauth-2) |
 | `waivers` | `.apiward/waivers.yaml` | Where [waivers](#waivers) are |
-| `apiward` | any | The versions of Apiward this project accepts, such as `^0.3.0` |
+| `apiward` | any | The versions of Apiward this project accepts, such as `">=0.62"`. With another one, commands stop with exit code 3 |
 
 Each API has:
 
@@ -59,6 +73,7 @@ Each API has:
 | `format` | `openapi` or `graphql`. Usually detected |
 | `rules` | Severities for this API only |
 | `ruleset` | The [rule set](#rule-sets) for this API, instead of the rules above |
+| `gate` | What is [mandatory](service.md#decide-what-is-mandatory) for this API, instead of the `gate` above |
 | `tools` | `{ maxCharacters: 40000 }`: `apiward check` and [`apiward tools`](agents.md#a-limit-for-ci) fail if the API is larger |
 | `status` | `active` (default), `deprecated` or `retired`. A retired API [can be removed](breaking-changes.md#removing-an-api) |
 | `sunset` | The last day of a deprecated API, such as `2027-06-30`. Its [mock](mock.md) sends it |
@@ -146,7 +161,11 @@ orders: OpenAPI 3.1.0
 - `--all` also lists the built-in rules that the project didn't change. A file written with `--output` always has them.
 - If the description can't be read, it shows the rest and what is wrong, and the exit code is 3.
 
-`--format json` always has every rule. Fields can be added to it, but `version` stays 1 as long as the ones below keep their meaning:
+`--format json` always has every rule.
+
+<details><summary>All fields of the JSON report</summary>
+
+Fields can be added to it, but `version` stays 1 as long as the ones below keep their meaning:
 
 | Field | What it has |
 |---|---|
@@ -167,6 +186,8 @@ orders: OpenAPI 3.1.0
 
 What takes a readable description, such as `rules`, is `null` if there are `problems`.
 
+</details>
+
 ## Waivers
 
 A waiver accepts one problem in one place, with a reason. Put it in `.apiward/waivers.yaml`:
@@ -180,7 +201,10 @@ A waiver accepts one problem in one place, with a reason. Put it in `.apiward/wa
   expires: 2027-03-31
 ```
 
-`pointer` covers that place and everything inside it. In it, `/` inside a name is written `~1`. `api`, `owner` and `expires` are optional. A problem in one of the API's [`kong` files](kong.md#plugins-in-a-file-of-their-own) also needs `file`, such as `file: kong/plugins.yaml`. An expired waiver stops working and is reported. So is one that can't be used, for example with a misspelled field or a date that doesn't exist: it accepts nothing until it is corrected.
+- `pointer` covers that place and everything inside it. A `/` inside a name is written `~1`, so `/paths/~1orders/get` is `GET /orders`.
+- `api`, `owner` and `expires` are optional.
+- A problem in one of the API's [`kong` files](kong.md#plugins-in-a-file-of-their-own) also needs `file`, such as `file: kong/plugins.yaml`.
+- An expired waiver stops working and is reported. So is one that can't be used, for example with a misspelled field or a date that doesn't exist: it accepts nothing until it is corrected.
 
 Or write it next to the problem in the API description:
 
@@ -196,7 +220,9 @@ The same file accepts [intended breaking changes](breaking-changes.md#accepting-
 
 `npx apiward baseline` records today's problems for each API in `.apiward/baselines/`, so `check` fails only on new ones. Commit these files. Run it again after fixing problems, to remove them from the list.
 
-Moving lines around doesn't affect a baseline, and neither does a newer OpenAPI version: the specification rules get new names (`oas3.1/…` becomes `oas3.2/…`), but baselines and waivers know them by both. Only in `rules:` and `gate:` do you have to change them. From Swagger 2.0 to 3.0, `definitions` and so on also move, so run `baseline` again for what was in there. Use `npx apiward check --show-suppressed` to see baselined and waived problems.
+To see baselined and waived problems, run `npx apiward check --show-suppressed`.
+
+Moving lines around doesn't affect a baseline, and neither does a newer OpenAPI version, except from Swagger 2.0: see [Upgrading OpenAPI](upgrading.md#afterwards).
 
 ## Which files to commit
 

@@ -331,7 +331,7 @@ describe("traces of changes", () => {
 
 describe("--trace", () => {
   const docs = readFileSync(new URL("../../../docs/ci.md", import.meta.url), "utf8").replaceAll("\r\n", "\n");
-  const section = /\n## How a definition is reached\n(.*?)\n## /s.exec(docs)?.[1] ?? "";
+  const section = /\n## How a definition is reached\n(.*?)(?:\n## |$)/s.exec(docs)?.[1] ?? "";
   const run = (files: Record<string, string>, ...args: string[]) => {
     const dir = mkdtempSync(join(tmpdir(), "apiward-trace-"));
     try {

@@ -3,15 +3,31 @@
 `apiward cases` makes requests that test the limits of an OpenAPI description: the largest value that is allowed and the one just above it, a required field that is missing, a request without credentials. You don't have to write them, and they change when the contract does.
 
 ```bash
-npx apiward cases openapi.yaml --output cases.jsonl                 # all operations of a file
-npx apiward cases --api orders --operation placeOrder              # one operation of an API in .apiward.yaml
+npx apiward cases openapi.yaml --output cases.jsonl
 ```
 
-It sends nothing. Your own tests send the requests, to a system that may be changed: valid requests create and delete things.
+```
+123 cases: 45 valid, 70 that break the contract, 8 that it doesn't define
+18 left out:
+  placeOrder/body/handover/address/null: the contract allows it
+  …
+```
+
+It works in three steps:
+
+1. `apiward cases` writes the requests into a file. It sends nothing.
+2. [Your own tests send them](#send-them), to a system that may be changed: valid requests create and delete things.
+3. [`apiward verify`](verify.md) compares the answers with the contract.
+
+For one operation of an API in `.apiward.yaml`:
+
+```bash
+npx apiward cases --api orders --operation placeOrder
+```
 
 ## What is in a case
 
-Each line is a JSON object:
+Each line of the file is a JSON object. One of them, with line breaks:
 
 ```json
 {
@@ -21,23 +37,31 @@ Each line is a JSON object:
   "about": "The body at /items: one item more than 20",
   "expect": "refused",
   "statuses": ["422"],
-  "request": { "method": "POST", "url": "/v1/orders", "headers": { "content-type": "application/json" }, "body": "{…}" }
+  "request": {
+    "method": "POST",
+    "url": "/v1/orders",
+    "headers": { "authorization": "Bearer mock-token", "content-type": "application/json" },
+    "body": "{…}"
+  }
 }
 ```
 
-| `expect` | |
+| `expect` | What it means |
 |---|---|
 | `accepted` | The contract allows the request. `statuses` has the documented `2xx` and `3xx` |
 | `refused` | The contract forbids it. `statuses` has the documented ones that fit best, such as `401` without credentials. If it is empty, the contract doesn't say how the API refuses a wrong request |
 | `undefined` | The contract allows it, but doesn't say what it does |
 
-`needs` says what the contract can't know: for `GET /orders/{id}`, that the order must exist, or must not. For an upload, that the file must be one that the API takes. The IDs are examples, so replace them with real ones, or expect a `404`. For the same reason, an API can refuse an `accepted` request, for example an order of a drink that isn't on the menu.
+Before you send them, look at two things:
 
-`headers` has made-up credentials, such as `Bearer mock-token`. Replace them with those of a test account. In the case `no-credentials`, there are none.
+- **Credentials** in `headers` are made up, such as `Bearer mock-token`. Replace them with those of a test account. In the case `no-credentials`, there are none.
+- **`needs`** is a list of what the contract can't know, such as `"drinkId" in the path must exist`, or must not. For an upload, it says that the file must be one that the API takes. The IDs are examples, so replace them with real ones, or expect a `404`.
+
+An API can also refuse an `accepted` request for a reason that isn't in the contract, for example an order of a drink that isn't on the menu.
 
 ## What they test
 
-| | Cases |
+| What | Cases |
 |---|---|
 | Numbers | The minimum and maximum, and just outside. Not whole, or not a multiple |
 | Texts | The least and greatest length, and one character less and more. A wrong format or pattern |
@@ -46,7 +70,7 @@ Each line is a JSON object:
 | Fields and parameters | Each required one missing, only the required ones, `null`, a wrong type, and a name that the contract doesn't have |
 | The whole request | No credentials, no body, a body that isn't JSON, another media type, and an ID that doesn't exist |
 
-Each case changes one thing in a valid request, and is checked with the contract before it is written. When something else in the contract contradicts it, there is no case. The command lists these with the reason, `--all` lists all of them.
+Each case changes one thing in a valid request, and is checked with the contract before it is written. There is no case if something else in the contract contradicts it, or allows what the case should break. The command lists the first 10 of these with the reason, and `--all` lists all of them.
 
 **Unknown names** are worth a look. OpenAPI can't say whether a misspelled query parameter is refused, so these cases are `undefined`. But a search with `?stauts=open` that returns everything looks as if it worked, to people and to AI agents. Decide it once, so that all operations of your API do the same.
 
@@ -54,7 +78,7 @@ The same description and `--seed` always give the same cases. An operation has a
 
 ## Send them
 
-Any test framework can read the file. This script for Node sends each request, and adds the answer to the line:
+Any test framework can read the file. This script for Node sends each request, and adds the answer to the line. It prints the cases that got another status than expected:
 
 ```js
 // send.mjs: node send.mjs http://localhost:3000 < cases.jsonl > traffic.jsonl
@@ -81,10 +105,22 @@ for await (const line of createInterface({ input: process.stdin })) {
 [`apiward verify`](verify.md) then compares the answers with the contract too: their bodies, headers and statuses, and wrong requests that were accepted.
 
 ```bash
-npx apiward verify traffic.jsonl --spec openapi.yaml --server http://localhost:3000/v1
+npx apiward verify traffic.jsonl --spec openapi.yaml
 ```
 
-To try all of this without an API, start [a mock](mock.md): `npx apiward mock openapi.yaml`. It has whatever it is asked for, so only the cases with an ID that doesn't exist get another status.
+To try all of this without an API, start [a mock](mock.md) with `npx apiward mock openapi.yaml`, and send the cases to it:
+
+```bash
+node send.mjs http://127.0.0.1:4010 < cases.jsonl > traffic.jsonl
+```
+
+```
+getDrink/path/not-found: 200, expected 404
+getOrder/path/not-found: 200, expected 404
+cancelOrder/path/not-found: 204, expected 404
+```
+
+The mock has whatever it is asked for, so only the cases with an ID that doesn't exist get another status.
 
 ## What it can't do
 

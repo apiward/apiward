@@ -1,31 +1,49 @@
 # Apiward documentation
 
+Apiward checks API descriptions, OpenAPI and GraphQL: whether they are correct, and whether a change breaks the people who use the API. To try it without installing anything, use the [playground](https://apiward.github.io/apiward/playground/).
+
 ## Start here
 
 - **[Getting started](getting-started.md)**: check your first API, adopt it on an existing one, and add it to CI
+- **[Flows](flows.md)**: which command, when, from the first draft to the gateway
 - [Spectral rulesets](from-spectral.md): use yours as it is, or convert it
 
-## Guides
+## Write and check
 
-- **[Flows](flows.md)**: which command, when, from the first draft to the gateway
+- [Editors](editors.md): results as you type in VS Code and others
+- [CI](ci.md): GitHub, GitLab and others
 - [Breaking changes](breaking-changes.md): what counts as breaking, accepting an intended change, API versions
 - [Upgrading OpenAPI](upgrading.md): from Swagger 2.0 to 3.0, 3.1 and 3.2, keeping your comments
 - [Writing rules](rules.md): your own rules in YAML or TypeScript, testing them, and sharing them
-- [CI](ci.md): GitHub, GitLab and others
-- [Mocks](mock.md): a server that answers as your OpenAPI description says
-- [Does the API do what its contract says?](verify.md): recorded traffic, or a proxy for your tests
-- [Can a deprecated API go?](retirement.md): who still calls it, by recorded traffic
-- [Prove what passed](attest.md): a manifest for a release, and whether the files that you deploy are the same
-- [Test cases from a contract](cases.md): requests at its limits, to test an API with
+
+## Security
+
 - [Who can call what](access.md): which operations are public, and which credentials the others need
-- [What is published](drift.md): whether the description at a public address is the one that you reviewed
-- [Documentation in your own pages](embed.md): your API in three panels, with a mock to try it
-- [Service](service.md): the checks over HTTP, for other systems such as a gateway pipeline
-- [Gateways](gateways.md): checking APIs before they reach a gateway, and [the rules for Kong](kong.md)
-- [Editors](editors.md): results as you type in VS Code and others
 - [Leaked credentials](secrets.md): finding API keys, passwords and private keys in descriptions
-- [APIs that AI agents use](agents.md): rules for descriptions that become tools
-- [AI agents](mcp.md): the checks as tools for Claude and others, over MCP
+
+## Mock, test and show
+
+- [Mocks](mock.md): a server that answers as your OpenAPI description says
+- [Verify a running API](verify.md): does it do what its contract says? With recorded traffic, or a proxy for your tests
+- [Test cases](cases.md): requests at the limits of a contract, to test an API with
+- [Documentation in your pages](embed.md): your API in three panels, with a mock to try it
+
+## Release and retire
+
+- [Prove what passed](attest.md): a manifest for a release, and whether the files that you deploy are the same
+- [What is published](drift.md): whether the description at a public address is the one that you reviewed
+- [Retire an API](retirement.md): who still calls a deprecated one, by recorded traffic
+
+## For platform teams
+
+- [Service](service.md): the checks over HTTP, for other systems such as a gateway pipeline
+- [Gateways](gateways.md): checking APIs before they reach a gateway
+- [Rules for Kong](kong.md): what decK and Kong need from a description
+
+## AI agents
+
+- [APIs that agents use](agents.md): rules for descriptions that become tools
+- [Checks as tools](mcp.md): Apiward for Claude and others, over MCP
 
 ## Reference
 

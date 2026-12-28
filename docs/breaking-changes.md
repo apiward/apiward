@@ -8,11 +8,21 @@ npx apiward diff old.yaml new.yaml       # two files
 npx apiward diff --base v1.4.0 --format markdown   # a changelog
 ```
 
-With `--base`, all the APIs in `.apiward.yaml` are compared. Nothing is checked out, so your files stay as they are.
+With `--base`, all the APIs in [`.apiward.yaml`](configuration.md) are compared, including changes that you haven't committed yet. Nothing is checked out, so your files stay as they are. For example, after a property was removed:
 
-The [VS Code extension](editors.md#breaking-changes) shows breaking changes while you edit. To try it without installing anything, open the [example in the playground](https://apiward.github.io/apiward/playground/?sample=changes), or load your own old and new version there under **Compare versions**; they stay in your browser.
+```text
+bookshop  3.1.0 → 3.1.0
+  ✖ breaking Response property "title" of schema "Book" was removed (used by GET /books/{bookId}, other schemas)  required-property-removed  openapi.yaml:20:5
+      instead:   Keep it and mark it `deprecated: true`. Remove it in a new major version.
+      to accept: - { change: required-property-removed, api: bookshop, subject: "response schema Book title", reason: "…" }
+  1 breaking, 0 risky, 0 safe
 
-**Some files can't be compared**, because nobody can say what they had before: those that git ignores, those outside of the repository, and those in a submodule whose earlier commit isn't fetched. If the earlier version of an API is one of these or refers to one, `diff --base` ends with exit code 3 and says which. Commit generated descriptions, fetch submodules with their history (`git submodule update --init` and `git fetch --recurse-submodules`), or compare two files with `apiward diff old.yaml new.yaml`. Links and submodules are followed otherwise.
+✖ 1 breaking change fails this check
+```
+
+From here, either [avoid the break](#avoiding-the-break), or [accept it](#accepting-an-intended-change) if you mean it. The exit code is 2 if something breaks, 0 if not, and 3 if the versions can't be compared.
+
+To compare each pull request, see [CI](ci.md). The [VS Code extension](editors.md#breaking-changes) shows breaking changes while you edit. To try it without installing anything, open the [example in the playground](https://apiward.github.io/apiward/playground/?sample=changes), or load your own old and new version there under **Compare versions**; they stay in your browser.
 
 ## What counts as breaking
 
@@ -28,7 +38,11 @@ Direction matters. **Requests** may accept more than before, and **responses** m
 
 | Change | In a request | In a response |
 |---|---|---|
+| New optional property | safe | safe |
 | New required property | breaking | safe |
+| Optional property becomes required | breaking | safe |
+| Required property becomes optional | safe | breaking |
+| Optional property removed | risky | risky |
 | Required property removed | risky | breaking |
 | New enum value | safe | risky |
 | Enum value removed | breaking | safe |
@@ -49,6 +63,48 @@ The two versions of the API don't need the same version of OpenAPI. Only what cl
 ```bash
 npx apiward diff swagger.yaml openapi.yaml
 ```
+
+## Avoiding the break
+
+Each breaking change comes with an `instead` line: how to get what you want without breaking clients. For example, when a property changes its type, keep it as it is, add a new one with the new type, and mark the old one `deprecated: true`. The pull request comment, VS Code and the playground show the same advice.
+
+## Accepting an intended change
+
+Each breaking change comes with a `to accept` line, and in VS Code with a [quick fix](editors.md#breaking-changes) that does this for you. Add it to the list in `.apiward/waivers.yaml` with a reason, in the same pull request. Create the file if you don't have one. On one line or on several, it means the same:
+
+```yaml
+- change: operation-removed
+  api: bookshop
+  subject: "GET /books/{}/legacy"
+  reason: Announced in October; no calls in the last 30 days
+  owner: "@books-team"
+  expires: 2027-03-31
+```
+
+`subject` is the exact text from the report, or its beginning followed by `*`. `owner` and `expires` are optional. After the expiry date the change fails again if it is still in the comparison.
+
+A change to a shared schema is reported once, with the places that use it. Accepting the schema's subject (`response schema Book title`) covers all of them. Accepting one operation's subject covers only that operation.
+
+## A new version of an API
+
+A new major version is allowed to break things. Say which API it replaces:
+
+```yaml
+# .apiward.yaml
+apis:
+  books-v1: { entry: v1/openapi.yaml, status: deprecated }
+  books-v2: { entry: v2/openapi.yaml, supersedes: books-v1 }
+```
+
+While `books-v2` is new, it is compared with `books-v1`: the differences are listed but don't fail. Once it is on the base branch, it is compared with itself like any other API, and breaking changes fail again. For two files, use `--successor`.
+
+## Removing an API
+
+Taking an API out of `.apiward.yaml` is a breaking change too. To remove one:
+
+1. Mark it `status: deprecated`, and see [who still calls it](retirement.md).
+2. When nobody does, set `status: retired` and merge that.
+3. Remove it from `.apiward.yaml`.
 
 ## Changed descriptions
 
@@ -86,7 +142,7 @@ The [same recordings](verify.md#recordings) work as for `apiward verify`: HAR fi
 | Recorded | Meaning |
 |---|---|
 | `seen in 42 of 50 answers` | 42 have the property, parameter, value or whatever changed. 50 could have it: here, those with the object that the property is in |
-| `what it belongs to was seen in 50 requests` | The change is about a part of what was counted: something new, such as a required parameter, or a limit, a type or null that is no longer accepted. How many requests it hits isn't known |
+| `what it belongs to was seen in 4 of 4 requests` | The change is about a part of what was counted: something new, such as a required parameter, or a limit, a type or null that is no longer accepted. How many requests it hits isn't known |
 | `missing in 8 of 50 requests` | Something became required, and 8 don't have it. Those are the ones that break |
 | `not seen in 50 answers that could have it` | There was traffic for it, and none used it |
 | `no traffic for it, so nothing is known` | No recorded request or answer had the place where it could be, such as the operation, the status or the object around it |
@@ -96,9 +152,26 @@ The [same recordings](verify.md#recordings) work as for `apiward verify`: HAR fi
 
 Requests are counted, and not objects: a list with 100 orders is one answer. A shared schema is counted in all operations that use it, and requests and answers are counted apart. The output has numbers and names from the contract, and nothing that was sent.
 
-With `--format json`, each change has it as `observed`, with `status` (`seen`, `not-seen`, `unobserved` or `unknown`), `in` (`requests` or `answers`), `count` and `of`. If several operations use what changed, `operations` says how many of them have traffic. `around: true` means that the count is for what the change is in, and `missing: true` that it is of those without something that became required. Each API has `traffic`, with the number of requests, the operations that they were for, and when the first and last one were sent if the recording says it. An API that can't be counted, such as GraphQL, has none. Things that were added to the API as a whole, such as an operation, have no `observed`.
-
 What can't be told, and is `unknown`: GraphQL, streams (`itemSchema`), bodies in a media type that the contract doesn't have, webhooks and callbacks, servers and security schemes, media types of Swagger 2.0, and parts of a schema that depend on a condition (`if`, `not`, `patternProperties`, `dependentSchemas` and similar).
+
+<details><summary>The same for scripts, with --format json</summary>
+
+Each change has `observed`:
+
+| Field | |
+|---|---|
+| `status` | `seen`, `not-seen`, `unobserved` or `unknown` |
+| `in` | `requests` or `answers` |
+| `count`, `of` | How many use it, and how many could |
+| `operations` | If several operations use what changed: how many of them have traffic |
+| `around` | `true`: the count is for what the change is in |
+| `missing` | `true`: the count is of those without something that became required |
+
+Things that were added to the API as a whole, such as an operation, have no `observed`.
+
+Each API has `traffic`, with the number of requests, the operations that they were for, and when the first and last one were sent if the recording says it. An API that can't be counted, such as GraphQL, has none.
+
+</details>
 
 ## Old and new values for scripts
 
@@ -113,6 +186,8 @@ With `--format json`, many changes have their values under `details`, so that a 
 ```
 
 `before` or `after` is missing if there was no value, or there is none any more. A value that is `null` is there as `null`.
+
+<details><summary>All fields and the kinds of changes that have them</summary>
 
 | `field` | Kinds of changes | Values |
 |---|---|---|
@@ -129,6 +204,8 @@ With `--format json`, many changes have their values under `details`, so that a 
 | `status` | `response-status-added`, `response-status-removed`, `response-success-status-removed`, `receiver-status-added`, `receiver-status-removed` | A string such as `"200"`, `"4XX"` or `"default"` |
 | `mediaType` | `media-type-added`, `media-type-removed`, `media-type-parameters-changed` | The name, such as `"application/json"` |
 
+</details>
+
 Other kinds have no `details`. These can be without them too, so be ready for that: some limits aren't a single value, such as two patterns in an `allOf` that both apply. Values are also left out, and never cut off, when
 
 - the two are longer than 10,000 characters together, or have more than 10 levels of lists and objects,
@@ -139,44 +216,18 @@ For Swagger 2.0, `collectionFormat` is given as the `style` and `explode` that m
 
 To see how an operation gets to a changed schema that is behind several references, add [`--trace`](ci.md#how-a-definition-is-reached).
 
+## Files that can't be compared
+
+For some files, nobody can say what they had before. If the earlier version of an API is one of these or refers to one, `diff --base` ends with exit code 3 and says which:
+
+| File | What to do |
+|---|---|
+| Git ignores it, such as a generated description | Commit it |
+| It is in a submodule whose earlier commit isn't fetched | Fetch submodules with their history: `git submodule update --init` and `git fetch --recurse-submodules` |
+| It is outside of the repository | Move it into the repository |
+
+Or compare two files with `npx apiward diff old.yaml new.yaml`. Links and submodules are followed otherwise.
+
 ## Very large schemas
 
 A schema can have up to 2,000 parts: its `allOf` members and what they refer to, all together. When there are more, or when very many schemas share such parts or have to be compared each with each other, `diff` doesn't report changes for that API. It says which limit was reached and ends with exit code 3, so that a change is never missed without a word. If you get there, split the schema up, or replace long `allOf` lists with `properties`.
-
-## Avoiding the break
-
-Each breaking change comes with an `instead` line: how to get what you want without breaking clients. For example, when a property changes its type, keep it as it is, add a new one with the new type, and mark the old one `deprecated: true`. The pull request comment, VS Code and the playground show the same advice.
-
-## Accepting an intended change
-
-Each breaking change comes with a `to accept` line, and in VS Code with a [quick fix](editors.md#breaking-changes) that does this for you. Add it to `.apiward/waivers.yaml` with a reason, in the same pull request:
-
-```yaml
-- change: operation-removed
-  api: bookshop
-  subject: "GET /books/{}/legacy"
-  reason: Announced in October; no calls in the last 30 days
-  owner: "@books-team"
-  expires: 2027-03-31
-```
-
-`subject` is the exact text from the report, or its beginning followed by `*`. `owner` and `expires` are optional. After the expiry date the change fails again if it is still in the comparison.
-
-A change to a shared schema is reported once, with the places that use it. Accepting the schema's subject (`response schema Book title`) covers all of them. Accepting one operation's subject covers only that operation.
-
-## A new version of an API
-
-A new major version is allowed to break things. Say which API it replaces:
-
-```yaml
-# .apiward.yaml
-apis:
-  books-v1: { entry: v1/openapi.yaml, status: deprecated }
-  books-v2: { entry: v2/openapi.yaml, supersedes: books-v1 }
-```
-
-While `books-v2` is new, it is compared with `books-v1`: the differences are listed but don't fail. Once it is on the base branch, it is compared with itself like any other API, and breaking changes fail again. For two files, use `--successor`.
-
-## Removing an API
-
-Taking an API out of `.apiward.yaml` is a breaking change too. To retire one, first set `status: retired` and merge that; then remove it.

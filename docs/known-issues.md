@@ -1,29 +1,44 @@
 # Known issues
 
-Bugs found but not fixed yet, so they don't get lost. Add an entry when a bug
-is found and not fixed in the same change; remove it in the commit that fixes
-it (and say so in the commit message).
-
-Each entry: what's wrong, how it was found, a minimal repro, impact, and where
-the fix probably goes.
+What doesn't work as it should in the newest version of Apiward, who it affects, and what you can do until it is fixed. If a result looks wrong to you, look here first, then in the [open issues on GitHub](https://github.com/apiward/apiward/issues), and report it there if it is new.
 
 ## Open
 
+### `apiward drift` doesn't notice another name for a schema that extends one with a `discriminator`
+
+- **Affects:** a parent schema with a `discriminator` and no `mapping`, whose children extend it with `allOf`, in a description with several files. If `Dog.json` is called `Hound` in the published file, `drift` says that both are the same, although clients have to send another value ([#293](https://github.com/apiward/apiward/issues/293)).
+- **Until then:** give the `discriminator` a `mapping`.
+
+### `apiward:kong` skips what is next to the `$ref` of a path
+
+- **Affects:** a path with a `$ref` and an operation, `parameters` or `x-kong-…` next to it. The rules only look at what the `$ref` leads to. A plugin with wrong settings in an operation next to it isn't reported, or only as "ignored here" ([#307](https://github.com/apiward/apiward/issues/307)).
+- **Until then:** have the whole path in one place.
+
+### `apiward upgrade` loses a request body that is next to the `$ref` of a path
+
+- **Affects:** Swagger 2.0, if a path has a `$ref` to its operations and the `in: body` parameter next to it. The new file has no request body. The output says so: "The request body was removed from POST /p" ([#303](https://github.com/apiward/apiward/issues/303)).
+- **Until then:** move the parameter into the operation before you upgrade.
+
+### `apiward diff` doesn't say that a waiver has expired
+
+- **Affects:** a breaking change that was accepted in `.apiward/waivers.yaml` until a date. After that date it fails again, as it should, but nothing says why. For `apiward check`, a message does.
+- **Until then:** if an accepted change fails again, look at its `expires`.
+
 ### Some patterns with `\1` are only checked on very short texts
 
-- **Found by:** the review of the fix for slow patterns.
-- **Repro:** `pattern: ^(['"]?)(\w+\s*)+\1$` and the example `hello world foo`.
-- **Impact:** low. The issue says that the pattern takes too long to check, although this text wouldn't. The same goes for the regular expressions of rule files. None of the 728 patterns of the public descriptions that we test with refers to a group.
-- **Fix:** a better estimate of the steps in `packages/engine/src/schema/match.ts`: count the ways through this text instead of any with its length.
+- **Affects:** a `pattern` with a reference to a group and repeated parts, such as `^(['"]?)(\w+\s*)+\1$`. For an example such as `hello world foo`, a warning says that the pattern takes too long, although it wouldn't for this text. The same goes for the regular expressions of rule files. None of the 728 patterns in the public descriptions that we test with refers to a group ([#261](https://github.com/apiward/apiward/issues/261)).
+- **Until then:** write the pattern without `\1`. Not every language has it anyway.
 
 ### `check --format json` and `sarif` can't write more than 512 MB
 
-- **Found by:** the fix for #260.
-- **Repro:** an OpenAPI 3.1 schema whose name has 100,000 characters, with 5,000 properties of `type: nope`, and `apiward check --format json`. It ends with "Invalid string length" and exit code 3. As text, it works.
-- **Impact:** low. Each finding has the whole pointer, and Node has no longer strings. No real description comes near that.
-- **Fix:** write the report in parts.
+- **Affects:** thousands of problems below names that are extremely long, such as 7,000 below a name with 100,000 characters. The command ends with "Invalid string length" and exit code 3. No real description comes near that ([#280](https://github.com/apiward/apiward/issues/280)).
+- **Until then:** use the text output.
 
 ## Fixed
+
+If you use an older version, this is what an update corrects.
+
+<details><summary>All fixed issues, with the newest first</summary>
 
 | Fixed in | Issue | Found by |
 |---|---|---|
@@ -114,3 +129,9 @@ the fix probably goes.
 | 2026-12-18 | A spec opened by URL in the playground didn't follow its own relative `$ref`s | Node tests of URL mode |
 | 2026-12-18 | `apiward init` wrote a `$schema` URL (`apiward@1`) that doesn't exist yet | Preparing the SchemaStore entry |
 | 2026-12-18 | Tier 3 rules could reach the network on Node 24 (no `--allow-net`); now refused there | CI on Node 24 |
+
+</details>
+
+## For contributors
+
+Add an entry here when you find a bug and don't fix it in the same change: who it affects, a small example, and what to do until it is fixed. Where the fix probably goes belongs in the issue on GitHub. Move the entry to the table in the commit that fixes it.

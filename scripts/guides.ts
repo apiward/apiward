@@ -186,7 +186,7 @@ ${entry("index.html", "Overview", name === "README")}
 ${all.map((g) => `<h2>${esc(g.title)}</h2>\n<ul>\n${g.guides.map((o) => entry(fileOf(o.name), esc(o.label), o.name === name)).join("\n")}\n</ul>`).join("\n")}
 </nav>`;
       const footer = `Written for the newest code. The last release is ${esc(version)}, and something new here can come with the next one. <a href="${ONLINE}${name}.md">This page on GitHub</a>`;
-      return [fileOf(name), page({ title: name === "README" ? guide.title : `${guide.title} · Apiward guides`, about: shortened(guide.about || "Guides and reference for Apiward, the contract checker for OpenAPI and GraphQL."), css: `${files}manual.css`, part: "Guides", menu, body, footer })];
+      return [fileOf(name), page({ title: name === "README" ? guide.title : `${guide.title} · Apiward guides`, about: shortened(guide.about ?? ""), css: `${files}manual.css`, part: "Guides", menu, body, footer })];
     }),
   );
 }
