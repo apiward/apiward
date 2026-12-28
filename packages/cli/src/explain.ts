@@ -1,7 +1,7 @@
 /** `apiward explain`: what a rule checks, why, and how to fix what it finds. */
 import { similarRules, type Rule, type RuleMeta, type SeveritySetting } from "@apiward/engine";
 import { displayPath, readConfig } from "./project.ts";
-import { builtInRules, prepare, withProjectRules } from "./runner.ts";
+import { builtInRules, otherExplanations, packRules, prepare, withProjectRules } from "./runner.ts";
 import { sandboxUnsupported } from "./sandbox/index.ts";
 
 /** A rule of the project or its packs. */
@@ -18,7 +18,14 @@ export async function explainRule(id: string | undefined, config: string | undef
   const builtIn = builtInRules();
   const known = id === undefined ? undefined : builtIn.get(id);
   if (known !== undefined) {
-    process.stdout.write(describe(known, [known.severity], []));
+    process.stdout.write(describe(known, [known.severity], [], otherExplanations(known)));
+    return 0;
+  }
+  const pack = id === undefined ? undefined : packRules(id);
+  if (pack !== undefined) {
+    const rules = [...pack.values()].map((m) => ({ id: m.id, severity: severityText(m.severity) }));
+    const width = Math.max(...rules.map((r) => r.severity.length));
+    process.stdout.write(`${rules.map((r) => `${r.severity.padEnd(width)}  ${r.id}`).join("\n")}\n`);
     return 0;
   }
   const own = config === undefined ? new Map<string, Own>() : await projectRules(config, id);
@@ -74,9 +81,11 @@ async function projectRules(path: string, only: string | undefined): Promise<Map
   return found;
 }
 
+const FORMAT_NAMES: Readonly<Record<string, string>> = { openapi: "OpenAPI", graphql: "GraphQL" };
+
 const severityText = (s: SeveritySetting) => (typeof s === "string" ? s : Object.entries(s).map(([context, v]) => `${context}: ${v}`).join(", "));
 
-function describe(meta: RuleMeta, severities: readonly SeveritySetting[], files: readonly string[]): string {
+function describe(meta: RuleMeta, severities: readonly SeveritySetting[], files: readonly string[], others: readonly RuleMeta[] = []): string {
   const shown = files.map((f) => (f.startsWith("file:") ? displayPath(f, process.cwd()) : f));
   // A rule without a link has its file there
   const docs = meta.docs !== "" && !files.includes(meta.docs) ? meta.docs : undefined;
@@ -91,6 +100,13 @@ function describe(meta: RuleMeta, severities: readonly SeveritySetting[], files:
     ...(meta.why !== "" ? ["", `  Why it matters: ${meta.why}`] : []),
     ...(meta.howToFix !== undefined ? ["", `  How to fix: ${meta.howToFix}`] : []),
     ...(docs !== undefined ? ["", `  Docs: ${docs}`] : []),
+    ...others.flatMap((m) => [
+      "",
+      `For ${(m.formats ?? []).map((f) => FORMAT_NAMES[f] ?? f).join(", ")}`,
+      ...(m.why !== "" ? ["", `  Why it matters: ${m.why}`] : []),
+      ...(m.howToFix !== undefined ? ["", `  How to fix: ${m.howToFix}`] : []),
+      ...(m.docs !== "" && m.docs !== docs ? ["", `  Docs: ${m.docs}`] : []),
+    ]),
     "",
   ].join("\n");
 }

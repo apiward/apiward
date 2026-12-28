@@ -6,7 +6,7 @@ import { GRAPHQL_EDITION, graphqlPack } from "@apiward/format-graphql";
 import { openapiPack } from "@apiward/format-openapi";
 import { NodeHost } from "./node-host.ts";
 import { checkLock, LOCK_FILE, OPTIONAL_PACKS, resolvePacks, type PackFiles, type PackSet, type ResolvedPack } from "./packs.ts";
-import { ConfigProblem, prepareProject, readOptional, type ProjectRun } from "./project.ts";
+import { ConfigProblem, noSuchApi, prepareProject, readOptional, type ProjectRun } from "./project.ts";
 import { createSandbox, sandboxUnsupported } from "./sandbox/index.ts";
 
 export const packs: readonly FormatPack[] = [openapiPack, graphqlPack];
@@ -50,7 +50,7 @@ export interface View {
 /** Packs (extends), the lock file, the engine pin, then rules, baselines and waivers. `readOnly` never writes a lock file, `recommended` is for `--recommended`, and `context` for `--context`. `all` is the whole config, if this is a part of it. */
 export async function prepare(config: ProjectConfig, only: readonly string[], options: { readonly readOnly?: boolean; readonly recommended?: boolean; readonly context?: string | undefined; readonly all?: ProjectConfig } = {}): Promise<View[]> {
   const unknown = only.filter((id) => !config.apis.some((a) => a.id === id));
-  if (unknown.length > 0) throw new ConfigProblem(unknown.map((id) => ({ uri: config.uri, pointer: "/apis", message: `no API named "${id}" in ${config.uri}` })));
+  if (unknown.length > 0) throw noSuchApi(config, unknown);
   const views: View[] = [];
   for (const { config: view, packSet } of await loadPacks(config, options)) {
     const mine = only.filter((id) => view.apis.some((a) => a.id === id));
@@ -304,6 +304,24 @@ function rulesOf(choose: (pack: FormatPack, version: string) => readonly Rule[])
     }
   }
   return metas;
+}
+
+/** What a built-in rule says for the other formats, if it means something else there. */
+export function otherExplanations(meta: RuleMeta): RuleMeta[] {
+  const found = new Map<string, RuleMeta>();
+  for (const pack of packs) for (const version of VERSIONS) {
+    if (!pack.supports(version)) continue;
+    for (const rules of [pack.compliance(version), pack.recommended?.(version) ?? [], ...Object.values(pack.optional ?? {}).map((of) => of(version))]) {
+      for (const { meta: m } of rules) if (m.id === meta.id && (m.why !== meta.why || m.howToFix !== meta.howToFix)) found.set(`${m.why}\0${m.howToFix}`, m);
+    }
+  }
+  return [...found.values()];
+}
+
+/** The rules of a built-in pack, such as "apiward:agents". */
+export function packRules(name: string): ReadonlyMap<string, RuleMeta> | undefined {
+  const pack = name.startsWith("apiward:") ? name.slice("apiward:".length) : undefined;
+  return pack === "recommended" ? recommendedRules() : pack !== undefined && OPTIONAL_PACKS.includes(pack) ? optionalRules(pack) : undefined;
 }
 
 let compliance: ReadonlyMap<string, RuleMeta> | undefined;

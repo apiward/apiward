@@ -275,7 +275,7 @@ describe("apiward verify: recorded traffic", () => {
     const sarif = run("t.jsonl", "--spec", "api.json", "--format", "sarif");
     assert.equal(JSON.parse(sarif.out).runs[0].results.some((r: { ruleId: string }) => r.ruleId === "traffic/body-valid"), true);
     assert.match(sarif.err, /api\.json: 1 request for 1 of 3 operations/);
-    assert.match(run("t.jsonl", "--spec", "api.json", "--format", "junit").out, /<failure type="traffic\/body-valid"/);
+    assert.match(run("t.jsonl", "--spec", "api.json", "--format", "junit").out, /<testsuites name="apiward verify"[^]*<failure type="traffic\/body-valid"/);
   });
   it("counts the problems that it doesn't list", () => {
     const letters = (n: number) => [...String(n).padStart(4, "0")].map((d) => "abcdefghij"[Number(d)]).join("");

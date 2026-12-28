@@ -65,10 +65,13 @@ export async function testRules(request: unknown, service: Service, snapshot: Sn
   const count = (...results: string[]) => apis.filter((a) => results.includes(a.result)).length;
   const pass = count("newly-fails", "fails") === 0;
   const rules = changes(service, changed);
+  // Most of a new rule set is what every API gets, so the report only has the rest
+  const added = Object.keys(changed.infos).filter((name) => name !== "" && service.infos[name] === undefined);
+  const told = [...rules.filter((r) => r.ruleset === null || !added.includes(r.ruleset)), ...changes(changed, changed, added, () => "").map((r) => ({ ...r, isNew: true }))];
   const body = {
     version: 1,
     pass,
-    report: report(pass, apis, rules, notes),
+    report: report(pass, apis, told, notes),
     summary: { apis: apis.length, newlyFailing: count("newly-fails"), newlyPassing: count("newly-passes"), failing: apis.filter((a) => !a.after.pass).length },
     revision: snapshot.revision,
     rules,
@@ -218,23 +221,24 @@ interface RuleChanges {
   readonly severity: readonly { readonly rule: string; readonly from: RuleInfo["severity"]; readonly to: RuleInfo["severity"] }[];
 }
 
-function changes(before: Service, after: Service): RuleChanges[] {
-  return [...new Set([...Object.keys(before.infos), ...Object.keys(after.infos)])].flatMap((name): RuleChanges[] => {
+/** `against`: what a rule set of `before` with another name is compared with. */
+function changes(before: Service, after: Service, names = [...new Set([...Object.keys(before.infos), ...Object.keys(after.infos)])], against = (name: string): string => name): RuleChanges[] {
+  return names.flatMap((name): RuleChanges[] => {
     const active = (list: readonly RuleInfo[] | undefined) => new Map((list ?? []).filter((r) => r.severity !== "off").map((r) => [r.id, r.severity]));
-    const [was, is] = [active(before.infos[name]), active(after.infos[name])];
+    const [was, is] = [active(before.infos[against(name)]), active(after.infos[name])];
     const added = [...is.keys()].filter((id) => !was.has(id));
     const removed = [...was.keys()].filter((id) => !is.has(id));
     const severity = [...is].flatMap(([rule, to]) => {
       const from = was.get(rule);
       return from !== undefined && JSON.stringify(from) !== JSON.stringify(to) ? [{ rule, from, to }] : [];
     });
-    const gate = (service: Service) => service.sets.get(name === "" ? undefined : name)?.config?.gate?.mandatory ?? [];
-    const mandatory = { added: gate(after).filter((m) => !gate(before).includes(m)), removed: gate(before).filter((m) => !gate(after).includes(m)) };
+    const gate = (service: Service, of: string) => service.sets.get(of === "" ? undefined : of)?.config?.gate?.mandatory ?? [];
+    const mandatory = { added: gate(after, name).filter((m) => !gate(before, against(name)).includes(m)), removed: gate(before, against(name)).filter((m) => !gate(after, name).includes(m)) };
     return added.length + removed.length + severity.length + mandatory.added.length + mandatory.removed.length === 0 ? [] : [{ ruleset: name === "" ? null : name, added, removed, mandatory, severity }];
   });
 }
 
-function report(pass: boolean, apis: readonly { api: string; ruleset: string | null; result: string; after: Verdict; newIssues: Checked["issues"] }[], rules: readonly RuleChanges[], notes: readonly string[]): string {
+function report(pass: boolean, apis: readonly { api: string; ruleset: string | null; result: string; after: Verdict; newIssues: Checked["issues"] }[], rules: readonly (RuleChanges & { readonly isNew?: boolean })[], notes: readonly string[]): string {
   const some = (lines: readonly string[]) => [...lines.slice(0, LINES).map((l) => `  ${l}`), ...(lines.length > LINES ? [`  … and ${lines.length - LINES} more`] : [])];
   const of = (...results: string[]) => apis.filter((a) => results.includes(a.result));
   const title = (a: { api: string; ruleset: string | null }) => `${a.api}${a.ruleset === null ? "" : ` (${a.ruleset})`}`;
@@ -246,7 +250,7 @@ function report(pass: boolean, apis: readonly { api: string; ruleset: string | n
     ...(failing.length > LINES ? [`… and ${failing.length - LINES} more APIs`] : []),
     ...(of("newly-passes").length > 0 ? [["Would pass from now on", ...some(of("newly-passes").map(title))].join("\n")] : []),
     ...(of("still-fails").length > 0 ? [["Fail already, with the rules in use", ...some(of("still-fails").map(title))].join("\n")] : []),
-    ...rules.map((r) => [`Rules${r.ruleset === null ? "" : ` of ${r.ruleset}`}`, ...some([...r.added.map((id) => `+ ${id}`), ...r.removed.map((id) => `- ${id}`), ...r.severity.map((s) => `  ${s.rule}: ${severity(s.from)} → ${severity(s.to)}`), ...r.mandatory.added.map((m) => `  mandatory: ${m}`), ...r.mandatory.removed.map((m) => `  no longer mandatory: ${m}`)])].join("\n")),
+    ...rules.map((r) => [`Rules${r.ruleset === null ? "" : ` of ${r.ruleset}`}${r.isNew === true ? ", which is new, compared with APIs without a rule set" : ""}`, ...some([...r.added.map((id) => `+ ${id}`), ...r.removed.map((id) => `- ${id}`), ...r.severity.map((s) => `  ${s.rule}: ${severity(s.from)} → ${severity(s.to)}`), ...r.mandatory.added.map((m) => `  mandatory: ${m}`), ...r.mandatory.removed.map((m) => `  no longer mandatory: ${m}`)])].join("\n")),
     ...(notes.length > 0 ? [["Notes", ...some(notes)].join("\n")] : []),
   ];
   return `${parts.join("\n\n")}\n`;

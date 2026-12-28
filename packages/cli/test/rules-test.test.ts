@@ -100,7 +100,10 @@ describe("POST /v1/rules/test", () => {
     assert.deepEqual(r.body.apis.map((a: Json) => [a.ruleset, a.result, a.before === null]), [[null, "newly-fails", false], ["kong", "fails", true], ["gone", "fails", true]]);
     assert.ok(r.body.apis[1].newIssues.some((i: Json) => i.rule === "acme/summary") && r.body.apis[1].newIssues.some((i: Json) => i.rule === "kong/server"));
     assert.match(r.body.apis[2].after.reasons[0], /no rule set "gone"/);
-    assert.ok(r.body.rules.some((x: Json) => x.ruleset === "kong" && x.added.includes("acme/summary")));
+    assert.ok(r.body.rules.some((x: Json) => x.ruleset === "kong" && x.added.includes("acme/summary") && x.added.includes("oas3.1/schema-valid")));
+    const told = /\nRules of kong, which is new, compared with APIs without a rule set\n([^]*?)(?:\n\n|$)/.exec(r.body.report)?.[1] ?? "";
+    assert.match(told, /^ {2}\+ acme\/summary$/m);
+    assert.doesNotMatch(told, /oas3\.1\//, "what every API gets isn't new");
   });
 
   it("keeps the waivers of the service, unless others are sent", async () => {

@@ -68,7 +68,7 @@ describe("rule sets in a project", () => {
     assert.deepEqual([all.backend, all.gateway, all.order], [["acme/summary"], ["acme/limit", "kong/security-enforced"], ["gateway", "backend"]]);
     assert.deepEqual(found(dir, "--api", "gateway").backend, []);
     assert.deepEqual(found(dir, "--api", "backend").backend, ["acme/summary"]);
-    assert.match(run(dir, "check", "--api", "nope").err, /no API named "nope"/);
+    assert.match(run(dir, "check", "--api", "nope").err, /^apiward: \.apiward\.yaml: no API named "nope"; it has \w+/);
   });
 
   it("the gate of the rule set decides, unless the API has its own", () => {

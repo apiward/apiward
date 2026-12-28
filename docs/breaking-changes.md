@@ -180,7 +180,7 @@ With `--format json`, many changes have their values under `details`, so that a 
 ```json
 {
   "kind": "constraint-tightened",
-  "message": "The query parameter \"limit\" of GET /books maximum changed from 100 to 50",
+  "message": "The maximum of the query parameter \"limit\" of GET /books was lowered from 100 to 50",
   "details": { "field": "maximum", "before": 100, "after": 50 }
 }
 ```

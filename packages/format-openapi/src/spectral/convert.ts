@@ -297,7 +297,7 @@ function convertThen(t: Json, custom: ReadonlySet<string>): Json {
     if (fn === "typedEnum" || fn === "unreferencedReusableObject") {
       throw new Unsupported(fn === "typedEnum" ? "uses typedEnum, which has no equivalent" : "uses unreferencedReusableObject; apiward/unused-components checks this");
     }
-    throw new Unsupported(`uses the JavaScript function ${fn}; write it as a JavaScript rule (docs/rules.md, Tier 3)`);
+    throw new Unsupported(`uses the JavaScript function ${fn}; write the rule in TypeScript or JavaScript: https://github.com/apiward/apiward/blob/main/docs/rules.md#rules-in-typescript`);
   }
   const options = isMap(t["functionOptions"]) ? t["functionOptions"] : undefined;
   const field = t["field"];

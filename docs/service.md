@@ -65,7 +65,7 @@ The last line prints what was found, and fails when the API shouldn't be deploye
 ✖ orders did not pass
 
 Breaking changes
-  openapi.yaml:10:37  The query parameter "limit" of GET /orders maximum changed from 10 to 5
+  openapi.yaml:10:37  The maximum of the query parameter "limit" of GET /orders was lowered from 10 to 5
   If it is intended, deprecate first and remove later, or publish a new version
 
 Also found, but not a reason to stop: 2 warnings, 5 info

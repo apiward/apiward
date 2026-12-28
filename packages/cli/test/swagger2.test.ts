@@ -318,9 +318,9 @@ const changesOf = async (before: Files, after: Files) => {
 describe("Swagger 2.0: breaking changes", () => {
   // [text, replacement, kind, class, message, text on its line in the new file]
   const CASES: [string, string, string, string, RegExp, string][] = [
-    ["    maximum: 9", "    maximum: 7", "constraint-tightened", "breaking", /^Request property "lives" of schema "Cat" maximum changed from 9 to 7$/, "          lives:"],
-    ["maxLength: 40", "maxLength: 20", "constraint-tightened", "breaking", /"name" .*maxLength changed from 40 to 20/, "      name:\n        type: string"],
-    ["maxLength: 80", "maxLength: 10", "constraint-tightened", "breaking", /"caption" .*maxLength changed from 80 to 10/, "- name: caption"],
+    ["    maximum: 9", "    maximum: 7", "constraint-tightened", "breaking", /^The maximum of request property "lives" of schema "Cat" was lowered from 9 to 7$/, "          lives:"],
+    ["maxLength: 40", "maxLength: 20", "constraint-tightened", "breaking", /^The maxLength of .*"name" .*was lowered from 40 to 20/, "      name:\n        type: string"],
+    ["maxLength: 80", "maxLength: 10", "constraint-tightened", "breaking", /^The maxLength of .*"caption" .*was lowered from 80 to 10/, "- name: caption"],
     ["enum: [S, L]", "enum: [S]", "enum-value-removed", "breaking", /"size" .*"L"/, "      size:"],
     ["enum: [name, size]", "enum: [name]", "enum-value-removed", "breaking", /query parameter "fields"/, "          items:"],
     ["collectionFormat: csv", "collectionFormat: multi", "request-parameter-style-changed", "breaking", /^Query parameter "fields" of GET \/pets\/\{petId\} is now sent as `fields=a&fields=b` instead of `fields=a,b`$/, "- name: fields"],
@@ -334,7 +334,7 @@ describe("Swagger 2.0: breaking changes", () => {
     ["flow: accessCode\n    authorizationUrl: https://acme.io/auth\n    tokenUrl: https://acme.io/token", "flow: application\n    tokenUrl: https://acme.io/token", "security-scheme-changed", "breaking", /the authorizationCode flow was removed/, "  login:\n"],
     ["- login: [read]", "- login: [read, write]", "security-scopes-added", "breaking", /now requires the login scopes write/, "    get:"],
     ["x-nullable: true", "x-nullable: false", "nullable-removed", "breaking", /"owner" .*no longer be null/, "owner:"],
-    ["discriminator: kind", "discriminator: name", "discriminator-changed", "risky", /discriminator changed/, "  Pet:"],
+    ["discriminator: kind", "discriminator: name", "discriminator-changed", "risky", /^The discriminator of .* changed$/, "  Pet:"],
   ];
   for (const [from, to, kind, cls, message, line] of CASES) {
     it(`${from.trim().split("\n").at(-1)} → ${to.trim().split("\n").at(-1)}: ${kind}`, async () => {

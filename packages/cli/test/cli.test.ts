@@ -253,6 +253,18 @@ describe("apiward CLI", () => {
     const r = run("explain", "oas3.1/path-params-declared");
     assert.equal(r.status, 0, r.stderr);
     assert.match(r.stdout, /Why it matters/);
+    assert.doesNotMatch(r.stdout, /For GraphQL/);
+  });
+
+  it("explains a rule for each format, and lists the rules of a pack", () => {
+    const money = run("explain", "agents/money-is-exact").stdout;
+    assert.match(money, /`type: number`[^]*\nFor GraphQL\n\n {2}Why it matters: `Float`[^]*\n {2}How to fix: .*`Decimal`/);
+    assert.equal(money.split("Docs: ").length, 2, "the same link isn't there twice");
+    const pack = run("explain", "apiward:agents");
+    assert.equal(pack.status, 0, pack.stderr);
+    assert.match(pack.stdout, /^info {3}agents\/money-is-exact$/m);
+    assert.doesNotMatch(pack.stdout, /oas3|apiward\//);
+    assert.equal(run("explain", "apiward:nope").status, 3);
   });
 
   it("prints help and rejects bad usage", () => {
