@@ -283,7 +283,7 @@ describe("apiward serve: a team's rules", () => {
     const s = await start(
       {
         "rules/.apiward.yaml": `${RULE}apis:\n  old: { entry: not-here.yaml, rules: { acme/summary: warn } }\n`,
-        "rules/.apiward/waivers.yaml": '- { change: constraint-tightened, api: accepted, subject: "*", reason: Nobody uses it }\n',
+        "rules/.apiward/waivers.yaml": '- { change: constraint-tightened, api: accepted, subject: "*", reason: Nobody uses it }\n- { change: constraint-tightened, api: late, subject: "*", reason: Until May, expires: 2026-05-31 }\n',
       },
       ["--config", "rules"],
     );
@@ -291,6 +291,8 @@ describe("apiward serve: a team's rules", () => {
     assert.deepEqual([await pass("new"), await pass("old")], [false, true]);
     const diff = async (api: string) => (await s.call("/v1/diff", { spec: spec("", 5), base: spec("", 10), api })).body;
     assert.deepEqual([(await diff("other")).pass, (await diff("accepted")).pass, (await diff("accepted")).changes[0].accepted], [false, true, { by: "waiver", reason: "Nobody uses it" }]);
+    const late = await diff("late");
+    assert.deepEqual([late.pass, late.changes[0].accepted, late.changes[0].expired], [false, undefined, { on: "2026-05-31", reason: "Until May" }]);
     const rules = (await s.call("/v1/rules")).body;
     assert.deepEqual(rules.rules.filter((r: Json) => r.source === "custom").map((r: Json) => [r.id, r.severity]), [["acme/summary", "error"]]);
     assert.deepEqual([rules.apis, rules.rules.some((r: Json) => r.source === "recommended")], [["old"], false]);
@@ -409,6 +411,16 @@ describe("apiward serve: a batch of prechecks", () => {
     contract.check({ method: "POST", target: "/v1/precheck/batch", status: res.status, type: res.headers.get("content-type"), body: text });
     return { status: res.status, body: JSON.parse(text) as Json };
   };
+
+  it("says that an accepted change has expired only where it stops something", async () => {
+    const files = { ".apiward/waivers.yaml": '- { change: "*", api: shop, subject: "*", reason: Until May, expires: 2020-05-31 }\n', ".apiward.yaml": "gate: { mandatory: [breaking-changes], acceptBreaking: true }\nrulesets: { free: { extends: [], gate: { mandatory: [specification] } } }\n" };
+    const s = await start(files);
+    const ask = async (more: object) => {
+      const { pass, diff } = (await s.call("/v1/precheck", { spec: spec("", 5), base: spec("", 10), api: "shop", ...more })).body;
+      return [pass, diff.changes[0].expired?.on, diff.changes[0].accepted?.by];
+    };
+    assert.deepEqual([await ask({}), await ask({ acceptBreaking: "Agreed" }), await ask({ ruleset: "free" })], [[false, "2020-05-31", undefined], [true, undefined, "request"], [true, undefined, undefined]]);
+  });
 
   it("answers each item as a precheck of its own does, in order, with one revision", async () => {
     const s = await start({ ".apiward.yaml": `${RULE}gate: { mandatory: [breaking-changes], acceptBreaking: true }\nrulesets: { strict: { extends: [], gate: { mandatory: [specification] } } }\n` });

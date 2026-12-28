@@ -1,7 +1,7 @@
 /** Running a project's rules, shared by the commands and the language server. */
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
-import { ACCESS_POLICY, builtInIds, check, mergeResults, misplacedEndpoint, NEEDS_LIMIT, NEEDS_POLICY, planApi, satisfies, severityOverrides, TOOLS_LIMIT, TRAFFIC_RULES, tier3Rules, tier3Warnings, unusedCompanions, unusedRules, unusedSets, viewsOf, type ApiPlan, type BuiltInIds, type CheckOptions, type CheckResult, type FormatPack, type Host, type ProjectConfig, type Rule, type RuleMeta, type Tier3Module } from "@apiward/engine";
+import { visible, ACCESS_POLICY, builtInIds, check, mergeResults, misplacedEndpoint, NEEDS_LIMIT, NEEDS_POLICY, planApi, satisfies, severityOverrides, TOOLS_LIMIT, TRAFFIC_RULES, tier3Rules, tier3Warnings, unusedCompanions, unusedRules, unusedSets, viewsOf, type ApiPlan, type BuiltInIds, type CheckOptions, type CheckResult, type FormatPack, type Host, type ProjectConfig, type Rule, type RuleMeta, type Tier3Module } from "@apiward/engine";
 import { GRAPHQL_EDITION, graphqlPack } from "@apiward/format-graphql";
 import { openapiPack } from "@apiward/format-openapi";
 import { NodeHost } from "./node-host.ts";
@@ -139,8 +139,14 @@ function unusedIn(view: ProjectConfig, apis: ProjectConfig["apis"], run: Project
   ].map((u) => u.note).concat(unusedSets(packSet.own, apis, packs, VERSIONS));
 }
 
-/** Waivers in descriptions that can't be used. Those in the waivers file are in the notes. */
-export const unusableWaivers = (result: CheckResult): string[] => result.apis.flatMap((a) => (a.waiverProblems ?? []).map((p) => `${a.api}: ignored waiver: ${p.message} (${p.source})`));
+/** Waivers that do nothing: those in descriptions that can't be used (those in the waivers file are in the notes), and all that have expired. Paths start from `root`. */
+export const waiverNotes = (result: CheckResult, root: string): string[] => {
+  const from = ({ source }: { readonly source: string }) => visible(source.startsWith(root) ? source.slice(root.length) : source);
+  return result.apis.flatMap((a) => [
+    ...(a.waiverProblems ?? []).map((p) => `${a.api}: ignored waiver: ${p.message} (${from(p)})`),
+    ...(a.expiredWaivers ?? []).map((w) => `${a.api}: waiver for ${w.rule} at ${visible(w.pointer || "/")} expired on ${w.expires} (${from(w)})`),
+  ]);
+};
 
 /** The notes of all views: what is about the project as a whole comes once. */
 export const notesOf = (views: readonly View[]): string[] => [...new Set(views.flatMap((v) => v.run.notes))];

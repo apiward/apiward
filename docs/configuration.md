@@ -204,7 +204,7 @@ A waiver accepts one problem in one place, with a reason. Put it in `.apiward/wa
 - `pointer` covers that place and everything inside it. A `/` inside a name is written `~1`, so `/paths/~1orders/get` is `GET /orders`.
 - `api`, `owner` and `expires` are optional.
 - A problem in one of the API's [`kong` files](kong.md#plugins-in-a-file-of-their-own) also needs `file`, such as `file: kong/plugins.yaml`.
-- An expired waiver stops working and is reported. So is one that can't be used, for example with a misspelled field or a date that doesn't exist: it accepts nothing until it is corrected.
+- An expired waiver stops working and is reported. So is one that can't be used, for example with a misspelled field or a date that doesn't exist: it accepts nothing until it is corrected. With [`check --strict-config`](ci.md#mistakes-in-the-config), both fail the command.
 
 Or write it next to the problem in the API description:
 

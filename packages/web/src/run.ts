@@ -9,6 +9,7 @@ import {
   check,
   compileRules,
   encodePointer,
+  describeExpired,
   describeUses,
   diffApis,
   editFor,
@@ -98,6 +99,8 @@ export interface PlainChange {
   readonly usedBy?: string;
   /** The reason in the waivers file. */
   readonly accepted?: string;
+  /** The day and the reason in the waivers file, if that day is over. */
+  readonly expired?: string;
   /** Where it is in the new files; for something removed, the closest thing around it. */
   readonly path: string;
   readonly line: number;
@@ -266,6 +269,7 @@ async function compare(old: PreparedOld, apis: readonly ApiSpec[], graphs: Graph
         api: api.id,
         ...(c.usedBy ? { usedBy: describeUses(c.usedBy) } : {}),
         ...(c.acknowledged ? { accepted: c.acknowledged.reason } : {}),
+        ...(c.expired ? { expired: describeExpired(c.expired) } : {}),
         path: pathOf(place?.uri ?? api.entry ?? api.files?.[0] ?? ""),
         line: place?.start.line ?? 1,
         column: place?.start.column ?? 1,

@@ -109,7 +109,7 @@ const diff: Tool = {
       apis: diffs.map((d) => ({ api: d.api, ...(d.against !== undefined ? { against: d.against } : {}), ...(d.note !== undefined ? { note: d.note } : {}) })),
       changes: shown.map(({ api, change: c }) => {
         const at = c.after ?? c.before;
-        return { api, kind: c.kind, class: c.class, fails: c.fails, message: c.message, subject: c.subject, why: c.why, instead: c.instead, ...(at !== undefined ? { file: shownPath(context.folder, /^[a-z][a-z0-9+.-]*:\/\//i.test(at.uri) ? at.uri : root + at.uri), line: at.start.line, ...(c.after === undefined ? { inOldVersion: true } : {}) } : {}), accepted: c.acknowledged?.reason };
+        return { api, kind: c.kind, class: c.class, fails: c.fails, message: c.message, subject: c.subject, why: c.why, instead: c.instead, ...(at !== undefined ? { file: shownPath(context.folder, /^[a-z][a-z0-9+.-]*:\/\//i.test(at.uri) ? at.uri : root + at.uri), line: at.start.line, ...(c.after === undefined ? { inOldVersion: true } : {}) } : {}), accepted: c.acknowledged?.reason, ...(c.expired !== undefined ? { expired: { on: c.expired.expires, reason: c.expired.reason, places: c.expired.places } } : {}) };
       }),
       ...omitted(wanted.length - shown.length),
     });

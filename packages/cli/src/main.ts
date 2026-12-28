@@ -33,7 +33,7 @@ import {
 } from "@apiward/engine";
 import { openapiPack, planUpgrade } from "@apiward/format-openapi";
 import { failedRules, gatedExitCode, gateFor, trafficRulesIn, verifyGates } from "./gate.ts";
-import { builtInRules, checkViews, findUnused, host, notesOf, packs, packsOf, prepare, resolveViews, today, unusableWaivers, VERSION } from "./runner.ts";
+import { builtInRules, checkViews, findUnused, host, notesOf, packs, packsOf, prepare, resolveViews, today, waiverNotes, VERSION } from "./runner.ts";
 import { isNamespace, renderPack, RulesetError } from "@apiward/format-openapi";
 import { convertFile, displaySource, findRuleset } from "./spectral.ts";
 import { affectedApis } from "./affected.ts";
@@ -406,7 +406,7 @@ async function runProject(files: string[], opts: CheckFlags, from: Host = host, 
     const project = configPath(opts);
     const notes = project === undefined ? [] : [`${displayPath(pathToFileURL(project).href, cwd)} isn't used when files are named; run "apiward check" without them for the rules of the project, or name the config with --config`];
     const result = await check(apis, options);
-    return { result, root, notes, warnings: unusableWaivers(result) };
+    return { result, root, notes, warnings: waiverNotes(result, root) };
   }
 
   if (opts["no-recommended"]) throw new UsageError("--no-recommended is for files named here without a config; in a project, remove apiward:recommended from extends");
@@ -454,7 +454,8 @@ async function runProject(files: string[], opts: CheckFlags, from: Host = host, 
   );
   // Those about rules in TypeScript are known now
   const own = [...new Set([...before, ...notesOf(views)])];
-  return { result, root: files.length > 0 ? here : config.root, notes: [...own, ...notes], warnings: [...own.filter((n) => !limits.has(n)), ...unusableWaivers(result)], config };
+  const root = files.length > 0 ? here : config.root;
+  return { result, root, notes: [...own, ...notes], warnings: [...own.filter((n) => !limits.has(n)), ...waiverNotes(result, root)], config };
 }
 
 async function runCheck(files: string[], opts: CheckFlags): Promise<number> {
@@ -487,7 +488,7 @@ async function runCheck(files: string[], opts: CheckFlags): Promise<number> {
           : textReport(result, opts) + gateReport(result, config);
 
   // The report as text has the waivers of the descriptions
-  const unsaid = format === "text" && compared === undefined ? [] : unusableWaivers(result);
+  const unsaid = format === "text" && compared === undefined ? [] : waiverNotes(result, root);
   for (const n of [...notes, ...unsaid]) process.stderr.write(`apiward: ${n}\n`);
   const traffic = [...new Set(result.apis.flatMap((a) => trafficRulesIn(gateFor(config, a.api))))];
   if (traffic.length > 0) process.stderr.write(`apiward: ${traffic.join(", ")} in the gate ${traffic.length === 1 ? "is" : "are"} for apiward verify, so nothing is said about ${traffic.length === 1 ? "it" : "them"} here\n`);
@@ -624,7 +625,8 @@ async function runFix(files: string[], opts: CheckFlags): Promise<{ result: Chec
     // Only the project's own files: a $ref can lead anywhere
     (uri) => isNamed(uri) || ([last?.root, last?.config?.root].some((root) => root !== undefined && uri.startsWith(root)) && !uri.includes("/node_modules/")),
   );
-  const { root, notes, warnings } = last as NonNullable<typeof last>;
+  const { root, notes } = last as NonNullable<typeof last>;
+  const reported = (opts["dry-run"] ? first : last) as NonNullable<typeof last>;
   for (const uri of skipped) notes.push(`${displayPath(uri, cwd)} has problems that could be fixed, but it is outside the project, so it was not changed`);
   let failed = false;
   const written = new Set<string>();
@@ -639,7 +641,7 @@ async function runFix(files: string[], opts: CheckFlags): Promise<{ result: Chec
   for (const f of shown) say(`${opts["dry-run"] ? "would fix" : "fixed"}  ${displayPath(f.uri, cwd)}:${f.line}  ${f.title}  (${f.ruleId})`);
   const count = `${shown.length} problem${shown.length === 1 ? "" : "s"} in ${written.size} file${written.size === 1 ? "" : "s"}`;
   say(shown.length === 0 ? "Nothing to fix automatically\n" : opts["dry-run"] ? `Would fix ${count}; nothing was written\n` : `✔ Fixed ${count}\n`);
-  return { result: (opts["dry-run"] ? (first as NonNullable<typeof first>) : (last as NonNullable<typeof last>)).result, root, notes, warnings, failed, ...(last?.config !== undefined ? { config: last.config } : {}) };
+  return { result: reported.result, root, notes, warnings: reported.warnings, failed, ...(last?.config !== undefined ? { config: last.config } : {}) };
 }
 
 /** What applies to APIs of the project, or only what becomes of one rule for them. */
@@ -792,7 +794,7 @@ async function runVerify(files: string[], opts: CheckFlags): Promise<number> {
     throw err instanceof VerifyProblem ? new UsageError(err.message) : err;
   });
   const { result, traffic, root, notes, judged } = run;
-  for (const n of [...notes, ...(format === "text" && !opts["write-baseline"] ? [] : unusableWaivers(result))]) process.stderr.write(`apiward: ${n}\n`);
+  for (const n of [...notes, ...(format === "text" && !opts["write-baseline"] ? [] : waiverNotes(result, root))]) process.stderr.write(`apiward: ${n}\n`);
   if (opts["write-baseline"]) {
     for (const line of await writeBaselines(judged, result)) process.stdout.write(`${line}\n`);
     return result.apis.some((a) => a.toolErrors.length > 0) ? 3 : 0;
@@ -1053,7 +1055,7 @@ async function runBaseline(opts: CheckFlags): Promise<number> {
   const views = (await prepare(config, opts.api ?? [], { context: opts.context })).map((v) => ({ ...v, run: { ...v.run, apis: v.run.apis.map(({ baseline: _old, ...api }) => api) } }));
   const result = await checkViews(views, { host, context: opts.context ?? config.context, order: config.apis.map((a) => a.id) });
   // What a waiver should accept for a while is recorded for good if the waiver can't be used
-  for (const n of [...notesOf(views), ...unusableWaivers(result)]) process.stderr.write(`apiward: ${n}\n`);
+  for (const n of [...notesOf(views), ...waiverNotes(result, config.root)]) process.stderr.write(`apiward: ${n}\n`);
   let failed = false;
   for (const api of result.apis) {
     const target = config.apis.find((a) => a.id === api.api);

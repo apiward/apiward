@@ -130,6 +130,23 @@ describe("apiward project workflow (init → check → baseline → waivers)", (
     const expired = run("check");
     assert.equal(expired.status, 1);
     assert.match(expired.stdout, /expired on 2026-12-01 \(\.apiward\/waivers\.yaml \[0\]\)/);
+    const note = /shop-v2: waiver for oas3\.1\/schema-valid at \/servers expired on 2026-12-01 \(\.apiward\/waivers\.yaml \[0\]\)/;
+    for (const format of ["text", "json", "sarif", "junit"]) {
+      const strict = run("check", "--strict-config", "--format", format);
+      assert.deepEqual([strict.status, /--strict-config: 1 warning about the config/.test(strict.stderr)], [3, true], format);
+      assert.match(format === "text" ? strict.stdout : strict.stderr, note, format);
+      if (format === "json") assert.match(JSON.parse(strict.stdout).configWarnings.join(), note);
+      if (format === "sarif") assert.match(strict.stdout, /toolConfigurationNotifications[^]*expired on 2026-12-01/);
+    }
+    // One that was renewed, whatever comes first
+    const old = readFileSync(join(dir, ".apiward/waivers.yaml"), "utf8");
+    const renewed = old.replace("2026-12-01", "2027-01-31");
+    for (const both of [old + renewed, renewed + old]) {
+      writeFileSync(join(dir, ".apiward/waivers.yaml"), both);
+      const r = run("check", "--strict-config");
+      assert.equal(r.status, 0, r.stdout + r.stderr);
+      assert.doesNotMatch(r.stdout, /expired/);
+    }
   });
 
   it("config errors exit 3 with a position", () => {

@@ -425,6 +425,9 @@ test("the comparison is with where the branch began, and follows commits; accept
   writeFileSync(join(dir, ".apiward/waivers.yaml"), '- { change: operation-removed, api: shop, subject: "DELETE /pets", reason: Unused }\n');
   e.notify("workspace/didChangeWatchedFiles", { changes: [{ uri: url(dir, ".apiward/waivers.yaml"), type: 1 }] });
   await e.until(() => e.codes(api)?.length === 0, "accepted");
+  writeFileSync(join(dir, ".apiward/waivers.yaml"), '- { change: operation-removed, api: shop, subject: "DELETE /pets", reason: Unused, expires: 2020-01-31 }\n');
+  e.notify("workspace/didChangeWatchedFiles", { changes: [{ uri: url(dir, ".apiward/waivers.yaml"), type: 2 }] });
+  await e.until(() => only(e, api, "operation-removed").some((d) => /removed \(was accepted until 2020-01-31: Unused\)\n/.test(d.message)), "expired");
   await e.stop();
 
   rmSync(join(dir, ".apiward"), { recursive: true });

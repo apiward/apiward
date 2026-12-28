@@ -1,6 +1,6 @@
 import { toolsChangeText } from "../tools.ts";
 import { observedText } from "./observed.ts";
-import { describeUses, type Change, type DiffResult } from "./run.ts";
+import { describeExpired, describeUses, type Change, type DiffResult } from "./run.ts";
 import type { ChangeClass } from "./types.ts";
 
 export interface ChangelogOptions {
@@ -56,6 +56,7 @@ function line(c: Change): string {
   let text = escape(c.message);
   if (c.usedBy) text += ` (${escape(describeUses(c.usedBy, 10))})`;
   if (c.acknowledged) text += ` _(acknowledged: ${escape(c.acknowledged.reason)})_`;
+  if (c.expired) text += ` _(was ${escape(describeExpired(c.expired))})_`;
   if (c.observed) text += ` — recorded: ${escape(observedText([c.observed]) as string)}`;
   return text;
 }

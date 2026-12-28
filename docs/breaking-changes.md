@@ -81,7 +81,7 @@ Each breaking change comes with a `to accept` line, and in VS Code with a [quick
   expires: 2027-03-31
 ```
 
-`subject` is the exact text from the report, or its beginning followed by `*`. `owner` and `expires` are optional. After the expiry date the change fails again if it is still in the comparison.
+`subject` is the exact text from the report, or its beginning followed by `*`. `owner` and `expires` are optional. After the expiry date the change fails again if it is still in the comparison, and the report says until when it was accepted, and why.
 
 A change to a shared schema is reported once, with the places that use it. Accepting the schema's subject (`response schema Book title`) covers all of them. Accepting one operation's subject covers only that operation.
 

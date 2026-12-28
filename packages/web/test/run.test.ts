@@ -315,6 +315,8 @@ describe("playground: breaking changes", () => {
     const config = { ".apiward.yaml": "apis:\n  shop: { entry: openapi.yaml }\n", ".apiward/waivers.yaml": '- { change: operation-removed, subject: "GET /books/{}/reviews", reason: Unused }\n' };
     const out = await compare({ files: { "openapi.yaml": before } }, { ...config, "openapi.yaml": after });
     assert.deepEqual(out.changes?.filter((c) => c.accepted !== undefined).map((c) => c.accepted), ["Unused"]);
+    const late = await compare({ files: { "openapi.yaml": before } }, { ...config, ".apiward/waivers.yaml": config[".apiward/waivers.yaml"].replace("Unused", "Unused, expires: 2020-01-31"), "openapi.yaml": after });
+    assert.deepEqual(late.changes?.filter((c) => c.accepted !== undefined || c.expired !== undefined).map((c) => [c.accepted, c.expired]), [[undefined, "accepted until 2020-01-31: Unused"]]);
     const broken = await compare({ files: { "openapi.yaml": before } }, { "openapi.yaml": after.replace("paths:", "paths: [") });
     assert.deepEqual(broken.changes, []);
     assert.match(broken.changeNotes.join(), /compared again once/);
