@@ -54,13 +54,13 @@ describe("text made to be slow: mocks, requests and the documentation", () => {
       "many operations behind them": { items: { 0: { additionalOperations: named(1000, "M") } }, to: () => 0 },
     };
     for (const [what, { items, to }] of Object.entries(shapes)) {
-      const api = { openapi: "3.2.0", info: { title: "A", version: "1" }, paths: Object.fromEntries(Array.from({ length: 500 }, (_, i) => [`/p${i}`, { $ref: `#/components/pathItems/${to(i)}`, post: op }])), components: { pathItems: items } };
+      const api = { openapi: "3.2.0", info: { title: "A", version: "1" }, paths: Object.fromEntries(Array.from({ length: 200 }, (_, i) => [`/p${i}`, { $ref: `#/components/pathItems/${to(i)}`, post: op }])), components: { pathItems: items } };
       const graph = await openapiPack.assemble("mem:///a.json", new MemoryHost({ "mem:///a.json": JSON.stringify(api) }));
-      const mock = quick(what, () => openapiPack.mock!(graph, "3.2.0", { seed: 1, invalidStatus: 422 }), 20_000);
-      quick(`${what}: cases`, () => openapiPack.cases!(graph, "3.2.0", 1), 40_000);
-      const traffic = quick(`${what}: traffic`, () => openapiPack.traffic!(graph, "3.2.0"), 40_000);
-      quick(`${what}: what a change affects`, () => traffic.usage?.(), 20_000);
-      const found = mock.find("POST", "/p499");
+      const mock = quick(what, () => openapiPack.mock!(graph, "3.2.0", { seed: 1, invalidStatus: 422 }), 5000);
+      quick(`${what}: cases`, () => openapiPack.cases!(graph, "3.2.0", 1), 10_000);
+      const traffic = quick(`${what}: traffic`, () => openapiPack.traffic!(graph, "3.2.0"), 12_000);
+      quick(`${what}: what a change affects`, () => traffic.usage?.(), 5000);
+      const found = mock.find("POST", "/p199");
       assert.ok(found !== undefined && "answer" in found, what);
     }
   });
