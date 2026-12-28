@@ -1,7 +1,7 @@
+import { guide } from "@apiward/engine";
 import type { Category, Node, Rule, RuleMeta, Severity, Visit } from "@apiward/engine";
 import { HOW_TO_FIX } from "../rules/advice.ts";
 
-const DOCS = "https://github.com/apiward/apiward/blob/main/packages/format-openapi/src/recommended/README.md";
 
 /** Metadata for an `apiward:recommended` rule: not locked, severity can be changed or turned off. */
 export function recommendedMeta(name: string, category: Category, severity: Severity | "off", why: string): RuleMeta {
@@ -12,7 +12,7 @@ export function recommendedMeta(name: string, category: Category, severity: Seve
     formats: ["openapi"],
     why,
     howToFix: HOW_TO_FIX[name] as string,
-    docs: `${DOCS}#apiward${name}`,
+    docs: guide("recommended", `apiward${name}`),
   };
 }
 

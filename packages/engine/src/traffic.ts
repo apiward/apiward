@@ -1,4 +1,5 @@
 /** Compares recorded requests and answers with the contract (FR-MOCK-9, FR-MOCK-10). A format pack knows what one of them breaks; this collects it as issues. */
+import { guide } from "./guide.ts";
 import type { ApiUsage } from "./diff/observed.ts";
 import type { ApiGraph } from "./format.ts";
 import { compareIssues, fingerprint, type Issue } from "./issue.ts";
@@ -121,7 +122,7 @@ export interface TrafficOptions {
   readonly endpoint?: string;
 }
 
-const DOCS = "https://github.com/apiward/apiward/blob/main/docs/verify.md#what-it-reports";
+const DOCS = guide("verify", "what-it-reports");
 const rule = (name: TrafficRule, severity: RuleMeta["severity"], why: string, howToFix: string): RuleMeta => ({ id: `traffic/${name}`, category: "compliance", severity, why, howToFix, docs: DOCS });
 const EITHER = "Correct the API, or the contract if the API is right.";
 

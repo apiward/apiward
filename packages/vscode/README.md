@@ -15,8 +15,9 @@ Nothing else to install, and nothing leaves your computer: Apiward makes no netw
 | Setting | Default | |
 |---|---|---|
 | `apiward.enable` | `true` | Check files in this folder |
-| `apiward.nodePath` | empty | Node.js to run Apiward with. Empty uses the one in VS Code. [Rules written in TypeScript or JavaScript](https://github.com/apiward/apiward/blob/main/docs/rules.md) need Node 26 or later and are skipped without it |
+| `apiward.compareWith` | the main branch | What [breaking changes](https://apiward.github.io/apiward/guides/editors.html#breaking-changes) are compared with: a branch, tag or commit, or `off` |
+| `apiward.nodePath` | empty | Node.js to run Apiward with. Empty uses the one in VS Code. [Rules written in TypeScript or JavaScript](https://apiward.github.io/apiward/guides/rules.html) need Node 26 or later and are skipped without it |
 
 Commands: **Apiward: Restart Language Server** and **Apiward: Show Output**.
 
-[Documentation](https://github.com/apiward/apiward/blob/main/docs/README.md) · [Report a problem](https://github.com/apiward/apiward/issues)
+[Documentation](https://apiward.github.io/apiward/guides/) · [Report a problem](https://github.com/apiward/apiward/issues)

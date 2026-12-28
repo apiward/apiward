@@ -1,15 +1,14 @@
 /** The rules of `apiward:recommended` and `apiward:agents` for GraphQL. Those that mean the same as for OpenAPI have the same ID. */
-import { FACTOR, FACTORS, isCurrencyName, isMoneyName, isUnitName, LIMITS, MEASURES, namesCurrency, namesUnit, saysCurrency, saysNotMoney, saysUnit, SIZES, words, type Category, type Rule, type RuleMeta, type Severity } from "@apiward/engine";
+import { guide, FACTOR, FACTORS, isCurrencyName, isMoneyName, isUnitName, LIMITS, MEASURES, namesCurrency, namesUnit, saysCurrency, saysNotMoney, saysUnit, SIZES, words, type Category, type Rule, type RuleMeta, type Severity } from "@apiward/engine";
 import { BUILTIN_SCALARS, isNonNull, KIND_WORD, namedType, type Field, type InputValue, type Loc, type SchemaModel, type TypeDef } from "../model.ts";
 import { schemaRule, type Report } from "./meta.ts";
 
-const REPO = "https://github.com/apiward/apiward/blob/main";
 const rule = (id: string, category: Category, severity: Severity, docs: string, why: string, howToFix: string, check: (m: SchemaModel, report: Report) => void): Rule => {
-  const meta: RuleMeta = { id, category, severity, formats: ["graphql"], why, howToFix, docs: `${REPO}/${docs}#${id.replace("/", "")}` };
+  const meta: RuleMeta = { id, category, severity, formats: ["graphql"], why, howToFix, docs: guide(docs, id.replace("/", "")) };
   return schemaRule(meta, check);
 };
-const RECOMMENDED = "packages/format-openapi/src/recommended/README.md";
-const AGENTS = "docs/agents.md";
+const RECOMMENDED = "recommended";
+const AGENTS = "agents";
 
 const has = (text: string | undefined): boolean => text !== undefined && text.trim() !== "";
 const short = (text: string | undefined): string => (text ?? "").slice(0, 2000);

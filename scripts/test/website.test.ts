@@ -1,15 +1,20 @@
 /** The homepage, the manual and the guides on the website. The manual has everything that `--help` says, the guides are those of docs/, and all links lead somewhere. */
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { runInNewContext } from "node:vm";
-import { COMMANDS } from "../../packages/cli/src/help.ts";
+import { guide } from "@apiward/engine";
+import { COMMANDS, helpFor } from "../../packages/cli/src/help.ts";
+import { builtInRules, otherExplanations } from "../../packages/cli/src/runner.ts";
 import { esc } from "../page.ts";
 import { diagram } from "../diagrams.ts";
 import { guidePages } from "../guides.ts";
 import { manualPages } from "../manual.ts";
 
+const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const pages = manualPages("../v-1/manual.css", "1.2.3");
 const guides = guidePages("../v-1/", "1.2.3");
 const web = (name: string) => readFileSync(new URL(`../../packages/web/${name}`, import.meta.url), "utf8");
@@ -65,6 +70,30 @@ it("each link of the website leads to a page, a place or a file that exists", ()
       }
     }
   }
+  assert.deepEqual(wrong, []);
+});
+
+it("each address that the tool shows leads to a page and a place in it", () => {
+  const shown = [
+    ...[...builtInRules().values()].flatMap((meta) => [meta, ...otherExplanations(meta)]).map((m) => [m.id, m.docs]),
+    ...Object.keys(COMMANDS).map((name) => [`${name} --help`, /^Guide: (.*)$/m.exec(helpFor(name))?.[1] ?? ""]),
+  ] as [string, string][];
+  // Those in messages, and in files that aren't made from code
+  for (const file of execFileSync("git", ["ls-files", "packages", "action", "gitlab", "docs", "README.md"], { cwd: ROOT, encoding: "utf8" }).split("\n")) {
+    if (!/\.(?:ts|md|json|yml)$/.test(file) || /\/(?:test|samples)\//.test(file) || !existsSync(join(ROOT, file))) continue;
+    const text = readFileSync(join(ROOT, file), "utf8");
+    if (/^packages\/.*\/src\/.*\.ts$/.test(file)) assert.doesNotMatch(text, /github\.com\/apiward\/apiward\/blob\//, `${file}: use guide() of the engine`);
+    for (const [address] of text.matchAll(/https:\/\/apiward\.github\.io\/apiward\/guides\/[\w.#-]*/g)) shown.push([file, address.replace(/\.$/, "")]);
+    if (file.endsWith(".ts")) for (const [, name = "", place] of text.matchAll(/\bguide\("([\w-]+)"(?:, "([\w-]+)")?\)/g)) shown.push([file, guide(name, place)]);
+  }
+  assert.ok(shown.length > 200, String(shown.length));
+  const wrong = shown.filter(([, address]) => {
+    const start = "https://apiward.github.io/apiward/guides/";
+    if (!address.startsWith(start)) return address.includes("apiward/apiward");
+    const [file = "", place] = address.slice(start.length).split("#");
+    const html = guides.get(file === "" ? "index.html" : file);
+    return html === undefined || (place !== undefined && !idsOf(html).includes(place));
+  });
   assert.deepEqual(wrong, []);
 });
 

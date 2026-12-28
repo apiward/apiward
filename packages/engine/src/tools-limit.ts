@@ -1,4 +1,5 @@
 /** `tools.maxCharacters` of an API as a rule, so that `check` fails where `apiward tools` would. It runs for each API that sets the limit. */
+import { guide } from "./guide.ts";
 import type { FormatPack } from "./format.ts";
 import { isObject } from "./model.ts";
 import type { Rule, RuleMeta } from "./rules.ts";
@@ -10,7 +11,7 @@ export const TOOLS_LIMIT: RuleMeta = {
   severity: "error",
   why: "An AI agent reads the names, texts and schemas of its tools with each request. An API that grows past its limit makes each of them slower and more expensive, and leaves less room for the task.",
   howToFix: "Shorten the texts and schemas of the largest operations; apiward tools lists them. If the API may be this large, raise tools.maxCharacters in .apiward.yaml.",
-  docs: "https://github.com/apiward/apiward/blob/main/docs/agents.md#a-limit-for-ci",
+  docs: guide("agents", "a-limit-for-ci"),
 };
 
 const LARGEST = 3;

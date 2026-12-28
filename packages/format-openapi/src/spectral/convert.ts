@@ -4,7 +4,7 @@
  * A rule is either converted with the same meaning or listed with the reason it
  * wasn't; every converted rule has been compiled, so the pack always loads.
  */
-import { compileRules, parseYaml, positionAt, resolveUri, toValue, type Document } from "@apiward/engine";
+import { guide, compileRules, parseYaml, positionAt, resolveUri, toValue, type Document } from "@apiward/engine";
 import { ALIASES, BUILT_IN, type Severity } from "./builtin.ts";
 import { translatePath, Unsupported } from "./jsonpath.ts";
 
@@ -297,7 +297,7 @@ function convertThen(t: Json, custom: ReadonlySet<string>): Json {
     if (fn === "typedEnum" || fn === "unreferencedReusableObject") {
       throw new Unsupported(fn === "typedEnum" ? "uses typedEnum, which has no equivalent" : "uses unreferencedReusableObject; apiward/unused-components checks this");
     }
-    throw new Unsupported(`uses the JavaScript function ${fn}; write the rule in TypeScript or JavaScript: https://github.com/apiward/apiward/blob/main/docs/rules.md#rules-in-typescript`);
+    throw new Unsupported(`uses the JavaScript function ${fn}; write the rule in TypeScript or JavaScript: ${guide("rules", "rules-in-typescript")}`);
   }
   const options = isMap(t["functionOptions"]) ? t["functionOptions"] : undefined;
   const field = t["field"];
@@ -350,7 +350,7 @@ function convertSchema(options: Json): Json {
 export function renderPack(c: Conversion, options: { readonly source: string; readonly name: string }): string {
   const lines = [
     `# Rules imported from ${options.source} by "apiward import spectral".`,
-    "# Yours to edit: https://github.com/apiward/apiward/blob/main/docs/rules.md",
+    `# Yours to edit: ${guide("rules")}`,
     `name: ${JSON.stringify(options.name)}`,
     "version: 1.0.0",
   ];

@@ -1,5 +1,7 @@
 /** What `--help` prints: all commands, or one with what belongs to it. AI agents read it before they use a command, so each has only its own. */
 
+import { guide } from "@apiward/engine";
+
 type Option = readonly [flag: string, about: string];
 
 export interface CommandHelp {
@@ -11,7 +13,7 @@ export interface CommandHelp {
   readonly options?: readonly Option[];
   readonly examples: readonly (readonly [command: string, about: string])[];
   readonly exit: string;
-  /** Its guide, below `docs/`. */
+  /** Its guide in `docs/`, and the place in it: "configuration#waivers". */
   readonly guide: string;
 }
 
@@ -29,7 +31,7 @@ export const COMMANDS: Readonly<Record<string, CommandHelp>> = {
     options: [["--force", "Overwrite an existing .apiward.yaml"]],
     examples: [["apiward init", "Then run: apiward check"]],
     exit: "0 written · 3 there is a config already, or it can't be written",
-    guide: "getting-started.md",
+    guide: "getting-started",
   },
   check: {
     takes: "[files...]",
@@ -55,21 +57,21 @@ export const COMMANDS: Readonly<Record<string, CommandHelp>> = {
     ],
     examples: [["apiward check openapi.yaml", "One file, without a config"], ["apiward check --context ci --format sarif --output report.sarif", "The project, in CI"]],
     exit: "0 no errors · 1 rule violations · 3 tool, input or config error",
-    guide: "getting-started.md",
+    guide: "getting-started",
   },
   baseline: {
     short: "Accept current issues; later runs fail only on new ones",
     options: [API, CONTEXT, CONFIG],
     examples: [["apiward baseline --api orders", "Writes .apiward/baselines/orders.json"]],
     exit: "0 written · 3 tool, input or config error",
-    guide: "configuration.md",
+    guide: "configuration",
   },
   "rules test": {
     short: "Run the tests declared on the project's custom rules",
     options: [CONFIG],
     examples: [["apiward rules test", "Runs tests: { pass: [...], fail: [...] } of each rule"]],
     exit: "0 all passed · 1 a test failed · 3 tool, input or config error",
-    guide: "rules.md",
+    guide: "rules",
   },
   "import spectral": {
     takes: "[ruleset]",
@@ -77,14 +79,14 @@ export const COMMANDS: Readonly<Record<string, CommandHelp>> = {
     options: [["--output <folder>", "Where to write the pack (default: spectral-rules)"], ["--namespace <name>", "Prefix for the rule IDs (default: spectral)"], ["--force", "Overwrite an earlier import"]],
     examples: [["apiward import spectral .spectral.yaml --namespace acme", "Writes spectral-rules/apiward-pack.yaml"]],
     exit: "0 written · 3 tool, input or config error",
-    guide: "from-spectral.md",
+    guide: "from-spectral",
   },
   lock: {
     short: "Re-pin npm rule packs in apiward.lock after an update",
     options: [CONFIG],
     examples: [["apiward lock", "After npm update; review the changes of the pack first"]],
     exit: "0 written · 3 tool, input or config error",
-    guide: "rules.md",
+    guide: "rules",
   },
   diff: {
     takes: "<old> <new> | --base <git-ref>",
@@ -104,7 +106,7 @@ export const COMMANDS: Readonly<Record<string, CommandHelp>> = {
     ],
     examples: [["apiward diff --base origin/main", "The project's APIs, before a merge"], ["apiward diff old.yaml new.yaml --format markdown", "Two files, as a changelog"]],
     exit: "0 nothing breaks · 2 breaking changes · 3 tool, input or config error, or no recorded request fits",
-    guide: "breaking-changes.md",
+    guide: "breaking-changes",
   },
   verify: {
     takes: "<recording...> | --proxy <url>",
@@ -129,7 +131,7 @@ export const COMMANDS: Readonly<Record<string, CommandHelp>> = {
     ],
     examples: [["apiward verify traffic.har", "The APIs of the project"], ["apiward verify traffic.jsonl --spec openapi.yaml --server http://localhost:3000", "One file, and an API that tests started"], ["apiward verify --proxy http://localhost:3000", "Let your tests call http://127.0.0.1:4020 instead; Ctrl-C shows the report"]],
     exit: "0 no errors · 1 the API breaks its contract · 3 tool, input or config error",
-    guide: "verify.md",
+    guide: "verify",
   },
   retirement: {
     takes: "<recording...>",
@@ -144,7 +146,7 @@ export const COMMANDS: Readonly<Record<string, CommandHelp>> = {
     ],
     examples: [["apiward retirement traffic.har", "All deprecated APIs"], ["apiward retirement monday.jsonl tuesday.jsonl --api orders-v1", "One API, and several recordings"]],
     exit: "0 there is a report, whatever it says · 3 tool, input or config error",
-    guide: "retirement.md",
+    guide: "retirement",
   },
   attest: {
     short: "Write down exactly what passed, to attach to a release",
@@ -158,7 +160,7 @@ export const COMMANDS: Readonly<Record<string, CommandHelp>> = {
     ],
     examples: [["apiward attest --base v1.4.0 --context ci --output apiward-manifest.json", "In the pipeline of a release"]],
     exit: "0 there is a manifest · 1 rule violations · 2 breaking changes · 3 tool, input or config error",
-    guide: "attest.md",
+    guide: "attest",
   },
   "attest verify": {
     takes: "<manifest> [folder]",
@@ -172,7 +174,7 @@ export const COMMANDS: Readonly<Record<string, CommandHelp>> = {
     ],
     examples: [["apiward attest verify apiward-manifest.json release/", "Before a deployment"]],
     exit: "0 the files are the same · 1 they are not · 3 tool or input error, or not a manifest",
-    guide: "attest.md",
+    guide: "attest",
   },
   drift: {
     takes: "<url> [file]",
@@ -189,7 +191,7 @@ export const COMMANDS: Readonly<Record<string, CommandHelp>> = {
     ],
     examples: [["apiward drift https://api.example.com/openapi.json openapi.yaml", "After a deployment, or every night"]],
     exit: "0 the same · 1 it differs · 3 it can't be fetched or read, or a config error",
-    guide: "drift.md",
+    guide: "drift",
   },
   access: {
     takes: "[files...]",
@@ -204,7 +206,7 @@ export const COMMANDS: Readonly<Record<string, CommandHelp>> = {
     ],
     examples: [["apiward access openapi.yaml", "One file"], ["apiward access --base origin/main", "The project's APIs, before a merge"]],
     exit: "0 listed · 3 tool, input or config error",
-    guide: "access.md",
+    guide: "access",
   },
   cases: {
     takes: "[files...]",
@@ -220,7 +222,7 @@ export const COMMANDS: Readonly<Record<string, CommandHelp>> = {
     ],
     examples: [["apiward cases openapi.yaml --operation createOrder --output cases.jsonl", "One operation, into a file"]],
     exit: "0 cases were made · 3 tool, input or config error",
-    guide: "cases.md",
+    guide: "cases",
   },
   tools: {
     takes: "[files...]",
@@ -236,7 +238,7 @@ export const COMMANDS: Readonly<Record<string, CommandHelp>> = {
     ],
     examples: [["apiward tools openapi.yaml --max-characters 40000", "Fails if the API is larger"]],
     exit: "0 within the limit, or without one · 1 larger than the limit · 3 tool, input or config error",
-    guide: "agents.md",
+    guide: "agents",
   },
   upgrade: {
     takes: "[files...]",
@@ -244,7 +246,7 @@ export const COMMANDS: Readonly<Record<string, CommandHelp>> = {
     options: [["--to <version>", "3.0, 3.1 or 3.2 (default: the next one)"], API, ["--output <file>", "Write the result to another file"], ["--dry-run", "Say what would happen without writing anything"], CONFIG],
     examples: [["apiward upgrade swagger.json --to 3.1 --output openapi.json", "Keeps the old file"]],
     exit: "0 written · 1 the result has new errors · 3 tool, input or config error",
-    guide: "upgrading.md",
+    guide: "upgrading",
   },
   explain: {
     takes: "[rule-id|apiward:<pack>] [--api <id>]",
@@ -260,7 +262,7 @@ export const COMMANDS: Readonly<Record<string, CommandHelp>> = {
     ],
     examples: [["apiward explain oas3.1/path-params-declared", "Why it matters and how to fix it"], ["apiward explain apiward:agents", "The rules of a pack, and their severities"], ["apiward explain --api orders --context ci", "What check --context ci uses for this API"]],
     exit: "0 shown · 3 there is no such rule or API, its description can't be read, or the config has an error",
-    guide: "configuration.md#what-applies-to-an-api",
+    guide: "configuration#what-applies-to-an-api",
   },
   serve: {
     short: "HTTP service: the checks for other systems, with your rules",
@@ -279,7 +281,7 @@ export const COMMANDS: Readonly<Record<string, CommandHelp>> = {
     ],
     examples: [["apiward serve --config rules --docs", "With the rules in rules/.apiward.yaml"]],
     exit: RUNS,
-    guide: "service.md",
+    guide: "service",
   },
   mock: {
     takes: "[apis or files...]",
@@ -304,14 +306,14 @@ export const COMMANDS: Readonly<Record<string, CommandHelp>> = {
     ],
     examples: [["apiward mock openapi.yaml", "On http://127.0.0.1:4010"], ["apiward mock openapi.yaml --drop create_order:1", "To test whether a client tries again safely"], ["apiward mock openapi.yaml --state", "To test a flow: create an order, get it, delete it"]],
     exit: RUNS,
-    guide: "mock.md",
+    guide: "mock",
   },
   lsp: {
     short: "Language server for editors (LSP over stdin and stdout)",
     options: [["--stdio", "What editors pass; it is the only way, so it changes nothing"]],
     examples: [["apiward lsp", "An editor starts it"]],
     exit: RUNS,
-    guide: "editors.md",
+    guide: "editors",
   },
   mcp: {
     takes: "[folder]",
@@ -320,11 +322,9 @@ export const COMMANDS: Readonly<Record<string, CommandHelp>> = {
     options: [["--context <name>", "Severity context for the tools (default: from config if it isn't dev, else ci)"]],
     examples: [["claude mcp add apiward -- npx -y apiward mcp", "For Claude Code"]],
     exit: RUNS,
-    guide: "mcp.md",
+    guide: "mcp",
   },
 };
-
-const GUIDES = "https://github.com/apiward/apiward/blob/main/docs/";
 
 /** Two columns; what doesn't fit in the first is on a line of its own. */
 function columns(rows: readonly (readonly [string, string])[]): string {
@@ -347,7 +347,7 @@ export function commandIn(words: readonly string[]): string | undefined {
 }
 
 export function helpFor(name: string): string {
-  const { takes, short, about, options = [], examples, exit, guide } = COMMANDS[name] as CommandHelp;
+  const { takes, short, about, options = [], examples, exit, guide: place } = COMMANDS[name] as CommandHelp;
   return [
     `apiward ${name}: ${short}`,
     ...(about !== undefined ? ["", about] : []),
@@ -360,7 +360,7 @@ export function helpFor(name: string): string {
     ...examples.flatMap(([command, what]) => [`  ${command}`, `      ${what}`]),
     "",
     `Exit codes: ${exit}`,
-    `Guide: ${GUIDES}${guide}`,
+    `Guide: ${guide(...(place.split("#") as [string, string?]))}`,
     "",
   ].join("\n");
 }
@@ -377,6 +377,6 @@ Each command has its own help, with its options and examples: apiward <command> 
 apiward --version prints the version.
 
 Exit codes: 0 no errors · 1 rule violations · 2 breaking changes · 3 tool, input or config error
-Guide: ${GUIDES}getting-started.md
+Guide: ${guide("getting-started")}
 `;
 }
