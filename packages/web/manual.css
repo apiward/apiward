@@ -23,7 +23,7 @@ header { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4p
 .brand, .brand a { color: var(--text); font-weight: 700; }
 .brand span { color: var(--muted); font-weight: 400; }
 .links { display: flex; gap: 16px; }
-.columns { display: grid; grid-template-columns: 220px minmax(0, 1fr); max-width: var(--width); margin: 0 auto; }
+.columns { display: grid; grid-template-columns: 236px minmax(0, 1fr); max-width: var(--width); margin: 0 auto; }
 /* The text of the links is below the name in the header; the mark of the open page is wider. */
 nav { padding: 24px 12px; border-right: 1px solid var(--border); }
 nav ul { margin: 0; padding: 0; list-style: none; }
