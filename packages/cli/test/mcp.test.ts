@@ -247,6 +247,19 @@ describe("apiward mcp", () => {
     });
   });
 
+  it("says until when a change was accepted", async () => {
+    const waiver = (expires: string) => `- { change: constraint-tightened, subject: "*", reason: Until May, expires: ${expires} }\n`;
+    await project({ ".apiward.yaml": "apis:\n  a: { entry: a.yaml }\n", "a.yaml": api(", maximum: 9") }, async (client, root) => {
+      writeFileSync(join(root, "a.yaml"), api(", maximum: 5"));
+      mkdirSync(join(root, ".apiward"));
+      for (const [day, pass, accepted, until] of [["2020-05-31", false, undefined, "2020-05-31"], ["2999-05-31", true, "Until May", undefined]] as const) {
+        writeFileSync(join(root, ".apiward/waivers.yaml"), waiver(day));
+        const got = (await client.call("diff", { base: "HEAD" })).json();
+        assert.deepEqual([got.pass, got.changes[0]?.accepted, got.changes[0]?.acceptedUntil], [pass, accepted, until]);
+      }
+    });
+  });
+
   it("uses the severities of CI, or of the context it is started with", async () => {
     const files = { ".apiward.yaml": "extends: [apiward:recommended]\napis:\n  a: { entry: a.yaml }\nrules:\n  apiward/operation-description: { severity: { dev: info, ci: error } }\n", "a.yaml": api("") };
     for (const [context, pass] of [[undefined, false], ["dev", true]] as const) await project(files, async (client) => assert.equal((await client.call("check")).json().pass, pass), context === undefined ? {} : { context });

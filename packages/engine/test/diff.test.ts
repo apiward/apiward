@@ -10,6 +10,7 @@ import {
   matchBy,
   PairGuard,
   PairMemo,
+  describeExpired,
   removedApi,
   renderChangelog,
   type ChangeCatalog,
@@ -145,11 +146,15 @@ describe("diffApis", () => {
     const shared = { subject: "schema S", message: "S changed", group: "S" };
     const at = (group: string): RawChange => ({ kind: "field-removed", direction: "output", message: `${group} changed`, subject: `${group} body`, group, shared });
     const today = "2027-03-01";
-    const expiredFor = (places: string[], subject: string) => diffApis(graph(before), graph(after), toyPack(() => places.map(at), KINDS), { today, acknowledgements: [{ kind: "field-removed", subject, reason: "r", expires: "2027-02-01" }] }).changes.map((c) => [c.subject, c.usedBy, c.expired?.expires]);
-    assert.deepEqual(expiredFor(["GET /a", "GET /b"], "GET /b body"), [["schema S", ["GET /a", "GET /b"], "2027-02-01"]]);
-    assert.deepEqual(expiredFor(["GET /a", "GET /b"], "schema S"), [["schema S", ["GET /a", "GET /b"], "2027-02-01"]]);
-    assert.deepEqual(expiredFor(["GET /a"], "schema S"), [["GET /a body", undefined, "2027-02-01"]]);
-    assert.deepEqual(expiredFor(["GET /a", "GET /b"], "GET /c body"), [["schema S", ["GET /a", "GET /b"], undefined]]);
+    const expiredFor = (places: string[], subject: string) => diffApis(graph(before), graph(after), toyPack(() => places.map(at), KINDS), { today, acknowledgements: [{ kind: "field-removed", subject, reason: "r", expires: "2027-02-01" }] }).changes.map((c) => [c.subject, c.usedBy, c.expired?.expires, c.expired?.place]);
+    assert.deepEqual(expiredFor(["GET /a", "GET /b"], "GET /b body"), [["schema S", ["GET /a", "GET /b"], "2027-02-01", "GET /b"]]);
+    assert.deepEqual(expiredFor(["GET /a", "GET /b"], "schema S"), [["schema S", ["GET /a", "GET /b"], "2027-02-01", undefined]]);
+    assert.deepEqual(expiredFor(["GET /a"], "schema S"), [["GET /a body", undefined, "2027-02-01", undefined]]);
+    assert.deepEqual(expiredFor(["GET /a", "GET /b"], "GET /c body"), [["schema S", ["GET /a", "GET /b"], undefined, undefined]]);
+    const both = [{ subject: "GET /b body", expires: "2027-02-20" }, { subject: "schema *", expires: "2027-01-01" }, { subject: "schema S", expires: "2027-02-01" }, { subject: "schema S", expires: "2027-01-15" }];
+    const [change] = diffApis(graph(before), graph(after), toyPack(() => [at("GET /a"), at("GET /b")], KINDS), { today, acknowledgements: both.map((a) => ({ kind: "*", reason: `until ${a.expires}`, ...a })) }).changes;
+    assert.deepEqual(change?.expired, { reason: "until 2027-02-01", expires: "2027-02-01" }, "that of the element, and the last day");
+    assert.equal(describeExpired({ reason: "r", expires: "2027-02-01", place: "GET /b" }), "accepted until 2027-02-01 for GET /b only: r");
   });
 
   it("reports packs without a catalog and unreadable revisions as tool errors", () => {

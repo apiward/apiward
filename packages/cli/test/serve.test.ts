@@ -412,6 +412,16 @@ describe("apiward serve: a batch of prechecks", () => {
     return { status: res.status, body: JSON.parse(text) as Json };
   };
 
+  it("says that an accepted change has expired only where it stops something", async () => {
+    const files = { ".apiward/waivers.yaml": '- { change: "*", api: shop, subject: "*", reason: Until May, expires: 2020-05-31 }\n', ".apiward.yaml": "gate: { mandatory: [breaking-changes], acceptBreaking: true }\nrulesets: { free: { extends: [], gate: { mandatory: [specification] } } }\n" };
+    const s = await start(files);
+    const ask = async (more: object) => {
+      const { pass, diff } = (await s.call("/v1/precheck", { spec: spec("", 5), base: spec("", 10), api: "shop", ...more })).body;
+      return [pass, diff.changes[0].expired?.on, diff.changes[0].accepted?.by];
+    };
+    assert.deepEqual([await ask({}), await ask({ acceptBreaking: "Agreed" }), await ask({ ruleset: "free" })], [[false, "2020-05-31", undefined], [true, undefined, "request"], [true, undefined, undefined]]);
+  });
+
   it("answers each item as a precheck of its own does, in order, with one revision", async () => {
     const s = await start({ ".apiward.yaml": `${RULE}gate: { mandatory: [breaking-changes], acceptBreaking: true }\nrulesets: { strict: { extends: [], gate: { mandatory: [specification] } } }\n` });
     const items = [

@@ -62,8 +62,8 @@ export interface Change {
   readonly before?: ChangeLocation;
   readonly after?: ChangeLocation;
   readonly acknowledged?: { readonly reason: string; readonly owner?: string; readonly expires?: string };
-  /** It was acknowledged, but only until this day. Only on a change that fails. */
-  readonly expired?: { readonly reason: string; readonly owner?: string; readonly expires: string };
+  /** It was acknowledged, but only until this day. `place`: only there, for a shared element with several places. Only on a change that fails. */
+  readonly expired?: { readonly reason: string; readonly owner?: string; readonly expires: string; readonly place?: string };
   /** For an edit to a shared element that was found in several places: those places. */
   readonly usedBy?: readonly string[];
   /** The whole texts, when a text changed. The message has a part of them. */
@@ -190,7 +190,7 @@ export function diffApis(before: ApiGraph, after: ApiGraph, pack: FormatPack, op
  * separate: acknowledging one operation must not cover the others. To cover
  * them all, acknowledge the shared subject.
  */
-function mergeShared(raw: readonly RawChange[], options: DiffOptions): (RawChange & { usedBy?: readonly string[]; expired?: Acknowledgement })[] {
+function mergeShared(raw: readonly RawChange[], options: DiffOptions): (RawChange & { usedBy?: readonly string[]; expired?: Change["expired"] })[] {
   const out: RawChange[] = [];
   const edits = new Map<string, RawChange[]>();
   for (const r of raw) {
@@ -211,8 +211,7 @@ function mergeShared(raw: readonly RawChange[], options: DiffOptions): (RawChang
     if (places.length === 1 || shared === undefined) {
       // Found in one place: name that place, unless the shared subject is what was acknowledged
       const ack = shared !== undefined && findAck({ kind: first.kind, subject: shared.subject }, options) !== undefined;
-      const expired = shared && findAck({ kind: first.kind, subject: shared.subject }, options, true);
-      return { ...first, ...(ack ? shared : {}), ...(expired !== undefined ? { expired } : {}) };
+      return { ...first, ...(ack ? shared : {}), ...(shared !== undefined ? wasAcknowledged({ kind: first.kind, subject: shared.subject }, options) : {}) };
     }
     const direct = new Set(places.flatMap((p) => (p.subject !== shared.subject && p.group !== undefined ? [p.group] : [])));
     const nested = places.some((p) => p.subject === shared.subject);
@@ -220,9 +219,13 @@ function mergeShared(raw: readonly RawChange[], options: DiffOptions): (RawChang
     const { details, ...rest } = first;
     // The values of one place must not stand for others
     const same = details !== undefined && places.every((p) => p.details === details || JSON.stringify(p.details) === JSON.stringify(details));
-    // One of the places can have had its own
-    let expired: Acknowledgement | undefined;
-    for (let i = 0; i < places.length && expired === undefined; i++) expired = findAck(places[i] as RawChange, options, true);
+    // One of the places can have had its own, which says nothing about the others
+    let { expired } = wasAcknowledged({ kind: first.kind, subject: shared.subject }, options);
+    for (let i = 0; i < places.length && expired === undefined; i++) {
+      const place = places[i] as RawChange;
+      const own = wasAcknowledged(place, options).expired;
+      if (own !== undefined) expired = { ...own, place: place.group ?? place.subject };
+    }
     return { ...rest, ...shared, ...(same ? { details } : {}), ...(direct.size > 0 ? { usedBy } : {}), ...(expired !== undefined ? { expired } : {}) };
   });
   return [...out, ...merged];
@@ -307,7 +310,7 @@ function acknowledged(ack: Acknowledgement): NonNullable<Change["acknowledged"]>
   };
 }
 
-function toChange(r: RawChange, kind: ChangeKind, lineage: Lineage, options: DiffOptions, expired?: Acknowledgement): Change {
+function toChange(r: RawChange, kind: ChangeKind, lineage: Lineage, options: DiffOptions, expired?: Change["expired"]): Change {
   const cls = classify(kind, r.direction);
   const ack = cls === "safe" ? undefined : findAck(r, options);
   const fails = cls === "breaking" && lineage === "same-version" && ack === undefined;
@@ -325,31 +328,33 @@ function toChange(r: RawChange, kind: ChangeKind, lineage: Lineage, options: Dif
     ...(r.text ? { text: r.text } : {}),
     ...(r.details && kind.details?.includes(r.details.field) === true ? { details: r.details } : {}),
     ...(ack ? { acknowledged: acknowledged(ack) } : {}),
-    ...(fails ? wasAcknowledged(r, options, expired) : {}),
+    ...(!fails ? {} : expired !== undefined ? { expired } : wasAcknowledged(r, options)),
     fails,
   };
   return change;
 }
 
-/** With `isExpired`, one that doesn't apply any more. */
+/** With `isExpired`, the last one that applied until its day. */
 function findAck(r: Pick<RawChange, "kind" | "subject">, options: DiffOptions, isExpired = false): Acknowledgement | undefined {
+  let last: Acknowledgement | undefined;
   for (const a of options.acknowledgements ?? []) {
     if (a.kind !== r.kind && a.kind !== "*") continue;
     const matches = a.subject.endsWith("*") ? r.subject.startsWith(a.subject.slice(0, -1)) : a.subject === r.subject;
     if (!matches) continue;
     if ((a.expires !== undefined && options.today !== undefined && options.today > a.expires) !== isExpired) continue;
-    return a;
+    if (!isExpired) return a;
+    if (last?.expires === undefined || (a.expires as string) > last.expires) last = a;
   }
-  return undefined;
+  return last;
 }
 
-function wasAcknowledged(r: Pick<RawChange, "kind" | "subject">, options: DiffOptions, known?: Acknowledgement): Pick<Change, "expired"> {
-  const ack = known ?? findAck(r, options, true);
+function wasAcknowledged(r: Pick<RawChange, "kind" | "subject">, options: DiffOptions): Pick<Change, "expired"> {
+  const ack = findAck(r, options, true);
   return ack?.expires === undefined ? {} : { expired: { ...acknowledged(ack), expires: ack.expires } };
 }
 
 /** For reports: why a change that was accepted fails now. */
-export const describeExpired = ({ expires, reason }: NonNullable<Change["expired"]>): string => `accepted until ${expires}: ${reason}`;
+export const describeExpired = ({ expires, reason, place }: NonNullable<Change["expired"]>): string => `accepted until ${expires}${place === undefined ? "" : ` for ${place} only`}: ${reason}`;
 
 const fileName = (uri: string) => uri.split("/").pop() ?? uri;
 

@@ -1522,6 +1522,10 @@
               "reason": {
                 "type": "string",
                 "description": "The reason that was given"
+              },
+              "place": {
+                "type": "string",
+                "description": "The operation that it was accepted for, if the change concerns others too"
               }
             }
           }
