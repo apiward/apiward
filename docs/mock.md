@@ -40,6 +40,7 @@ It works for Swagger 2.0 and OpenAPI 3.0, 3.1 and 3.2.
 
 - **When you save the description**, the mock uses the new one. If that has a mistake, the mock says so and keeps the last good one.
 - **When it starts**, it names what it can't check: references and security schemes that lead nowhere, and patterns that aren't valid regular expressions.
+- **A path with a `$ref` and more next to it** has the operations and parameters of both. [What is next to the `$ref` comes first](breaking-changes.md).
 - **Some schemas and patterns take too long to check**, such as schemas that refer to each other in very many ways. The mock then stops checking. It refuses what it found to be wrong, and lets the rest through. The log says what wasn't checked.
 
 ## See it in a browser

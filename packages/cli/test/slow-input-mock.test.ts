@@ -43,6 +43,27 @@ describe("text made to be slow: mocks, requests and the documentation", () => {
     quick("long headers and query", () => ask("/s/long", { accept: "a/b;q=1,".repeat(2000), prefer: "code=;,".repeat(2000), cookie: ";=".repeat(8000) }, "&=%".repeat(5000)));
   });
 
+  it("mocks of thousands of paths that share chains of references with more next to them", async () => {
+    const each = <T>(n: number, make: (i: number) => T) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`${i}`, make(i)]));
+    const op = { responses: { 200: { description: "" } } };
+    const named = (n: number, name: string) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`${name}${i}`, op]));
+    const shapes = {
+      "a long chain": { items: each(5000, (i) => ({ $ref: `#/components/pathItems/${(i + 1) % 5000}`, additionalOperations: named(3, `M${i}X`) })), to: (i: number) => i },
+      // 32 is the most that is followed
+      "a chain with servers and parameters, and many operations at its end": { items: each(32, (i) => (i === 31 ? { additionalOperations: named(1000, "M") } : { $ref: `#/components/pathItems/${i + 1}`, summary: "", servers: [], parameters: [{ name: `p${i}`, in: "query", schema: {} }] })), to: () => 0 },
+      "many operations behind them": { items: { 0: { additionalOperations: named(1000, "M") } }, to: () => 0 },
+    };
+    for (const [what, { items, to }] of Object.entries(shapes)) {
+      const api = { openapi: "3.2.0", info: { title: "A", version: "1" }, paths: Object.fromEntries(Array.from({ length: 200 }, (_, i) => [`/p${i}`, { $ref: `#/components/pathItems/${to(i)}`, post: op }])), components: { pathItems: items } };
+      const graph = await openapiPack.assemble("mem:///a.json", new MemoryHost({ "mem:///a.json": JSON.stringify(api) }));
+      const mock = quick(what, () => openapiPack.mock!(graph, "3.2.0", { seed: 1, invalidStatus: 422 }), 5000);
+      quick(`${what}: cases`, () => openapiPack.cases!(graph, "3.2.0", 1), 10_000);
+      quick(`${what}: traffic`, () => openapiPack.traffic!(graph, "3.2.0"), 12_000);
+      const found = mock.find("POST", "/p199");
+      assert.ok(found !== undefined && "answer" in found, what);
+    }
+  });
+
   it("a mock's answer that says how long to wait in thousands of ways", async () => {
     const names = Array.from({ length: 10_000 }, (_, i) => `retry${"_".repeat((i % 50) + 1)}after${"-".repeat(Math.floor(i / 50))}`);
     const schema = { type: "object", required: names, properties: Object.fromEntries(names.map((name) => [name, { type: "integer" }])) };

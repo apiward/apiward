@@ -1,6 +1,6 @@
 /** What an OpenAPI description tells the readers of an API (ADR 0010). */
 import type { ApiDocs, ApiGraph, DocsEntry, DocsGroup, DocsMedia, DocsOperation, DocsOverview, DocsParameter } from "@apiward/engine";
-import { operationsIn, pathsIn } from "../mock/index.ts";
+import { pathsIn } from "../mock/index.ts";
 import { flag, isObj, Places, serverUrl, step, text, written, type Place } from "../mock/place.ts";
 import { RequestCheck, strings } from "../mock/request.ts";
 import { requirementsOf, schemeOf } from "../mock/security.ts";
@@ -13,7 +13,7 @@ export function docsOpenApi(graph: ApiGraph, family: Family, version: string): A
 
 interface Found {
   readonly entry: DocsEntry;
-  readonly item: Place;
+  readonly items: readonly Place[];
   readonly place: Place;
 }
 
@@ -29,9 +29,9 @@ class Docs implements ApiDocs {
     this.family = family;
     this.version = version;
     this.schemas = new SchemaDocs(places);
-    const found = ({ path, item, operations }: { readonly path: string; readonly item: Place; readonly operations: readonly (readonly [string, Place])[] }, webhook: boolean): Found[] =>
-      operations.map(([method, place]) => ({ entry: { method, path, ...optional("title", text(place, "summary")), deprecated: flag(place, "deprecated"), webhook }, item, place }));
-    const hooks = family === "2.0" || family === "3.0" ? [] : places.entries(places.root, "webhooks").map(([path, item]) => ({ path, item, operations: operationsIn(places, item, family) }));
+    const found = ({ path, items, operations }: ReturnType<typeof pathsIn>[number], webhook: boolean): Found[] =>
+      operations.map(([method, place]) => ({ entry: { method, path, ...optional("title", text(place, "summary")), deprecated: flag(place, "deprecated"), webhook }, items, place }));
+    const hooks = family === "2.0" || family === "3.0" ? [] : pathsIn(places, family, "webhooks");
     this.found = [...pathsIn(places, family).flatMap((p) => found(p, false)), ...hooks.flatMap((p) => found(p, true))];
   }
 
@@ -101,16 +101,16 @@ class Docs implements ApiDocs {
     const found = this.found[index];
     if (found === undefined) return undefined;
     const { places, family } = this;
-    const { entry, item, place } = found;
-    const check = new RequestCheck(places, family, item, place);
+    const { entry, items, place } = found;
+    const check = new RequestCheck(places, family, items, place);
     const link = places.at(place, "externalDocs");
     const url = text(link, "url");
     const sent = check.parameters.find((p) => p.in === "body");
-    const servers = family === "2.0" ? [] : [place, item].map((p) => this.serversOf(p)).find((list) => list.length > 0) ?? [];
+    const servers = family === "2.0" ? [] : [place, ...items].map((p) => this.serversOf(p)).find((list) => list.length > 0) ?? [];
     const about = text(family === "2.0" ? sent?.place : places.at(place, "requestBody"), "description");
     return {
       ...entry,
-      ...optional("about", text(place, "description") ?? text(item, "description")),
+      ...optional("about", [place, ...items].map((p) => text(p, "description")).find((t) => t !== undefined)),
       ...optional("id", text(place, "operationId")),
       ...(url !== undefined ? { link: { url, ...optional("about", text(link, "description")) } } : {}),
       ...(servers.length > 0 ? { servers } : {}),
@@ -153,7 +153,7 @@ class Docs implements ApiDocs {
     if (found === undefined) return [];
     const paths = this.places.at(this.places.root, found.entry.webhook ? "webhooks" : "paths");
     const named = paths && step(paths, found.entry.path);
-    return [found.place, found.item, ...(named !== undefined ? [named] : [])].map(({ uri, pointer }) => ({ uri, pointer }));
+    return [found.place, ...found.items, ...(named !== undefined ? [named] : [])].map(({ uri, pointer }) => ({ uri, pointer }));
   }
 
   schema(key: string) {

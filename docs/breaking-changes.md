@@ -56,7 +56,7 @@ The [reference](reference.md#openapi-breaking-change-kinds-99) lists every kind 
 
 An API can be split into several files. Moving a part to another file, or renaming a file together with the references to it, isn't a change. When a `$ref` no longer leads anywhere, nobody can tell what changed behind it, so that is reported as breaking (`reference-lost`). One that was broken before too is listed once as risky (`reference-unresolved`) when anything in the files changed, because what is behind it wasn't compared. A remote file that isn't loaded is only mentioned when its address changes.
 
-A path can have a `$ref` and more next to it, such as `parameters` or an operation. Both count. If both have the same operation or parameter, `apiward diff` compares the one next to the `$ref` and ignores the other one. OpenAPI leaves open which one counts, so tools can differ: better have it in one place only.
+A path can have a `$ref` and more next to it, such as `parameters` or an operation. Both count. If both have the same operation or parameter, the one next to the `$ref` counts and the other one is ignored: `apiward diff` compares it, and the mock, test cases, recorded traffic and the documentation use it too. OpenAPI leaves open which one counts, so tools can differ: better have it in one place only.
 
 The two versions of the API don't need the same version of OpenAPI. Only what clients send and receive counts, so a Swagger 2.0 file can be compared with the OpenAPI 3 file that replaces it, to see whether the conversion changed the API. ([`apiward upgrade`](upgrading.md) does both.)
 

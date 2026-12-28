@@ -75,6 +75,10 @@ describe("the guides", () => {
     assert.ok(linked(index[1]).length > 0);
     assert.deepEqual([...guides.keys()].sort(), ["index.html", ...linked(index[0])].sort());
     for (const [file, html] of guides) assert.ok(html.includes(`<a href="${file}" aria-current="page">`), file);
+    const about = (file: string) => /<meta name="description" content="([^"]*)">/.exec(guides.get(file) ?? "")?.[1];
+    assert.match(about("index.html") ?? "", /^Guides and reference for Apiward/);
+    assert.match(about("flows.html") ?? "", /^Which part of Apiward to use, and when/);
+    for (const file of guides.keys()) assert.ok(about(file), file);
   });
 
   it("show all that the Markdown has", () => {
@@ -89,7 +93,7 @@ describe("the guides", () => {
       assert.equal(html.split("<tr>").length - 1, rows.length, `${file}: rows of tables`);
       // What our Markdown doesn't know would be shown as text
       const shown = html.replace(/<(pre|code)>[^]*?<\/\1>/g, "");
-      assert.doesNotMatch(shown, /&lt;[!/a-z]|\]\(|\*\*|```/, file);
+      assert.doesNotMatch(shown, /&lt;(?:[!/a-z]|<a )|\]\(|\*\*|```/, file);
     }
     assert.match(guides.get("mock.html") ?? "", /<details><summary>All codes<\/summary>\n<div class="table">[^]*<\/table><\/div>\n<\/details>/);
     assert.match(guides.get("editors.html") ?? "", /<kbd>⌘\.<\/kbd>/);

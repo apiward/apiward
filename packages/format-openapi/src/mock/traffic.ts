@@ -3,7 +3,7 @@ import { decodePointer, parseJson, placeAt, type ApiGraph, type ApiTraffic, type
 import { isJson } from "../rules/util.ts";
 import type { Family } from "../types.ts";
 import { bestOf, pathsIn, pathsOfServers } from "./index.ts";
-import { flag, isObj, Places, pointerText, serverUrl, step, text, type Place } from "./place.ts";
+import { flag, isObj, ownServers, type Place, Places, pointerText, serversOf, step, text } from "./place.ts";
 import { scalar } from "./read.ts";
 import { fittingMedia, headerOf, isWrongJson, mediaType, RequestCheck, strings } from "./request.ts";
 import { match, template, type Template } from "./route.ts";
@@ -16,16 +16,17 @@ const USUAL =
 export function trafficOpenApi(graph: ApiGraph, family: Family): ApiTraffic {
   const places = new Places(graph, family);
   const shared = family === "2.0" ? oldServers(places) : serversOf(places, places.root);
+  const serversOfOperation = ownServers(places);
   /** By the servers, each path with its operations there. */
   const groups = new Map<string, { readonly servers: readonly string[]; readonly paths: Map<string, Map<string, Operation>> }>();
   const all: Operation[] = [];
-  for (const { path, item, operations } of pathsIn(places, family)) {
+  for (const { path, items, operations } of pathsIn(places, family)) {
     for (const [method, place] of operations) {
-      const servers = family === "2.0" ? shared : [place, item].map((p) => serversOf(places, p)).find((s) => s.length > 0) ?? shared;
+      const servers = family === "2.0" ? shared : serversOfOperation(place, items) ?? shared;
       const key = JSON.stringify(servers);
       const group = groups.get(key) ?? { servers, paths: new Map<string, Map<string, Operation>>() };
       groups.set(key, group);
-      const operation = new Operation(method, path, places, family, item, place);
+      const operation = new Operation(method, path, places, family, items, place);
       all.push(operation);
       group.paths.set(path, (group.paths.get(path) ?? new Map<string, Operation>()).set(method, operation));
     }
@@ -38,8 +39,6 @@ export function trafficOpenApi(graph: ApiGraph, family: Family): ApiTraffic {
     problems: places.lost().map(({ uri, message }) => ({ uri, message: message.replace("the mock doesn't have what it stands for", "what it stands for isn't compared").replace("the mock doesn't check it", "it isn't checked") })),
   };
 }
-
-const serversOf = (places: Places, owner: Place): string[] => places.list(owner, "servers").map((s) => serverUrl(places, s));
 
 function oldServers(places: Places): string[] {
   const [host, base] = [text(places.root, "host") ?? "", text(places.root, "basePath") ?? ""];
@@ -87,18 +86,18 @@ class Operation implements TrafficOperation {
   readonly answers: TrafficOperation["answers"];
   private readonly places: Places;
   private readonly family: Family;
-  readonly item: Place;
+  readonly items: readonly Place[];
   /** The answers, by their names in capitals. */
   readonly all: ReadonlyMap<string, Place>;
   private readonly lost: ReadonlySet<string>;
   private made: RequestCheck | undefined;
 
-  constructor(method: string, path: string, places: Places, family: Family, item: Place, place: Place) {
+  constructor(method: string, path: string, places: Places, family: Family, items: readonly Place[], place: Place) {
     this.label = `${method} ${path}`;
     this.path = path;
     this.places = places;
     this.family = family;
-    this.item = item;
+    this.items = items;
     this.place = place;
     this.all = new Map(places.entries(place, "responses").map(([k, v]) => [/^default$/i.test(k) ? "default" : k.toUpperCase(), v]));
     // Where the operation names them, and not where shared ones are
@@ -110,7 +109,7 @@ class Operation implements TrafficOperation {
   }
 
   get check(): RequestCheck {
-    return (this.made ??= new RequestCheck(this.places, this.family, this.item, this.place));
+    return (this.made ??= new RequestCheck(this.places, this.family, this.items, this.place));
   }
 
   compare(exchange: Exchange, request: MockRequest, path: ReadonlyMap<string, string>): Compared {

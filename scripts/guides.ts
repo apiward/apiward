@@ -55,7 +55,8 @@ class Guide {
   private readonly pictures: string;
   private readonly anchors = new Map<string, number>();
   title = "";
-  about = "";
+  /** The first paragraph, if there is one before the first part. */
+  about: string | undefined;
 
   constructor(name: string, known: ReadonlySet<string>, pictures: string) {
     this.name = name;
@@ -90,7 +91,7 @@ class Guide {
         const from = i;
         until((/^`+/.exec(line) as RegExpExecArray)[0]);
         plain.push(...lines.slice(from, i + 1));
-      } else if (!/^<!--.*-->$/.test(line)) plain.push(line);
+      } else if (!(line.startsWith("<!--") && line.endsWith("-->"))) plain.push(line);
     }
     flush();
     return out.filter((s) => s !== "").join("\n");
@@ -132,7 +133,7 @@ class Guide {
         // A part that can be opened. The text of the summary has no HTML of its own
         if (textOf(b.list) === "</details>") return "</details>";
         if (/^<details><summary>[^<>]+<\/summary>$/.test(textOf(b.list))) return `<details><summary>${esc(textOf(b.list).slice(18, -10))}</summary>`;
-        if (this.about === "") this.about = textOf(b.list);
+        this.about ??= textOf(b.list);
         return `<p>${this.inline(b.list)}</p>`;
       case "h": {
         const text = textOf(b.list);
@@ -140,6 +141,7 @@ class Guide {
           this.title = text;
           return `<h1>${this.inline(b.list)}</h1>`;
         }
+        this.about ??= "";
         const anchor = anchorOf(text);
         const before = this.anchors.get(anchor) ?? 0;
         this.anchors.set(anchor, before + 1);
