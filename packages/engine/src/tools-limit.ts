@@ -10,7 +10,7 @@ export const TOOLS_LIMIT: RuleMeta = {
   severity: "error",
   why: "An AI agent reads the names, texts and schemas of its tools with each request. An API that grows past its limit makes each of them slower and more expensive, and leaves less room for the task.",
   howToFix: "Shorten the texts and schemas of the largest operations; apiward tools lists them. If the API may be this large, raise tools.maxCharacters in .apiward.yaml.",
-  docs: "https://github.com/rahuljhs/apiward/blob/main/docs/agents.md#a-limit-for-ci",
+  docs: "https://github.com/apiward/apiward/blob/main/docs/agents.md#a-limit-for-ci",
 };
 
 const LARGEST = 3;

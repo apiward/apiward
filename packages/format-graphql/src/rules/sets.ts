@@ -3,7 +3,7 @@ import { FACTOR, FACTORS, isCurrencyName, isMoneyName, isUnitName, LIMITS, MEASU
 import { BUILTIN_SCALARS, isNonNull, KIND_WORD, namedType, type Field, type InputValue, type Loc, type SchemaModel, type TypeDef } from "../model.ts";
 import { schemaRule, type Report } from "./meta.ts";
 
-const REPO = "https://github.com/rahuljhs/apiward/blob/main";
+const REPO = "https://github.com/apiward/apiward/blob/main";
 const rule = (id: string, category: Category, severity: Severity, docs: string, why: string, howToFix: string, check: (m: SchemaModel, report: Report) => void): Rule => {
   const meta: RuleMeta = { id, category, severity, formats: ["graphql"], why, howToFix, docs: `${REPO}/${docs}#${id.replace("/", "")}` };
   return schemaRule(meta, check);

@@ -341,7 +341,7 @@ export function describeService(version: string, auth: boolean | OAuthInfo, most
       version,
       description: "Checks API descriptions against rules and finds breaking changes. Nothing that is sent is stored.",
       license: { name: "Apache-2.0", identifier: "Apache-2.0" },
-      contact: { name: "Apiward", url: "https://github.com/rahuljhs/apiward" },
+      contact: { name: "Apiward", url: "https://github.com/apiward/apiward" },
     },
     servers: [{ url: "/", description: "This service" }],
     ...(needsToken ? { security: [{ token: oauth2?.tokenUrl !== undefined ? [...oauth2.scopes] : [] }] } : {}),

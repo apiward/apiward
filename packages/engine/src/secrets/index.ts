@@ -9,7 +9,7 @@ import { matches } from "../schema/match.ts";
 import type { SecretRule } from "./formats.ts";
 import { hiddenNames, hideNames, numbering, safePointer, secretsIn, textsOf, whereIs, type FoundSecret } from "./scan.ts";
 
-const DOCS = "https://github.com/rahuljhs/apiward/blob/main/docs/secrets.md";
+const DOCS = "https://github.com/apiward/apiward/blob/main/docs/secrets.md";
 const REPLACE = "Revoke it where it was made, as everyone who could read this file may have it, also in the history of git. Then write a placeholder here, such as";
 
 const rule = (name: SecretRule, severity: "error" | "warn", why: string, howToFix: string): Rule => {

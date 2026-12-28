@@ -71,7 +71,7 @@ export function describeUploads(version: string, needsToken: boolean): Json {
       version,
       description: "Takes API descriptions and serves mocks of them. The mocks are at the `urls` of each one, below `/m/<name>`, and answer as their own descriptions say. They need an `X-Mock-Token` header if the service has `APIWARD_MOCK_TOKEN`.",
       license: { name: "Apache-2.0", identifier: "Apache-2.0" },
-      contact: { name: "Apiward", url: "https://github.com/rahuljhs/apiward" },
+      contact: { name: "Apiward", url: "https://github.com/apiward/apiward" },
     },
     servers: [{ url: "/", description: "This service" }],
     ...(needsToken ? { security: [{ token: [] }] } : {}),

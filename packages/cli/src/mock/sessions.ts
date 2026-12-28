@@ -34,7 +34,7 @@ export function describeSessions(version: string): Json {
       version,
       description: "What `apiward mock --state` remembers. The APIs that it mocks are described elsewhere: by their own descriptions.",
       license: { name: "Apache-2.0", identifier: "Apache-2.0" },
-      contact: { name: "Apiward", url: "https://github.com/rahuljhs/apiward" },
+      contact: { name: "Apiward", url: "https://github.com/apiward/apiward" },
     },
     servers: [{ url: "/", description: "This mock" }],
     tags: [{ name: "Sessions", description: "See and forget what the mock remembers" }],

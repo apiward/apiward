@@ -70,7 +70,7 @@ function require(id) {
     const has = new Set(runInNewContext(`${loader}Object.keys(require(${engine}))`, { URL }) as string[]);
     const lost = new Set(modules.flatMap((m) => [...m.matchAll(/\bengine_1\.(\w+)/g)].map((found) => found[1] as string)).filter((name) => !has.has(name)));
     if (lost.size > 0) throw new Error(`packages/engine/src/reading.ts doesn't export ${[...lost].join(", ")}`);
-    const text = `/*! Apiward ${version} | Apache-2.0 | https://github.com/rahuljhs/apiward */
+    const text = `/*! Apiward ${version} | Apache-2.0 | https://github.com/apiward/apiward */
 ${loader}export const { ApiwardDocs, renderDocs } = require(${entry});
 `;
     mkdirSync(out, { recursive: true });

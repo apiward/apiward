@@ -6,7 +6,7 @@ updates:
     schedule: { interval: weekly, day: monday }
     groups: { actions: { patterns: ["*"] } }
     ignore:
-      - dependency-name: rahuljhs/apiward/action # the release moves it
+      - dependency-name: apiward/apiward/action # the release moves it
   - package-ecosystem: npm
     directory: /
     schedule: { interval: weekly, day: monday }

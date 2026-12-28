@@ -1,13 +1,13 @@
 # Apiward in GitLab CI: the rules and the breaking changes of each merge request, with its test report.
 #
 #   include:
-#     - remote: https://raw.githubusercontent.com/rahuljhs/apiward/v0.62/gitlab/apiward.yml
+#     - remote: https://raw.githubusercontent.com/apiward/apiward/v0.62/gitlab/apiward.yml
 #
 # To change something, add a job with the same name to your .gitlab-ci.yml, such as
 #
 #   apiward: { stage: verify, image: node:24 }
 #
-# Guide: https://github.com/rahuljhs/apiward/blob/main/docs/ci.md#gitlab-ci
+# Guide: https://github.com/apiward/apiward/blob/main/docs/ci.md#gitlab-ci
 
 # Here and not in the job, so that the variables of your .gitlab-ci.yml win
 variables:

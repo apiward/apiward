@@ -26,7 +26,7 @@ export const ACCESS_POLICY: RuleMeta = {
   formats: ["openapi"],
   why: "An operation that asks for less than it should is open to people who shouldn't use it. In a review that is easy to miss, because it can come from the default of the whole API.",
   howToFix: "Give the operation the security that its class needs. If what it has is intended, change access in .apiward.yaml, so that the decision is seen in a review.",
-  docs: "https://github.com/rahuljhs/apiward/blob/main/docs/access.md#say-what-is-intended",
+  docs: "https://github.com/apiward/apiward/blob/main/docs/access.md#say-what-is-intended",
 };
 
 export function accessPolicy(classes: readonly AccessClass[], read: FormatPack["access"]): Rule {

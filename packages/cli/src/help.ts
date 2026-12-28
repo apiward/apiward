@@ -324,7 +324,7 @@ export const COMMANDS: Readonly<Record<string, CommandHelp>> = {
   },
 };
 
-const GUIDES = "https://github.com/rahuljhs/apiward/blob/main/docs/";
+const GUIDES = "https://github.com/apiward/apiward/blob/main/docs/";
 
 /** Two columns; what doesn't fit in the first is on a line of its own. */
 function columns(rows: readonly (readonly [string, string])[]): string {

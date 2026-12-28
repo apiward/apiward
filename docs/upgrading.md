@@ -12,7 +12,7 @@ npx apiward upgrade                                  # every API in .apiward.yam
 
 Files that the API refers to with `$ref` are upgraded with it. Remote ones aren't: you get a list of where they are used.
 
-To try it without installing anything, paste or drop your file in the [playground](https://rahuljhs.github.io/apiward/) and press **Upgrade**. It runs in your browser, can be undone, and **Download** saves the result. After a URL is opened there, the files it fetched are upgraded too.
+To try it without installing anything, paste or drop your file in the [playground](https://apiward.github.io/apiward/) and press **Upgrade**. It runs in your browser, can be undone, and **Download** saves the result. After a URL is opened there, the files it fetched are upgraded too.
 
 ## It checks its own work
 

@@ -252,7 +252,7 @@ Resolved on 2026-12-17.
 
 | # | Question | Decision | Reason |
 |---|---|---|---|
-| D1 | Project name | **Apiward** (`apiward` on npm, `@apiward/*` scope, github.com/rahuljhs/apiward) | `specward` was taken on npm by a related spec-driven development CLI, and the GitHub org was taken; "api" fits the multi-format scope. Domain not yet checked |
+| D1 | Project name | **Apiward** (`apiward` on npm, `@apiward/*` scope, github.com/apiward/apiward) | `specward` was taken on npm by a related spec-driven development CLI, and the GitHub org was taken; "api" fits the multi-format scope. Domain not yet checked |
 | D2 | Desktop app | **Web app first** (static, same engine); a **native SwiftUI Mac app later** if there is demand, talking to the CLI over JSON-RPC | The web app covers macOS, Windows and Linux for free; SwiftUI keeps zero third-party dependencies, whereas Tauri would add a framework |
 | D3 | Tier 2 expressions | **Not in v1.0** | Tier 1 YAML and Tier 3 TS cover all cases; design the expression language from real rules later |
 | D4 | YAML 1.1 quirks | **Warn, never reinterpret** (FR-CP-3) | Ambiguous scalars cause real bugs in real specs; silently reinterpreting them would hide the bug |

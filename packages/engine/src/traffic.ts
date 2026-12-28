@@ -121,7 +121,7 @@ export interface TrafficOptions {
   readonly endpoint?: string;
 }
 
-const DOCS = "https://github.com/rahuljhs/apiward/blob/main/docs/verify.md#what-it-reports";
+const DOCS = "https://github.com/apiward/apiward/blob/main/docs/verify.md#what-it-reports";
 const rule = (name: TrafficRule, severity: RuleMeta["severity"], why: string, howToFix: string): RuleMeta => ({ id: `traffic/${name}`, category: "compliance", severity, why, howToFix, docs: DOCS });
 const EITHER = "Correct the API, or the contract if the API is right.";
 

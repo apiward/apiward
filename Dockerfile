@@ -1,6 +1,6 @@
 # The service (docs/service.md). Build the package first: npm run build
 FROM node:26-alpine
-LABEL org.opencontainers.image.source="https://github.com/rahuljhs/apiward" \
+LABEL org.opencontainers.image.source="https://github.com/apiward/apiward" \
       org.opencontainers.image.description="Checks API descriptions against rules and finds breaking changes" \
       org.opencontainers.image.licenses="Apache-2.0"
 ENV NODE_ENV=production

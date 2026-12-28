@@ -168,7 +168,7 @@ jobs:
     # No environment: npm trusts only "npm", so the registry's tool can't publish the npm package.
     permissions:
       contents: read
-      id-token: write # proves to the registry that this is a workflow of rahuljhs
+      id-token: write # proves to the registry that this is a workflow of the organization apiward
     env:
       VERSION: ${{ needs.build.outputs.version }}
       # To update: the version, and the checksum of its mcp-publisher_linux_amd64.tar.gz
@@ -221,7 +221,7 @@ jobs:
             echo "## Changes"
             git log --no-merges --format='- %s' ${last:+"$last.."}"$GITHUB_SHA" | grep -v '^- Release [0-9]' || echo "- No changes beside the version"
             echo
-            echo "Install: \`npm i -D apiward@$VERSION\` · image \`ghcr.io/rahuljhs/apiward:$VERSION\`${last:+ · [all changes](https://github.com/$GH_REPO/compare/$last...v$VERSION)}"
+            echo "Install: \`npm i -D apiward@$VERSION\` · image \`ghcr.io/apiward/apiward:$VERSION\`${last:+ · [all changes](https://github.com/$GH_REPO/compare/$last...v$VERSION)}"
           } > ../notes.md
           cat ../notes.md >> "$GITHUB_STEP_SUMMARY"
       # GitHub answers 403 if main has other workflow files by now than the commit. Then do this by hand:

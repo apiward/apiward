@@ -17,7 +17,7 @@ export const yamlAmbiguousScalar: Rule = {
     severity: "warn",
     why: "Different YAML tools read this unquoted value differently (YAML 1.1 vs 1.2), or read it as a number that loses digits; quoting it makes the contract mean the same thing everywhere.",
     howToFix: HOW_TO_FIX["yaml-ambiguous-scalar"] as string,
-    docs: "https://github.com/rahuljhs/apiward/blob/main/docs/requirements.md#additional-requirement-from-the-decisions-below",
+    docs: "https://github.com/apiward/apiward/blob/main/docs/requirements.md#additional-requirement-from-the-decisions-below",
   },
   create: (ctx) => ({
     visit: {

@@ -350,7 +350,7 @@ function convertSchema(options: Json): Json {
 export function renderPack(c: Conversion, options: { readonly source: string; readonly name: string }): string {
   const lines = [
     `# Rules imported from ${options.source} by "apiward import spectral".`,
-    "# Yours to edit: https://github.com/rahuljhs/apiward/blob/main/docs/rules.md",
+    "# Yours to edit: https://github.com/apiward/apiward/blob/main/docs/rules.md",
     `name: ${JSON.stringify(options.name)}`,
     "version: 1.0.0",
   ];
