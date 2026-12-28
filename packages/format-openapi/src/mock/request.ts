@@ -72,8 +72,10 @@ export class RequestCheck {
     const isSent = (p: Parameter) => p.in === "body" || p.in === "formData";
     const nearest = lists.findLast((list) => list.some(isSent));
     const sentIn = nearest?.some((p) => p.in === "body") ? "body" : "formData";
+    // There is only one body and one whole query, and their names are never sent
+    const keyOf = (p: Parameter) => (p.in === "body" || p.in === "querystring" ? p.in : `${p.in} ${p.in === "header" ? p.name.toLowerCase() : p.name}`);
     const all = new Map<string, Parameter>();
-    for (const list of lists) for (const p of list) if (!isSent(p) || p.in === sentIn || list === nearest) all.set(p.in === "body" ? "body" : `${p.in} ${p.in === "header" ? p.name.toLowerCase() : p.name}`, p);
+    for (const list of lists) for (const p of list) if (!isSent(p) || p.in === sentIn || list === nearest) all.set(keyOf(p), p);
     this.parameters = [...all.values()].filter((p) => !(p.in === "header" && /^(?:accept|content-type|authorization)$/i.test(p.name)));
     if (family === "2.0") {
       const sent = this.parameters.find((p) => p.in === "body");

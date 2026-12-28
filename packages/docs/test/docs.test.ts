@@ -112,14 +112,18 @@ paths:
     parameters: []
   /b: { get: { responses: {} }, put: { responses: {} } }
   /c: { $ref: c.yaml }
+  /d: { $ref: d.yaml, summary: s }
 components: {}
 `,
     "mem:///c.yaml": "delete:\n  responses: {}\n",
+    "mem:///d.yaml": "$ref: e.yaml\nsummary: t\n",
+    "mem:///e.yaml": "description: behind two references\npatch:\n  responses: {}\n",
   };
   const session = openSession([{ id: "a", pack: openapiPack, graph: await openapiPack.assemble("mem:///a.yaml", new MemoryHost(files)) }], (uri) => uri.slice(7));
   const lines = (path: string, count: number) => Array.from({ length: count }, (_, i) => session.at(path, i + 1)?.operation);
-  assert.deepEqual(lines("a.yaml", 13), [undefined, undefined, undefined, "GET /a", "GET /a", "GET /a", "GET /a", "POST /a", "POST /a", "GET /a", "GET /b", "DELETE /c", undefined]);
+  assert.deepEqual(lines("a.yaml", 14), [undefined, undefined, undefined, "GET /a", "GET /a", "GET /a", "GET /a", "POST /a", "POST /a", "GET /a", "GET /b", "DELETE /c", "PATCH /d", undefined]);
   assert.deepEqual(lines("c.yaml", 2), ["DELETE /c", "DELETE /c"]);
+  assert.deepEqual([lines("d.yaml", 2), lines("e.yaml", 3)], [["PATCH /d", "PATCH /d"], ["PATCH /d", "PATCH /d", "PATCH /d"]]);
   assert.equal(session.at("other.yaml", 1), undefined);
 });
 

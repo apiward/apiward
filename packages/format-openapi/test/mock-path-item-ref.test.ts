@@ -66,6 +66,12 @@ describe("a path item with a $ref and more next to it", () => {
     assert.deepEqual([await status([near], [field], [], "{}"), await status([near], [field], [], '"a"')], [200, 422], "and a body a form");
   });
 
+  it("has one parameter for the whole query, whatever its name is", async () => {
+    const whole = (name: string, field: string) => ({ name, in: "querystring", required: true, content: { "application/x-www-form-urlencoded": { schema: { type: "object", required: [field], properties: { [field]: { type: "string" } } } } } });
+    const ask = await mockOf({ "/p": { $ref: "x.json", parameters: [whole("a", "q")], post: { parameters: [whole("c", "o")], ...says("Made", 201) } } }, { "x.json": { parameters: [whole("b", "z")], get: says("Got") } });
+    assert.deepEqual([ask("GET", "/p", "q=1"), ask("GET", "/p", "z=1"), ask("POST", "/p", "o=1"), ask("POST", "/p", "q=1")], [200, 422, 201, 422]);
+  });
+
   it("is the same in test cases, traffic and the documentation", async () => {
     const graph = await graphOf(paths, { "x.json": x }, { webhooks: { sent: { $ref: "x.json", post: says("Sent") } } });
     const cases = openapiPack.cases!(graph, "3.2.0", 1).operations;

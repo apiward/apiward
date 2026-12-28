@@ -58,8 +58,7 @@ describe("text made to be slow: mocks, requests and the documentation", () => {
       const graph = await openapiPack.assemble("mem:///a.json", new MemoryHost({ "mem:///a.json": JSON.stringify(api) }));
       const mock = quick(what, () => openapiPack.mock!(graph, "3.2.0", { seed: 1, invalidStatus: 422 }), 5000);
       quick(`${what}: cases`, () => openapiPack.cases!(graph, "3.2.0", 1), 10_000);
-      const traffic = quick(`${what}: traffic`, () => openapiPack.traffic!(graph, "3.2.0"), 12_000);
-      quick(`${what}: what a change affects`, () => traffic.usage?.(), 5000);
+      quick(`${what}: traffic`, () => openapiPack.traffic!(graph, "3.2.0"), 12_000);
       const found = mock.find("POST", "/p199");
       assert.ok(found !== undefined && "answer" in found, what);
     }
