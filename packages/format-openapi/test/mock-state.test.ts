@@ -948,6 +948,28 @@ describe("mock with state: requests that are sent again", () => {
     }
   });
 
+  it("are refused with the reason in the contract's own answer, instead of a made up text", async () => {
+    const schema = { type: "object", required: ["detail"], properties: { status: { type: "integer" }, detail: { type: "string" } } };
+    const problem = (example?: object) => ({ content: { "application/json": { schema, ...(example !== undefined ? { example } : {}) } } });
+    const ask = async (example?: object) => {
+      const responses = { ...PATHS["/orders"].post.responses, 422: { description: "Used", ...problem(example) } };
+      const at = paths([KEY], { responses });
+      const one = at["/orders/{orderId}"];
+      const { call } = await mockOf({ ...at, "/orders/{orderId}": { ...one, get: { ...one.get, responses: { ...one.get.responses, 404: { description: "None", ...problem(example) } } } } });
+      call("POST", "/orders", send, { "idempotency-key": "a" });
+      const used = call("POST", "/orders", { product: "desk" }, { "idempotency-key": "a" });
+      const gone = call("GET", "/orders/nope");
+      assert.deepEqual([used.headers["x-mock-issues"], gone.headers["x-mock-issues"]], [undefined, undefined], "nothing is wrong in the request itself");
+      return [used.json, gone.json];
+    };
+    const used = { status: 422, detail: 'another request had the same "Idempotency-Key", and only the same request can have it again' };
+    const [first, gone] = await ask();
+    assert.deepEqual([first.detail, gone.detail], [used.detail, "the session has no such resource"]);
+    // The example of a 404 is about just that, and one of a 422 is about any mistake
+    const example = { status: 404, detail: "No such order" };
+    assert.deepEqual(await ask(example), [used, example]);
+  });
+
   it("can have the key in the query or the body, but only if the contract has it", async () => {
     const count = async (at: object, query: string, body: object, headers: Record<string, string> = {}) => {
       const { call } = await mockOf(at);

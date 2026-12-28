@@ -52,9 +52,11 @@ export function wantedBy(request: MockRequest, reserved: readonly string[]): Wan
 
 /** Why a request is refused. */
 export interface Refusal {
-  /** The first one is the text of the answer. */
+  /** What is wrong in the request. None if it is right, but not possible now. */
   readonly issues: readonly MockIssue[];
   readonly title: string;
+  /** The text of the answer. Default: the first issue. */
+  readonly detail?: string;
 }
 
 interface More {
@@ -108,7 +110,11 @@ export class Responses {
 
   /** The contract's own error about a resource or a key, or a problem. */
   error(request: MockRequest, status: 404 | 409 | 422, title: string, reason: string): MockAnswer {
-    const own = this.hasError(status) ? this.answer(request, { code: status, dynamic: false }, { anyType: true }) : undefined;
+    const refusal: Refusal = { title, issues: [], detail: reason };
+    const make = (more: More) => (this.hasError(status) ? this.answer(request, { code: status, dynamic: false }, { anyType: true, ...more }) : undefined);
+    // An example of a 404 or 409 says it in the contract's own words. One of a 422 is about other mistakes
+    const example = status === 422 ? undefined : make({});
+    const own = example?.source === "example" ? example : make({ refusal });
     if (own?.status !== status || own.reason !== undefined) return problem(status, title, reason);
     const { source: _, ...rest } = own;
     return { ...rest, reason };
@@ -266,8 +272,8 @@ export class Responses {
     return made.errors.length === 0 || isUnchecked(made.errors) ? made : schemas.together(() => this.generate(schema, wanted, like));
   }
 
-  private explanation(status: number, { issues, title }: Refusal) {
-    return { title, status, detail: issues[0]?.message ?? title, issues };
+  private explanation(status: number, { issues, title, detail }: Refusal) {
+    return { title, status, detail: detail ?? issues[0]?.message ?? title, ...(issues.length > 0 ? { issues } : {}) };
   }
 
   /** Puts what is wrong in the body, as far as its schema allows. */
@@ -285,7 +291,7 @@ export class Responses {
         ];
       }),
       (v) => (typeof v["status"] === "number" ? { ...v, status } : v),
-      (v) => ({ ...v, issues: refusal.issues }),
+      (v) => (refusal.issues.length > 0 ? { ...v, issues: refusal.issues } : v),
     ];
     const all = edits.reduce((v, edit) => edit(v), value);
     if (valid(all)) return { value: all, told: true };
@@ -391,6 +397,7 @@ const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
 const LONGEST_HEADER = 4000;
 
 function issuesHeader(issues: readonly MockIssue[]): Record<string, string> {
+  if (issues.length === 0) return {};
   const parts: string[] = [];
   let length = 2;
   const written = (issue: object) => JSON.stringify(issue).replace(/[^\x20-\x7e]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
