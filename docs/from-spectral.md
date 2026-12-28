@@ -55,7 +55,7 @@ Wrote spectral-rules/apiward-pack.yaml
   ✖ 4 not imported (also listed in the file):
       overrides: 1 entry for single files or places; use rules: under an API, or waivers, in .apiward.yaml
       …
-      own-fn: uses the JavaScript function mine; write it as a JavaScript rule (docs/rules.md, Tier 3)
+      own-fn: uses the JavaScript function mine; write the rule in TypeScript or JavaScript: https://github.com/apiward/apiward/blob/main/docs/rules.md#rules-in-typescript
   …
 Wrote .apiward.yaml with 1 API
 Next: apiward check

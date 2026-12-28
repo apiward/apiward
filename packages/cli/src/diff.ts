@@ -27,7 +27,7 @@ import {
   type UsageSummary,
 } from "@apiward/engine";
 import { GitFiles } from "./git-files.ts";
-import { ConfigProblem, expandGlobs, skipsFor } from "./project.ts";
+import { ConfigProblem, noSuchApi, expandGlobs, skipsFor } from "./project.ts";
 
 const execFileAsync = promisify(execFile);
 
@@ -243,7 +243,7 @@ export async function diffProject(
   const baseApis = await apisAtBase(config, base);
   // A misspelled name must not look like an API without changes. One that is gone is still known at the base
   const unknown = only.filter((id) => ![...config.apis, ...baseApis].some((a) => a.id === id));
-  if (unknown.length > 0) throw new ConfigProblem(unknown.map((id) => ({ uri: config.uri, pointer: "/apis", message: `no API named "${id}" in ${config.uri}` })));
+  if (unknown.length > 0) throw noSuchApi(config, unknown);
 
   const work: (ApiDiff | Pair)[] = [];
   for (const api of config.apis.filter(selected)) {

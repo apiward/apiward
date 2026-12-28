@@ -96,7 +96,7 @@ export function compileRules(defs: Readonly<Record<string, unknown>> | Node, opt
         continue;
       }
       if (LOCKED.test(id) && (sev === "off" || (isRecord(sev) && Object.values(sev).includes("off")))) {
-        err([], "spec-compliance rules can't be turned off; waive a single issue instead (docs/configuration.md, Waivers)");
+        err([], "spec-compliance rules can't be turned off; waive a single issue instead: https://github.com/apiward/apiward/blob/main/docs/configuration.md#waivers");
         continue;
       }
       overrides.set(id, sev as SeveritySetting);
@@ -134,8 +134,8 @@ function compileOne(
 
   for (const k of Object.keys(d)) {
     if (RULE_KEYS.has(k)) continue;
-    if (k === "when" || k === "assert") fail([k], `Tier 2 expressions ("${k}") are not available yet; use given + then, or a Tier 3 rule`);
-    else if (k === "function" || k === "scope") fail([k], `"${k}" (project/lineage-scoped rules) is not available yet`);
+    if (k === "when" || k === "assert") fail([k], `"${k}" is not available yet; use given and then, or write the rule in TypeScript: https://github.com/apiward/apiward/blob/main/docs/rules.md#rules-in-typescript`);
+    else if (k === "function" || k === "scope") fail([k], `"${k}" is not available yet`);
     else if (k === "documentationUrl") fail([k], 'use "docs" for the documentation URL');
     else fail([k], `unknown field "${k}"`);
   }

@@ -185,7 +185,7 @@ describe("custom rules: compiling definitions", () => {
     assert.match(text, /"apiward\/" namespace is reserved/);
     assert.match(text, /"match" is not a valid regular expression/);
     assert.match(text, /severity must be one of/);
-    assert.match(text, /Tier 2 expressions \("assert"\)/);
+    assert.match(text, /"assert" is not available yet; use given and then, or write the rule in TypeScript: https:/);
     assert.match(text, /"~" is only allowed at the end/);
     assert.equal(res.rules.length, 0);
   });

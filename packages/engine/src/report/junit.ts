@@ -22,6 +22,8 @@ export interface JunitSuite {
 export interface JunitOptions {
   /** Whether an issue makes the run fail, so that the report agrees with the exit code. */
   readonly fails?: (issue: Issue) => boolean;
+  /** The command that made the report. Default: "apiward check". */
+  readonly name?: string;
   /** How to show a file. Default: its URI. */
   readonly relativize?: (uri: string) => string;
 }
@@ -31,7 +33,7 @@ export function formatJunit(result: CheckResult, options: JunitOptions = {}): st
   const fails = options.fails ?? ((i: Issue) => i.severity === "error" && i.suppressed === undefined);
   const show = options.relativize ?? ((uri: string) => uri);
   return junitXml(
-    "apiward check",
+    options.name ?? "apiward check",
     result.apis.map((a) => ({
       name: a.api,
       cases: [

@@ -484,7 +484,7 @@ async function runCheck(files: string[], opts: CheckFlags): Promise<number> {
       : format === "sarif"
         ? formatSarif(result, { toolVersion: VERSION, root, configWarnings: warnings })
         : format === "junit"
-          ? junitReport(result, root, config)
+          ? junitReport("check", result, root, config)
           : textReport(result, opts) + gateReport(result, config);
 
   // The report as text has the waivers of the descriptions
@@ -530,9 +530,10 @@ function failuresOf(config: ProjectConfig | undefined, a: CheckResult["apis"][nu
 }
 
 /** What fails in it is what makes the exit code 1. */
-function junitReport(result: CheckResult, root: string, config: ProjectConfig | undefined): string {
+function junitReport(command: "check" | "verify", result: CheckResult, root: string, config: ProjectConfig | undefined): string {
   const mandatory = new Set(result.apis.flatMap((a) => (failuresOf(config, a) ?? []).flatMap((f) => f.issues)));
   return formatJunit(result, {
+    name: `apiward ${command}`,
     fails: (i) => (gateFor(config, i.api) === undefined ? i.severity === "error" && i.suppressed === undefined : mandatory.has(i)),
     relativize: (uri) => displayPath(uri, fileURLToPath(root)),
   });
@@ -805,7 +806,7 @@ async function runVerify(files: string[], opts: CheckFlags): Promise<number> {
       : format === "sarif"
         ? formatSarif(result, { toolVersion: VERSION, root })
         : format === "junit"
-          ? junitReport(result, root, config)
+          ? junitReport("verify", result, root, config)
           : `${textReport(result, opts)}${gateReport(result, config)}\n${trafficText(traffic)}`;
   if (opts.output !== undefined) await writeFile(resolve(process.cwd(), opts.output), report);
   else process.stdout.write(report);

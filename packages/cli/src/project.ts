@@ -67,6 +67,13 @@ export class ConfigProblem extends Error {
   }
 }
 
+/** For names that aren't in the config. Says which ones are. */
+export function noSuchApi(config: ProjectConfig, names: readonly string[]): ConfigProblem {
+  const ids = config.apis.map((a) => a.id);
+  const has = ids.length === 0 ? "it has none" : `it has ${ids.slice(0, 10).join(", ")}${ids.length > 10 ? ` and ${ids.length - 10} more` : ""}`;
+  return new ConfigProblem(names.map((id) => ({ uri: config.uri, pointer: "/apis", message: `no API named "${id}"; ${has}` })));
+}
+
 /** Find `.apiward.yaml|.yml|.json` in `dir` or its parents. */
 export function findConfig(dir: string): string | undefined {
   let cur = dir;
@@ -125,7 +132,7 @@ export async function prepareProject(
   const errors: ConfigError[] = [...(packSet?.errors ?? [])];
   const unknown = only.filter((id) => !config.apis.some((a) => a.id === id));
   if (unknown.length > 0) {
-    throw new ConfigProblem(unknown.map((id) => ({ uri: config.uri, pointer: "/apis", message: `no API named "${id}" in ${config.uri}` })));
+    throw noSuchApi(config, unknown);
   }
   const selected = config.apis.filter((a) => only.length === 0 || only.includes(a.id));
 
