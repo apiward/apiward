@@ -20,9 +20,15 @@ describe("the homepage", () => {
       if (guide !== undefined) assert.ok(existsSync(fileURLToPath(new URL(`../../${guide}`, import.meta.url))), href);
     }
     const forward = readFileSync(new URL("../../packages/web/forward.js", import.meta.url), "utf8");
-    const from = (search: string, hash = "") => {
+    const from = (search: string, hash = "", pasted?: string) => {
       let to: string | undefined;
-      runInNewContext(forward, { location: { search, hash, replace: (x: string) => (to = x) } });
+      const location = { search, hash, replace: (x: string) => (to = x) };
+      runInNewContext(forward, { location, addEventListener: (type: string, listener: () => void) => {
+        assert.equal(type, "hashchange");
+        if (pasted === undefined) return;
+        location.hash = pasted;
+        listener();
+      } });
       return to;
     };
     assert.equal(from("", "#s=abc_-"), "playground/#s=abc_-");
@@ -31,6 +37,7 @@ describe("the homepage", () => {
     assert.equal(from("?sample=orders&view=docs&op=POST+/orders"), "playground/?sample=orders&view=docs&op=POST+/orders");
     assert.equal(from(""), undefined);
     assert.equal(from("?utm_source=x", "#content"), undefined);
+    assert.equal(from("", "", "#s=abc"), "playground/#s=abc", "pasted into a tab with the homepage");
   });
 });
 
