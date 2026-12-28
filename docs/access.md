@@ -2,10 +2,12 @@
 
 `apiward access` lists what each operation of an OpenAPI description needs: which are public, and which security schemes and scopes the others ask for. An operation can have its own `security`, or that of the whole API. The list has the result, so you don't have to work it out.
 
+With `--base`, it also shows what a change opened. `apiward diff` doesn't fail for that: an operation that needs no credentials any more breaks no client.
+
 ```bash
 npx apiward access openapi.yaml                     # one file
 npx apiward access --base origin/main               # the APIs in .apiward.yaml, and what changed
-npx apiward access --format json --output access.json   # for a gateway or a review tool
+npx apiward access --format json --output access.json   # for scripts
 ```
 
 ```
@@ -29,7 +31,7 @@ It reads the contract only. Whether the API really refuses a request without cre
 
 ## What the words mean
 
-| In text | `access` in JSON | |
+| In text | `access` in JSON | Meaning |
 |---|---|---|
 | `public` | `public` | The contract says that no credentials are needed: `security: []` |
 | `public, or with …` | `optional` | It works without credentials, and with them |
@@ -43,19 +45,22 @@ Public isn't wrong, so the exit code doesn't depend on it. Compare the list with
 With `access` in `.apiward.yaml`, `apiward check` reports each operation that asks for less than it should, as `apiward/access-policy`. You choose the names of the classes:
 
 ```yaml
+# .apiward.yaml
 access:
   open:  { paths: [/health, "/items/**"], methods: [GET], needs: nothing }
   admin: { tags: [admin], needs: [{ oauth: [admin] }] }
   rest:  { needs: credentials }
 ```
 
-```
-✖ GET /users is "rest" in the access policy, which needs credentials, but it is public
+Here, `GET /items` may be public, and everything else needs credentials. If somebody makes `GET /orders` public:
+
+```text
+openapi.yaml:9:37  error  GET /orders is "rest" in the access policy, which needs credentials, but it is public  apiward/access-policy
 ```
 
 The first class that fits an operation counts, so begin with the special ones. An operation that fits none is reported too: end with a class without filters, or leave it out to decide about each new operation.
 
-| Field | |
+| Field | What it takes |
 |---|---|
 | `paths` | As in the description, without the path of the server. `*` stands for one part of a path or for some of it, `**` for any number of parts: `/admin/**` is `/admin` and all below. The names of parameters don't matter: `/orders/{id}` is `/orders/{orderId}` too |
 | `methods` | Such as `[GET, HEAD]`. Left out: all |
@@ -63,9 +68,15 @@ The first class that fits an operation counts, so begin with the special ones. A
 | `apis` | Names of APIs in the config, such as `[shop, "*-internal"]`. A request to [`apiward serve`](service.md) has to have `api` then |
 | `needs` | `nothing`: it may be public, and doesn't have to be. `credentials`: any, but not optional. Or a list like `security` in OpenAPI, with the names of the schemes |
 
-All filters of a class have to fit. With `needs: [{ oauth: [admin] }, { key: [], mtls: [] }]`, each way that the operation offers has to have the scope `admin` of `oauth`, or both `key` and `mtls`. It can ask for more.
+All filters of a class have to fit.
 
-It is an error like any other: `rules:` can make it a warning, a [waiver](configuration.md#waivers) can accept one operation (or a path, if it has a `$ref` to its operations), and with a [gate](configuration.md) it has to be in `mandatory` to fail. The policy is for all OpenAPI descriptions of the config, whatever [rule set](configuration.md#rule-sets) they use.
+With `needs: [{ oauth: [admin] }, { key: [], mtls: [] }]`, each way that the operation offers has to have the scope `admin` of `oauth`, or both `key` and `mtls`. It can ask for more.
+
+The policy is for all OpenAPI descriptions of the config, whatever [rule set](configuration.md#rule-sets) they use. It is an error like any other:
+
+- `rules:` can make it a warning.
+- A [waiver](configuration.md#waivers) can accept one operation, or a path if it has a `$ref` to its operations.
+- With a [gate](service.md#decide-what-is-mandatory), it has to be in `mandatory` to fail.
 
 ## What changed
 

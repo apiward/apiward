@@ -7,15 +7,27 @@ Examples are often copied from real requests. That way an API key, a password or
 extends: [apiward:recommended, apiward:secrets]
 ```
 
-```
+Then run `npx apiward check`:
+
+```text
 openapi.yaml
   openapi.yaml:8:56  error  This looks like a token in the query of a URL  secrets/url-credentials
 ```
 
+A known token, a private key and credentials in a URL are errors, and fail the command. A [JWT](#secretsjwt) and an [`Authorization` value](#secretsauthorization-header) are warnings. To let them fail too:
+
+```yaml
+rules:
+  secrets/jwt: error
+  secrets/authorization-header: error
+```
+
 To see it at work, open the sample **Couriers** in the [playground](https://apiward.github.io/apiward/playground/).
 
+## What it looks at
+
 - **It looks at every value and name in every file of the API:** examples, defaults, enums, server URLs, descriptions, extensions, GraphQL directives, and also parts that nothing refers to and [decK files](kong.md#plugins-in-a-file-of-their-own). It doesn't look at comments.
-- **A finding never shows the value.** You get the place and the kind, such as "a GitHub personal access token (ghp_…)". The fingerprint is made of the same two, so a baseline has nothing that can be guessed. If a name is a credential, the finding points to the object that it is in, and so do findings below that name. Several of a kind in the same place are numbered. With `--trace`, operations and references that have a credential in a name are left out and only counted.
+- **A finding never shows the value.** You get the place and the kind, such as "a GitHub personal access token (ghp_…)". A baseline has nothing from which the value can be guessed. If a name is a credential, the finding points to the object that it is in, and so do findings below that name. With `--trace`, operations and references that have a credential in a name are left out and only counted.
 - **Nothing leaves your computer.** Apiward doesn't try out what it finds, so it can't tell whether a token still works.
 
 Only these rules hide the value. Others can quote an example that they are about, and so can `apiward diff` for a default that changed.
@@ -25,7 +37,9 @@ Only these rules hide the value. Others can quote an example that they are about
 1. **Revoke the credential** or change the password. Removing it from the file isn't enough: it stays in the history of git, and in every copy.
 2. **Write a placeholder:** `<token>`, `YOUR_API_KEY`, `${TOKEN}`, `xxxx` or `***`. None of them is reported.
 
-If it is only an example that looks real, make it look like one. If you can't, [waive it](configuration.md#waivers). A baseline is for the place, the kind and how many there are: one more of the same kind is reported, but another token instead of the old one isn't. A waiver accepts all in its place. So don't put a real credential in either.
+If it is only an example that looks real, make it look like one. If you can't, [waive it](configuration.md#waivers).
+
+**Don't accept a real credential** with a waiver or a baseline. A waiver accepts everything in its place, also the next token. A baseline knows the place, the kind and how many there are, so another token instead of the old one isn't reported.
 
 ## Rules
 
@@ -33,7 +47,7 @@ If it is only an example that looks real, make it look like one. If you can't, [
 
 Tokens that begin with a prefix of their vendor:
 
-| | |
+| Vendors | Tokens |
 |---|---|
 | Clouds | AWS access key IDs (`AKIA`), Google API keys (`AIza`), Azure Storage account keys, DigitalOcean (`dop_v1_`, `doo_v1_`, `dor_v1_`) |
 | Code | GitHub (`ghp_`, `github_pat_`, `gho_`, `ghu_`, `ghs_`, `ghr_`), GitLab (`glpat-` and its other prefixes), npm (`npm_`), PyPI (`pypi-`) |
