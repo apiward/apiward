@@ -91,7 +91,7 @@ class Guide {
         const from = i;
         until((/^`+/.exec(line) as RegExpExecArray)[0]);
         plain.push(...lines.slice(from, i + 1));
-      } else if (!/^<!--.*-->$/.test(line)) plain.push(line);
+      } else if (!(line.startsWith("<!--") && line.endsWith("-->"))) plain.push(line);
     }
     flush();
     return out.filter((s) => s !== "").join("\n");

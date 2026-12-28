@@ -38,11 +38,20 @@ interface Arrow {
   isBoth: boolean;
 }
 
+/** The arrow at the start of a text, with what is written on it: `-->`, `-- no -->`, `-.->` or `-. "why" .->`. */
+function arrowOf(text: string): { readonly text: string | undefined; readonly isDotted: boolean; readonly rest: string } | undefined {
+  for (const [plain, start, end, isDotted] of [["-->", "-- ", " -->", false], ["-.->", '-. "', '" .->', true]] as const) {
+    if (text.startsWith(plain)) return { text: undefined, isDotted, rest: text.slice(plain.length).trimStart() };
+    const to = text.startsWith(start) ? text.indexOf(end, start.length) : -1;
+    if (to !== -1) return { text: text.slice(start.length, to).trim(), isDotted, rest: text.slice(to + end.length).trimStart() };
+  }
+  return undefined;
+}
+
 function flowchart(lines: readonly string[]): string {
   const steps = new Map<string, Step>();
   const arrows: Arrow[] = [];
   const NODE = /^(\w+)(?:\["([^"]+)"\]|\{"([^"]+)"\})?/;
-  const ARROW = /^\s*(?:(-->)|(-\.->)|--\s+([^-]+?)\s+-->|-\.\s+"([^"]+)"\s+\.->)\s*/;
   for (const line of lines) {
     const node = (text: string): [string, string] => {
       const m = NODE.exec(text);
@@ -55,12 +64,12 @@ function flowchart(lines: readonly string[]): string {
     };
     let [from, rest] = node(line);
     while (rest.trim() !== "") {
-      const m = ARROW.exec(rest);
-      if (m === null) throw new Error(`A diagram has a line that can't be drawn: ${line}`);
-      const [to, left] = node(rest.slice(m[0].length));
+      const arrow = arrowOf(rest.trimStart());
+      if (arrow === undefined) throw new Error(`A diagram has a line that can't be drawn: ${line}`);
+      const [to, left] = node(arrow.rest);
       const back = arrows.find((a) => a.from === to && a.to === from);
       if (back !== undefined) back.isBoth = true;
-      else arrows.push({ from, to, text: m[3] ?? m[4], isDotted: m[2] !== undefined || m[4] !== undefined, isBoth: false });
+      else arrows.push({ from, to, text: arrow.text, isDotted: arrow.isDotted, isBoth: false });
       [from, rest] = [to, left];
     }
   }
