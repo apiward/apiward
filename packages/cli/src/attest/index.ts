@@ -11,7 +11,7 @@ import { BREAKING_CHANGES, comparesMandatory, gatedExitCode, gateFor, trafficRul
 import { NodeHost } from "../node-host.ts";
 import { LOCK_FILE } from "../packs.ts";
 import { startOf } from "../project.ts";
-import { checkViews, notesOf, prepare, today, unusableWaivers, VERSION, type View } from "../runner.ts";
+import { checkViews, notesOf, prepare, today, waiverNotes, VERSION, type View } from "../runner.ts";
 import { filesMatching, patternsFit, portablePattern } from "./patterns.ts";
 import { sourceOf } from "./source.ts";
 import { parseManifest, policyDigest, sha256, type AttestedApi, type ChangeSummary, type FileHash, type Manifest, type Policy } from "./manifest.ts";
@@ -91,7 +91,7 @@ export async function attest(load: () => Promise<ProjectConfig>, options: { read
       if (api === undefined) throw new Error(`${spec.id} was not checked`);
       const version = versionOf(graph);
       checked.push({ spec, result: api, remote, files, ...(version !== undefined ? { version } : {}) });
-      notes.push(...unusableWaivers(result));
+      notes.push(...waiverNotes(result, config.root));
       const code = gatedExitCode(result, config);
       exitCode = Math.max(exitCode, code);
       if (code === 3) failures.push(`${spec.id} can't be checked: ${api.toolErrors.join("; ")}`);

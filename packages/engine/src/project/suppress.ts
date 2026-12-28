@@ -318,15 +318,19 @@ export function applyWaivers(
   const uriOf = new Map(waivers.map((w) => [w, w.file === undefined ? undefined : resolveUri(files.root ?? w.source, w.file)]));
   const used = new Set<Waiver>();
   const expired = new Set<Waiver>();
+  const matched = new Set<Waiver>();
   const out = issues.map((i) => {
     if (i.suppressed !== undefined) return i;
+    // Of no interest if another one, such as its successor, waives the issue
+    const over: Waiver[] = [];
     for (const w of waivers) {
       if ((w.rule !== i.ruleId && nameOf(w.rule) !== nameOf(i.ruleId)) || (w.api !== undefined && w.api !== i.api)) continue;
       if (w.file === undefined ? files.companions?.has(i.location.uri) : uriOf.get(w) !== i.location.uri) continue;
       const p = i.location.pointer;
       if (!(p === w.pointer || p.startsWith(w.pointer === "" ? "/" : `${w.pointer}/`))) continue;
       if (w.expires !== undefined && w.expires < today) {
-        expired.add(w);
+        matched.add(w);
+        over.push(w);
         continue;
       }
       used.add(w);
@@ -339,9 +343,10 @@ export function applyWaivers(
       };
       return { ...i, suppressed: s };
     }
+    for (const w of over) expired.add(w);
     return i;
   });
-  return { issues: out, expired: [...expired], unused: waivers.filter((w) => !used.has(w) && !expired.has(w)) };
+  return { issues: out, expired: [...expired], unused: waivers.filter((w) => !used.has(w) && !matched.has(w)) };
 }
 
 function cmp(a: string, b: string): number {
