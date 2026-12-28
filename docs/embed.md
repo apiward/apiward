@@ -2,7 +2,7 @@
 
 Apiward shows an API as documentation in three panels: the operations, what one of them does, and a form that tries it against a mock. It is one file without dependencies, for Swagger 2.0 and OpenAPI 3.0, 3.1 and 3.2.
 
-To see it with your API first, open a description in the [playground](https://apiward.github.io/apiward/?sample=coffee&view=docs) and choose **Docs**, or play with the examples there. **Share link** gives a link to the operation that is open.
+To see it with your API first, open a description in the [playground](https://apiward.github.io/apiward/playground/?sample=coffee&view=docs) and choose **Docs**, or play with the examples there. **Share link** gives a link to the operation that is open.
 
 For a finished page, see the [live example](https://apiward.github.io/apiward-demo/). It is [one HTML file](https://github.com/apiward/apiward-demo/blob/main/index.html), with two versions and a guide, and is published [when the checks pass](https://github.com/apiward/apiward-demo/blob/main/.github/workflows/docs.yml).
 
@@ -222,7 +222,7 @@ For links that name the version too, use this script in [a page of its own](#a-p
 </script>
 ```
 
-Try it in the [playground](https://apiward.github.io/apiward/?sample=versions&view=docs), with the two versions of a small API.
+Try it in the [playground](https://apiward.github.io/apiward/playground/?sample=versions&view=docs), with the two versions of a small API.
 
 ## A collection for Postman or Bruno
 

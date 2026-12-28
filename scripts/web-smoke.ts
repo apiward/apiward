@@ -26,7 +26,8 @@ if (arg("--url") === undefined && !existsSync(join(SITE, "index.html"))) throw n
 // ---- static server ----
 let broken = false; // leave out a file of the engine
 const { server, origin: here } = await serve((path) => (broken && path.endsWith("/engine/src/index.js") ? undefined : inFolder(SITE, path)));
-const origin = (arg("--url") ?? here).replace(/\/$/, "");
+const site = (arg("--url") ?? here).replace(/\/$/, "");
+const origin = `${site}/playground`;
 const { page: s, evaluate, callWith, errors, close } = await openChrome(arg("--chrome"));
 const waitFor = async (expression: string, what: string, ms = 20_000) => {
   const end = Date.now() + ms;
@@ -340,6 +341,7 @@ paths:
   })`);
   const apart = phone.panes.every(([top = 0], i) => i === 0 || top >= (phone.panes[i - 1]?.[1] ?? 0));
   expect(phone.panes.length === 3 && apart && phone.first[0] === phone.first[1] && phone.wide.length === 0, "shows everything below each other on a phone", JSON.stringify(phone));
+  expect(await evaluate<boolean>("(e => { const r = e.getBoundingClientRect(); return r.width > 10 && document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === e; })(document.querySelector('.brand .home .logo'))"), "the logo leads to the homepage on a phone too");
   await shot("1-phone");
   const top = await evaluate<{ rows: number; rules: number }>("(() => { const seen = [...document.querySelectorAll('.topbar button, .topbar select')].map((e) => e.getBoundingClientRect()).filter((b) => b.width > 1); return { rows: new Set(seen.map((b) => Math.round((b.top + b.height / 2) / 12))).size, rules: document.getElementById('ruleset').getBoundingClientRect().width }; })()");
   expect(top.rows <= 2 && top.rules > 200, "on a phone, the header has two rows at most, and the rules can be read", JSON.stringify(top));
@@ -505,7 +507,7 @@ paths:
   expect(await evaluate<boolean>("document.getElementById('tab-changes').hidden && document.getElementById('tab-problems').getAttribute('aria-selected') === 'true'"), "checking hides the comparison");
   await evaluate("document.getElementById('mode-compare').click()");
   await waitFor(`${tab} === 'Breaking changes (4)'`, "the comparison to come back");
-  await s("Page.navigate", { url: `${origin}/?sample=changes` });
+  await s("Page.navigate", { url: `${site}/?sample=changes` }); // the playground's address until 0.62.2: the homepage passes it on
   await waitFor(`${tab} === 'Breaking changes (4)'`, "a link to the example");
   expect(true, "a link can open the example");
   await s("Page.navigate", { url: "about:blank" });

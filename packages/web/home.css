@@ -1,0 +1,13 @@
+/* The homepage, on top of manual.css. */
+.home { max-width: 1040px; margin: 0 auto; padding: 48px 24px; }
+.hero { max-width: 760px; }
+.hero h1 { font-size: clamp(28px, 5vw, 42px); line-height: 1.2; text-wrap: balance; }
+.actions { display: flex; flex-wrap: wrap; gap: 12px; margin: 0 0 28px; }
+.button { padding: 9px 18px; border: 1px solid var(--border); border-radius: 6px; font-weight: 600; }
+.button.primary { background: var(--accent); border-color: var(--accent); color: light-dark(#fff, #10131a); }
+.picture { display: block; margin-top: 32px; }
+.picture img { display: block; width: 100%; height: auto; border: 1px solid var(--border); border-radius: 8px; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; margin: 0; padding: 0; list-style: none; }
+.cards li { padding: 16px 18px; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; }
+.cards a { font-weight: 600; }
+.cards p { margin: 4px 0 0; color: var(--muted); font-size: 15px; }

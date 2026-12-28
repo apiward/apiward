@@ -29,14 +29,14 @@ Then check your own: `npx apiward check openapi.yaml` says what is wrong and wha
 - **It says what to do.** Each issue names its line, why it matters and the rule behind it. Each breaking change comes with a way to avoid it.
 - **Free and private.** Open source with no runtime dependencies. No account, and your files stay on your machine.
 
-**[Try it in your browser →](https://apiward.github.io/apiward/)** Drop a spec or a whole repo folder, paste one, or open one by URL. It runs entirely on the page; nothing is uploaded.
+**[Try it in your browser →](https://apiward.github.io/apiward/playground/)** Drop a spec or a whole repo folder, paste one, or open one by URL. It runs entirely on the page; nothing is uploaded.
 
-<a href="https://apiward.github.io/apiward/?sample=changes"><picture>
+<a href="https://apiward.github.io/apiward/playground/?sample=changes"><picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/apiward/apiward/main/docs/images/playground-dark.png">
   <img src="https://raw.githubusercontent.com/apiward/apiward/main/docs/images/playground-light.png" alt="The playground compares two versions of a bookshop API and lists four breaking changes, each linked to its line and with advice on how to avoid it">
 </picture></a>
 
-*What would break your clients? [Open this example](https://apiward.github.io/apiward/?sample=changes).*
+*What would break your clients? [Open this example](https://apiward.github.io/apiward/playground/?sample=changes).*
 
 On GitHub, [the Action](action/README.md) runs both checks and [comments on the pull request](https://github.com/apiward/apiward-demo/pull/1). For [other CI systems](docs/ci.md), it is two commands.
 

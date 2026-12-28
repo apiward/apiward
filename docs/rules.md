@@ -25,7 +25,7 @@ rules:
 - **`then`** says what must be true of it.
 - **`message`** is what people see. **`why`** is printed below it, and **`howToFix`** says what to do about it.
 
-You can try rules live in the [playground](https://apiward.github.io/apiward/).
+You can try rules live in the [playground](https://apiward.github.io/apiward/playground/).
 
 ## Selecting: `given`
 

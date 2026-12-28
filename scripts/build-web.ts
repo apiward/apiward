@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Build the static web playground and the manual into build/site/ (GitHub Pages).
+ * Build the website (homepage, playground and manual) into build/site/ (GitHub Pages).
  *
  * No bundler: tsc emits ES modules the browser loads directly. `@apiward/*`
  * imports become relative paths and JSON imports become small JS modules, so
@@ -67,7 +67,10 @@ for (const json of jsonModules) {
 }
 
 // 2. Page, styles, samples.
-for (const css of ["app.css", "manual.css"]) cpSync(join(WEB, css), join(OUT, css));
+const FILES = ["app.css", "manual.css", "home.css", "forward.js"];
+const PICTURES = ["playground-light.png", "playground-dark.png"];
+for (const name of FILES) cpSync(join(WEB, name), join(OUT, name));
+for (const name of PICTURES) cpSync(join(ROOT, "docs", "images", name), join(OUT, name));
 // Each sample is one JSON bundle { path: text }: one request, and GitHub Pages
 // won't serve dotfiles such as .apiward.yaml.
 mkdirSync(join(OUT, "samples"), { recursive: true });
@@ -87,13 +90,19 @@ const hash = createHash("sha256");
 for (const f of walk(OUT).sort()) hash.update(`${relative(OUT, f)}\0`).update(readFileSync(f)).update("\0");
 const folder = `v-${hash.digest("hex").slice(0, 12)}`;
 mkdirSync(join(OUT, folder));
-for (const name of ["js", "samples", "app.css", "manual.css"]) renameSync(join(OUT, name), join(OUT, folder, name));
-let page = readFileSync(join(WEB, "index.html"), "utf8").replace('content="dev"', `content="${version}"`);
-for (const path of ["js/web/src/app.js", "app.css"]) {
-  if (!page.includes(`="${path}"`)) throw new Error(`index.html doesn't load ${path}`);
-  page = page.replace(`="${path}"`, `="${folder}/${path}"`);
+for (const name of ["js", "samples", ...FILES, ...PICTURES]) renameSync(join(OUT, name), join(OUT, folder, name));
+/** A page with the addresses of its files in that folder. `up` leads from the page to the root. */
+function pageOf(source: string, up: string, paths: readonly string[]): string {
+  let page = readFileSync(join(WEB, source), "utf8").replace('content="dev"', `content="${version}"`);
+  for (const path of paths) {
+    if (!page.includes(`="${path}"`)) throw new Error(`${source} doesn't load ${path}`);
+    page = page.replace(`="${path}"`, `="${up}${folder}/${path}"`);
+  }
+  return page;
 }
-writeFileSync(join(OUT, "index.html"), page);
+writeFileSync(join(OUT, "index.html"), pageOf("home.html", "", ["manual.css", "home.css", "forward.js", ...PICTURES]));
+mkdirSync(join(OUT, "playground"));
+writeFileSync(join(OUT, "playground", "index.html"), pageOf("index.html", "../", ["js/web/src/app.js", "app.css"]));
 mkdirSync(join(OUT, "manual"));
 for (const [name, html] of manualPages(`../${folder}/manual.css`, version)) writeFileSync(join(OUT, "manual", name), html);
 writeFileSync(join(OUT, ".nojekyll"), "");

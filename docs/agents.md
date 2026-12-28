@@ -7,7 +7,7 @@ Many tools turn an OpenAPI description into tools for an AI agent: each operatio
 extends: [apiward:recommended, apiward:agents]
 ```
 
-To see them at work, open the sample **Tasks** in the [playground](https://apiward.github.io/apiward/).
+To see them at work, open the sample **Tasks** in the [playground](https://apiward.github.io/apiward/playground/).
 
 `apiward:recommended` already has two rules that matter here:
 
