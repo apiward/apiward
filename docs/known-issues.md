@@ -19,11 +19,6 @@ What doesn't work as it should in the newest version of Apiward, who it affects,
 - **Affects:** Swagger 2.0, if a path has a `$ref` to its operations and the `in: body` parameter next to it. The new file has no request body. The output says so: "The request body was removed from POST /p" ([#303](https://github.com/apiward/apiward/issues/303)).
 - **Until then:** move the parameter into the operation before you upgrade.
 
-### `apiward diff` doesn't say that a waiver has expired
-
-- **Affects:** a breaking change that was accepted in `.apiward/waivers.yaml` until a date. After that date it fails again, as it should, but nothing says why. For `apiward check`, a message does.
-- **Until then:** if an accepted change fails again, look at its `expires`.
-
 ### Some patterns with `\1` are only checked on very short texts
 
 - **Affects:** a `pattern` with a reference to a group and repeated parts, such as `^(['"]?)(\w+\s*)+\1$`. For an example such as `hello world foo`, a warning says that the pattern takes too long, although it wouldn't for this text. The same goes for the regular expressions of rule files. None of the 728 patterns in the public descriptions that we test with refers to a group ([#261](https://github.com/apiward/apiward/issues/261)).
@@ -42,6 +37,7 @@ If you use an older version, this is what an update corrects.
 
 | Fixed in | Issue | Found by |
 |---|---|---|
+| 0.62.4 | `apiward diff` didn't say why a change failed again after its waiver had expired | [#322](https://github.com/apiward/apiward/issues/322) |
 | 0.58.0 | `apiward diff` took several times as long for a chain of schemas that was twice as long, and ran out of memory if each had a change | [#260](https://github.com/apiward/apiward/issues/260) |
 | 0.58.0 | `apiward check` took a minute for 5,000 findings below a name with 100,000 characters | [#260](https://github.com/apiward/apiward/issues/260) |
 | 0.58.0 | `apiward diff` stopped with "Maximum call stack size exceeded" for a chain of 1,000 schemas under `not` or another condition | [#258](https://github.com/apiward/apiward/issues/258) |
