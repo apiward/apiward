@@ -135,4 +135,24 @@ paths:
       assert.ok(ms < 20_000, `${what}: ${ms.toFixed(0)} ms`);
     }
   });
+
+  it("path items with a $ref to each other and more next to it", async () => {
+    const n = 5000;
+    const each = (make: (i: number) => object) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`/p${i}/{id}`, make(i)]));
+    const responses = { 200: { description: "OK" } };
+    const query = (i: number) => ({ name: `q${i}`, in: "query", schema: { type: "string" } });
+    const shapes: Record<string, object> = {
+      "a chain": { paths: each((i) => (i === 0 ? { get: { responses } } : { $ref: `#/paths/~1p${i - 1}~1{id}`, parameters: [query(i)] })) },
+      "many operations behind them": { paths: each((i) => ({ $ref: "#/components/pathItems/x", parameters: [query(i)] })), components: { pathItems: { x: { additionalOperations: Object.fromEntries(Array.from({ length: n }, (_, i) => [`M${i}`, { responses }])) } } } },
+    };
+    for (const [what, api] of Object.entries(shapes)) {
+      const host = new MemoryHost({ "mem:///a.json": JSON.stringify({ openapi: "3.2.0", info: { title: "A", version: "1" }, ...api }) });
+      const start = cpuTime();
+      const { issues } = await check([{ id: "a", entry: "mem:///a.json" }], { host, packs: [openapiPack], optional: ["agents", "recommended"] });
+      const ms = cpuTime() - start;
+      if (process.env["SHOW"]) console.log(what, Math.round(ms));
+      assert.ok(ms < 10_000, `${what}: ${ms.toFixed(0)} ms`);
+      assert.ok(issues.some((i) => / paths weren't checked/.test(i.message)), what);
+    }
+  });
 });

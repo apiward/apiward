@@ -1,7 +1,8 @@
 /** What each operation takes as a tool of an AI agent: its name, texts and input schema, as compact JSON. */
 import { get, isArray, isObject, isString, type ApiGraph, type ApiTools, type Node, type RuleContext, type ToolSize } from "@apiward/engine";
 import { child, entries, follow, text, type Place } from "./kong/api.ts";
-import { familyOf, operationsOf } from "./types.ts";
+import { operationsOfParts, partsOf, partsWithContent } from "./path-item.ts";
+import { familyOf } from "./types.ts";
 
 /** Descriptions that take more steps than this aren't measured. Stripe's takes 225,000. */
 const MOST_STEPS = 3_000_000;
@@ -162,7 +163,7 @@ export function toolsOf(graph: ApiGraph, version: string): ApiTools | undefined 
     return all;
   };
 
-  const size = (o: Place, item: Place, name: string): number => {
+  const size = (o: Place, items: readonly Place[], name: string): number => {
     const about = [get(o.node, "summary"), get(o.node, "description")].flatMap((n) => (isString(n) && n.value !== "" ? [json(n)] : []));
     let n = `{"name":,"description":,"inputSchema":{"type":"object","properties":{}}}`.length + quoted(name) + (about.length === 0 ? 2 : about.length === 1 ? (about[0] ?? 2) : (about[0] ?? 2) + (about[1] ?? 2) + 2); // with "\\n\\n" between them, and one pair of quotes
     const used: Part[] = [];
@@ -180,9 +181,14 @@ export function toolsOf(graph: ApiGraph, version: string): ApiTools | undefined 
       else if (where !== undefined && where !== "cookie" && !(where === "header" && NOT_PARAMETERS.test(text(get(p.node, "name")) ?? ""))) add(parameter(p), text(get(p.node, "name")) ?? "", needed);
     };
     for (const p of own.values()) add1(p);
-    for (const [id, p] of parametersOf(item)) {
-      step();
-      if (!own.has(id)) add1(p);
+    const nearer = [own];
+    for (const item of items) {
+      const shared = parametersOf(item);
+      for (const [id, p] of shared) {
+        step(nearer.length);
+        if (!nearer.some((list) => list.has(id))) add1(p);
+      }
+      nearer.push(shared);
     }
     const request = family === "2.0" ? undefined : child(o, "requestBody");
     if (request !== undefined) {
@@ -214,15 +220,24 @@ export function toolsOf(graph: ApiGraph, version: string): ApiTools | undefined 
     const seen = new Set<Node>();
     for (const e of entries(paths?.node)) {
       if (paths === undefined || !e.key.startsWith("/")) continue;
-      const item = target({ doc: paths.doc, pointer: [...paths.pointer, e.key], node: e.value });
-      if (seen.has(item.node)) continue; // another path with the same operations
-      seen.add(item.node);
-      for (const { method, path, node } of operationsOf(item.node, family)) {
+      const all = partsOf(graph, { doc: paths.doc, pointer: [...paths.pointer, e.key], node: e.value });
+      step(all.length);
+      target(all.at(-1) as Place); // is it lost?
+      const parts = partsWithContent(all, family);
+      const first = parts[0] as Place;
+      if (seen.has(first.node)) continue; // another path with the same operations
+      seen.add(first.node);
+      const operations = operationsOfParts(parts, family);
+      step(operations.length);
+      // Those behind a reference can belong to another path as well
+      const left = operations.filter(({ item, node }) => item === first || !seen.has(node));
+      for (const { node } of left) seen.add(node);
+      for (const { method, path, node, item } of left) {
         const o = target({ doc: item.doc, pointer: [...item.pointer, ...path], node });
         const operation = `${method} ${e.key}`;
         const name = text(get(o.node, "operationId")) || operation;
         step(operation.length / 32);
-        tools.push({ name, operation, characters: size(o, item, name) });
+        tools.push({ name, operation, characters: size(o, parts, name) });
       }
     }
   } catch (err) {

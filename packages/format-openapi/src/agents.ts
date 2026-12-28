@@ -2,6 +2,7 @@
 import { FACTOR, FACTORS, get, isArray, isCurrencyName, isMoneyName, isObject, isString, isUnitName, LIMITS, MEASURES, namesCurrency, namesUnit, saysCurrency, saysNotMoney, saysUnit, SIZES, words, type Category, type Node, type Rule, type RuleContext, type SeveritySetting } from "@apiward/engine";
 import { child, entries, follow, text, type Place } from "./kong/api.ts";
 import { perSecond } from "./retry.ts";
+import { partsOf } from "./path-item.ts";
 import { operationsOf, type Family } from "./types.ts";
 import { isRepeatKey } from "./repeat-key.ts";
 
@@ -9,10 +10,13 @@ const DOCS = "https://github.com/rahuljhs/apiward/blob/main/docs/agents.md";
 const LONGEST = 64;
 /** A schema with more parts than this isn't judged. */
 const MOST_PARTS = 200;
+/** Of a path item: longer chains of references are looked at up to here. */
+const MOST_ITEMS = 20;
 
 interface Operation extends Place {
   readonly method: string;
-  readonly item: Place;
+  /** Its path item. What is next to a `$ref` comes before what that leads to. */
+  readonly items: readonly Place[];
   /** The last parts of the paths that lead to it, as in `simple`, without parameters. */
   readonly last: ReadonlySet<string>;
 }
@@ -41,20 +45,36 @@ function operations(ctx: RuleContext, family: Family): Operation[] {
   if (doc === undefined || start === undefined) return [];
   const paths = follow(ctx, { doc, pointer: ["paths"], node: start });
   const isNew = unseen();
+  const isNewStart = unseen();
   const names = new Map<Node, Set<string>>();
-  return entries(paths.node)
-    .filter((e) => e.key.startsWith("/"))
-    .map((e) => ({ path: e.key, item: follow(ctx, { doc: paths.doc, pointer: [...paths.pointer, e.key], node: e.value }) }))
-    .filter(({ path, item }) => {
-      const last = names.get(item.node) ?? new Set();
-      names.set(item.node, last);
+  /** The operations of a part that no path had so far, by method, and all of its methods. */
+  const inPart = remember((part) => {
+    const all = new Map(operationsOf(part.node, family).filter(({ node }) => isObject(node)).map((o) => [o.method, o]));
+    return { methods: new Set(all.keys()), left: all };
+  });
+  const found: Operation[] = [];
+  for (const e of entries(paths.node)) {
+    if (!e.key.startsWith("/")) continue;
+    const items = partsOf(ctx.graph, { doc: paths.doc, pointer: [...paths.pointer, e.key], node: e.value }, MOST_ITEMS);
+    for (const { node } of items) {
+      const last = names.get(node) ?? new Set();
+      names.set(node, last);
       // A few are enough: thousands of paths can share an item with thousands of operations
-      if (last.size < 20) last.add(lastPart(path));
+      if (last.size < 20) last.add(lastPart(e.key));
       last.delete("");
-      return isNew(item);
-    })
-    .flatMap(({ item }) => operationsOf(item.node, family).map((o) => ({ ...follow(ctx, { doc: item.doc, pointer: [...item.pointer, ...o.path], node: o.node }), method: o.method, item, last: names.get(item.node) ?? new Set<string>() })))
-    .filter(isNew);
+    }
+    if (!isNewStart(items[0] as Place)) continue;
+    for (const [i, item] of items.entries()) {
+      const { left } = inPart(item);
+      for (const [method, o] of left) {
+        if (items.slice(0, i).some((nearer) => inPart(nearer).methods.has(method))) continue; // that one counts
+        left.delete(method);
+        const place = follow(ctx, { doc: item.doc, pointer: [...item.pointer, ...o.path], node: o.node });
+        if (isNew(place)) found.push({ ...place, method, items, last: names.get(item.node) ?? new Set<string>() });
+      }
+    }
+  }
+  return found;
 }
 
 /** "/v2/order-items/" and "/v2/orderItems.json" end with "orderitems", and "/orders/{id}" with a parameter. */
@@ -242,10 +262,12 @@ function parameterFinder(api: Api, is: (p: Node) => boolean): (o: Operation) => 
     return { places: all.filter((p) => is(p.node)), unknown: all.some(isLost) };
   });
   return (o) => {
-    const [own, shared] = [inList(o), inList(o.item)];
     const key = ({ node }: Place) => JSON.stringify([text(get(node, "in")), text(get(node, "name"))]);
-    const mine = new Set(own.places.map(key)); // these count instead of those of the path
-    return { places: [...own.places, ...shared.places.filter((p) => !mine.has(key(p)))], unknown: own.unknown || shared.unknown };
+    const places = new Map<string, Place>();
+    const lists = [o, ...o.items].map(inList);
+    // Those of the operation count instead of those of the path
+    for (const list of lists) for (const p of list.places) if (!places.has(key(p))) places.set(key(p), p);
+    return { places: [...places.values()], unknown: lists.some((list) => list.unknown) };
   };
 }
 
@@ -636,7 +658,7 @@ const argumentHasSimpleName = rule(
     const lists = new Set<Schemas>();
     for (const o of api.operations) {
       // Not headers: `Idempotency-Key` is right for one
-      for (const owner of [o, o.item].filter(isNew)) for (const p of list(owner, "parameters")) {
+      for (const owner of [o, ...o.items].filter(isNew)) for (const p of list(owner, "parameters")) {
         const at = follow(api.ctx, p);
         const where = text(get(at.node, "in")) ?? "";
         if (!/^(?:query|querystring|path|formData)$/.test(where) || !isNew(at)) continue;
@@ -771,15 +793,20 @@ function* unexplainedParameters(api: Api, isIn: RegExp, explains: (name: string)
   const isNew = unseen();
   const left = new Map<Node, readonly Place[]>();
   for (const o of api.operations) {
-    const [own, shared] = [inList(o), inList(o.item)];
-    if (own.explained || shared.explained) continue;
+    const own = inList(o);
+    if (own.explained || o.items.some((item) => inList(item).explained)) continue;
     for (const p of own.found) if (isNew(p)) yield p;
-    const later: Place[] = [];
-    for (const p of left.get(o.item.node) ?? shared.found) {
-      if (own.keys.has(keyOf(p))) later.push(p); // the operation has its own instead
-      else if (isNew(p)) yield p;
+    const nearer = [own.keys];
+    for (const item of o.items) {
+      const { found, keys } = inList(item);
+      const later: Place[] = [];
+      for (const p of left.get(item.node) ?? found) {
+        if (nearer.some((list) => list.has(keyOf(p)))) later.push(p); // the operation has its own instead
+        else if (isNew(p)) yield p;
+      }
+      left.set(item.node, later);
+      nearer.push(keys);
     }
-    left.set(o.item.node, later);
   }
 }
 

@@ -3,23 +3,44 @@ import { get, isString, type ApiGraph, type Node, type Target } from "@apiward/e
 import { derefPure } from "./diff/schema.ts";
 import { operationsOf, type Family, type PathItemOperation } from "./types.ts";
 
+const steps = new WeakMap<ApiGraph, WeakMap<Node, { readonly to: Target | undefined }>>();
+
+/** What the `$ref` of a part leads to. Thousands of paths can share a chain. */
+export function nextOf(graph: ApiGraph, part: Target): Target | undefined {
+  let known = steps.get(graph);
+  if (known === undefined) steps.set(graph, (known = new WeakMap()));
+  let step = known.get(part.node);
+  if (step === undefined) {
+    const ref = get(part.node, "$ref");
+    known.set(part.node, (step = { to: isString(ref) ? graph.resolve(part.doc, ref.value, part.node) : undefined }));
+  }
+  return step.to;
+}
+
 /**
  * The path item and what its `$ref` leads to, also over several steps. What is written next to a reference comes before
- * what it leads to, and counts if both have the same. The last one has a `$ref` only if that can't be followed.
+ * what it leads to, and counts if both have the same. The last one has a `$ref` only if that can't be followed, or if
+ * there are more than `most`.
  */
-export function partsOf(graph: ApiGraph, item: Target): readonly Target[] {
+export function partsOf(graph: ApiGraph, item: Target, most = Infinity): readonly Target[] {
   const parts: Target[] = [];
   const passed = new Set<Node>();
-  for (let next: Target | undefined = item; next !== undefined; ) {
+  for (let next: Target | undefined = item; next !== undefined && parts.length < most; ) {
     // Without those that only have texts next to the reference
     const part = derefPure(graph, next);
     if (passed.has(part.node)) break;
     passed.add(part.node);
     parts.push(part);
-    const ref = get(part.node, "$ref");
-    next = isString(ref) ? graph.resolve(part.doc, ref.value, part.node) : undefined;
+    next = nextOf(graph, part);
   }
   return parts;
+}
+
+/** Those with parameters or operations. Paths that only have an extension next to the same reference share what is left. */
+export function partsWithContent(parts: readonly Target[], family: Family): readonly Target[] {
+  if (parts.length === 1) return parts;
+  const found = parts.filter(({ node }) => get(node, "parameters") !== undefined || operationsOf(node, family).length > 0);
+  return found.length > 0 ? found : parts.slice(-1);
 }
 
 /** How much there is to read when each operation looks at all parts. Nothing without a reference that has more next to it. */
