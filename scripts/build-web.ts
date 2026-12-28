@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Build the static web playground into build/site/ (GitHub Pages).
+ * Build the static web playground and the manual into build/site/ (GitHub Pages).
  *
  * No bundler: tsc emits ES modules the browser loads directly. `@apiward/*`
  * imports become relative paths and JSON imports become small JS modules, so
@@ -13,6 +13,7 @@ import { createHash } from "node:crypto";
 import { cpSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { manualPages } from "./manual.ts";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const OUT = join(ROOT, "build", "site");
@@ -66,7 +67,7 @@ for (const json of jsonModules) {
 }
 
 // 2. Page, styles, samples.
-cpSync(join(WEB, "app.css"), join(OUT, "app.css"));
+for (const css of ["app.css", "manual.css"]) cpSync(join(WEB, css), join(OUT, css));
 // Each sample is one JSON bundle { path: text }: one request, and GitHub Pages
 // won't serve dotfiles such as .apiward.yaml.
 mkdirSync(join(OUT, "samples"), { recursive: true });
@@ -79,20 +80,22 @@ for (const [name, source] of Object.entries(sampleSets)) {
   writeFileSync(join(OUT, "samples", `${name}.json`), `${JSON.stringify(bundle)}\n`);
 }
 
-// 3. Everything but the page goes into a folder named after its content. Browsers keep
+// 3. Everything but the pages goes into a folder named after its content. Browsers keep
 // files for a while (GitHub Pages: 10 minutes), and one old script among new ones stops
 // the engine from loading. This way a page only ever loads the files it was built with.
 const hash = createHash("sha256");
 for (const f of walk(OUT).sort()) hash.update(`${relative(OUT, f)}\0`).update(readFileSync(f)).update("\0");
 const folder = `v-${hash.digest("hex").slice(0, 12)}`;
 mkdirSync(join(OUT, folder));
-for (const name of ["js", "samples", "app.css"]) renameSync(join(OUT, name), join(OUT, folder, name));
+for (const name of ["js", "samples", "app.css", "manual.css"]) renameSync(join(OUT, name), join(OUT, folder, name));
 let page = readFileSync(join(WEB, "index.html"), "utf8").replace('content="dev"', `content="${version}"`);
 for (const path of ["js/web/src/app.js", "app.css"]) {
   if (!page.includes(`="${path}"`)) throw new Error(`index.html doesn't load ${path}`);
   page = page.replace(`="${path}"`, `="${folder}/${path}"`);
 }
 writeFileSync(join(OUT, "index.html"), page);
+mkdirSync(join(OUT, "manual"));
+for (const [name, html] of manualPages(`../${folder}/manual.css`, version)) writeFileSync(join(OUT, "manual", name), html);
 writeFileSync(join(OUT, ".nojekyll"), "");
 cpSync(join(ROOT, "LICENSE"), join(OUT, "LICENSE.txt"));
 
