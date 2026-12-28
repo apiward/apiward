@@ -1,6 +1,6 @@
 # CI
 
-Two commands cover a pull request. They work the same everywhere:
+Let every pull request show whether the API is still correct, and whether the change breaks clients. You need an [`.apiward.yaml`](getting-started.md#1-set-up-your-project) in the repository. Then two commands cover a pull request, on any system:
 
 ```bash
 npx apiward check --context ci
@@ -12,13 +12,31 @@ npx apiward diff --base origin/main
 | 0 | Fine |
 | 1 | `check` found errors, or an API is larger than the [limit of `tools`](agents.md#a-limit-for-ci) |
 | 2 | `diff` found breaking changes that weren't accepted |
-| 3 | Nothing was checked: invalid configuration, a file that can't be read, an unknown base, or an `--api` that doesn't exist. With `--strict-config` also [a mistake in the config](#mistakes-in-the-config); then everything was checked, and there is a report |
+| 3 | The check couldn't be done: invalid configuration, a file that can't be read, an unknown base, or an `--api` that doesn't exist. With `--strict-config` also [a mistake in the config](#mistakes-in-the-config); then there is a complete report |
 
 `--context ci` lets a rule be stricter in CI than on your machine: `apiward/operation-description: { severity: { dev: info, ci: error } }`.
 
 ## GitHub Actions
 
-Use the [Apiward Action](../action/README.md). It runs both commands, writes one comment, and marks the lines in the pull request.
+Add `.github/workflows/apiward.yml`:
+
+```yaml
+name: API contracts
+on: pull_request
+
+permissions:
+  contents: read
+  pull-requests: write   # for the comment
+
+jobs:
+  apiward:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: apiward/apiward/action@v0.62
+```
+
+The Action runs both commands, writes one comment, and marks the lines in the pull request. It fetches the commit to compare with itself. If your rules come from npm packages, add a step with `npm ci` before it. All settings are in [its description](../action/README.md).
 
 ## GitLab CI
 
@@ -49,6 +67,14 @@ npx apiward diff --base FETCH_HEAD
 
 If a system can't run Node, it can ask [Apiward as a service](service.md).
 
+## More to check in a pipeline
+
+| When | Command | Fails if |
+|---|---|---|
+| After the integration tests | [`npx apiward verify traffic.har`](verify.md) | The API breaks its contract |
+| When you release | [`npx apiward attest --base v1.4.0`](attest.md) | A check fails, or something breaks since that version. Otherwise it writes a manifest |
+| After a deployment, or every night | [`npx apiward drift <url> openapi.yaml`](drift.md) | What is published isn't what you reviewed |
+
 ## Projects with many APIs
 
 ```bash
@@ -68,9 +94,45 @@ npx apiward check --format json                           # your own scripts
 npx apiward diff --base origin/main --format markdown     # a changelog
 ```
 
-With a [`gate`](service.md#decide-what-is-mandatory), the JSON of `check` has `mandatoryRulesThatFail` for each API that has one, and `mandatory: true` on the issues that make it fail.
+With a [`gate`](service.md#decide-what-is-mandatory), only what is mandatory makes the commands fail. The JSON of `check` has `mandatoryRulesThatFail` for each API that has one, and `mandatory: true` on the issues that make it fail.
 
 `diff` has `--format junit` too. In these reports a failed test is a problem that makes the command fail. Warnings and accepted breaking changes are skipped tests, and an API without problems is one test that passed.
+
+## What a new version of Apiward changes
+
+A new version, another rule or another severity can change the results without a change to your API. To see how, keep the JSON report of the old one and compare:
+
+```bash
+npx apiward check --format json --output before.json
+npm install --save-dev apiward@latest
+npx apiward check --compare before.json
+```
+
+```text
+agents/money-has-currency  116 → 96  20 gone
+agents/page-says-more        0 → 1   1 new
+
+Compared with before.json: 20 gone, 1 new, 312 in both (--all lists them)
+```
+
+A rule with many that are gone may have been corrected, or may have stopped working. `--all` lists each one. `--format json` has the same lists as `gone`, `new` and `severityChanged`, for example for a comment on the pull request that updates Apiward.
+
+- The exit code is 0 for any result, as this only compares. It is 3 if an API can't be checked.
+- [Baselined and waived](configuration.md#baselines) issues count too: accepting one doesn't make it go away.
+- An API that is only in one of the two runs isn't compared, and the result says so.
+- If a rule gets another name, its issues are gone under the old one and new under the new one. If your API changed in between, that shows up too, so compare on the same commit.
+
+## Mistakes in the config
+
+Some mistakes in `.apiward.yaml` don't stop a check: a misspelled rule, a rule whose pack isn't extended, or a waiver or baseline that can't be used. `check` warns about them on stderr. The JSON report has them in `configWarnings`, and SARIF in `toolConfigurationNotifications`. JUnit reports leave them out.
+
+A waiver [in an API description](configuration.md#waivers) that can't be used, for example because of a misspelled field, counts as such a mistake too, also when you check a file without a config. In the text report it is below the issues.
+
+```bash
+npx apiward check --strict-config   # exit code 3 if there are any, with a complete report
+```
+
+The GitHub Action has the input `strict-config: true` for this. Leave it off if a config has to work with several versions of Apiward: a rule that only the newer one knows is a mistake for the older one.
 
 ## How a definition is reached
 
@@ -109,6 +171,8 @@ This is what a change in `Order` gets, a schema in `schemas/order.yaml`:
 }
 ```
 
+<details><summary>All fields of a trace</summary>
+
 | Field | What it has |
 |---|---|
 | `uses` | The 3 closest operations, each with one of the shortest ways. For a problem in a path item itself, `name` is the path. If the path item is behind a `$ref`, `pointer` is that of the path |
@@ -116,6 +180,8 @@ This is what a change in `Order` gets, a schema in `schemas/order.yaml`:
 | `more` | How many other operations lead there |
 | `atLeast` | `true` if the description is so large that not all of these were counted |
 | `cycle` | The definition refers to itself, directly or through others. This is a reference that leads back to it, or to a definition around it. The hops never go around in circles |
+
+</details>
 
 A problem stays one problem, however many operations lead to it, and nothing else in the report changes. Addresses are written as in the rest of the report: `check` has the whole address of a file, and `diff` the path from the project's folder.
 
@@ -130,39 +196,3 @@ Some things have no trace, or an incomplete one:
 - A `$dynamicRef` counts as a reference to the schema that it names. Other schemas that can take its place aren't listed for it. The `mapping` of a discriminator counts, but not schemas that only extend the one with the discriminator.
 - An operation that is more than 50 references away is only counted. When all traces for an API are longer than 20 million characters, the operations of the least severe problems are only counted too.
 - GraphQL has no `$ref`, so there are no traces.
-
-## What a new version of Apiward changes
-
-A new version, another rule or another severity can change the results without a change to your API. To see how, keep the JSON report of the old one and compare:
-
-```bash
-npx apiward check --format json --output before.json
-npm install --save-dev apiward@latest
-npx apiward check --compare before.json
-```
-
-```text
-agents/money-has-currency  116 → 96  20 gone
-agents/page-says-more        0 → 1   1 new
-
-Compared with before.json: 20 gone, 1 new, 312 in both (--all lists them)
-```
-
-A rule with many that are gone may have been corrected, or may have stopped working. `--all` lists each one. `--format json` has the same lists as `gone`, `new` and `severityChanged`, for example for a comment on the pull request that updates Apiward.
-
-- The exit code is 0 for any result, as this only compares. It is 3 if an API can't be checked.
-- [Baselined and waived](configuration.md#baselines) issues count too: accepting one doesn't make it go away.
-- An API that is only in one of the two runs isn't compared, and the result says so.
-- If a rule gets another name, its issues are gone under the old one and new under the new one. If your API changed in between, that shows up too, so compare on the same commit.
-
-## Mistakes in the config
-
-Some mistakes in `.apiward.yaml` don't stop a check: a misspelled rule, a rule whose pack isn't extended, or a waiver or baseline that can't be used. `check` warns about them on stderr. The JSON report has them in `configWarnings`, and SARIF in `toolConfigurationNotifications`. JUnit reports leave them out.
-
-A waiver [in an API description](configuration.md#waivers) that can't be used, for example because of a misspelled field, counts as such a mistake too, also when you check a file without a config. In the text report it is below the issues.
-
-```bash
-npx apiward check --strict-config   # exit code 3 if there are any, with a complete report
-```
-
-The GitHub Action has the input `strict-config: true` for this. Leave it off if a config has to work with several versions of Apiward: a rule that only the newer one knows is a mistake for the older one.

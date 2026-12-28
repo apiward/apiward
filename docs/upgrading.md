@@ -10,6 +10,18 @@ npx apiward upgrade openapi.yaml --output new.yaml   # to another file
 npx apiward upgrade                                  # every API in .apiward.yaml
 ```
 
+```
+✔ Upgraded swagger.yaml from 2.0 to 3.1.0
+
+  Have a look at these:
+    Swagger 2.0 doesn't require a media type (`consumes`), and there was none for this body. It is application/json now. Correct it if the API expects something else.
+      swagger.yaml:36
+
+  …
+
+  Compared with before: nothing changes for clients.
+```
+
 Files that the API refers to with `$ref` are upgraded with it. Remote ones aren't: you get a list of where they are used.
 
 To try it without installing anything, paste or drop your file in the [playground](https://apiward.github.io/apiward/playground/) and press **Upgrade**. It runs in your browser, can be undone, and **Download** saves the result. After a URL is opened there, the files it fetched are upgraded too.
@@ -19,8 +31,8 @@ To try it without installing anything, paste or drop your file in the [playgroun
 After the upgrade, the API is compared with what it was, as `apiward diff` does, and checked against the rules of the new version. You see:
 
 - whether anything changes for clients (nothing should),
-- errors that weren't there before, because the new version is stricter. The exit code is then 1,
-- places that a person should look at, with their lines.
+- places that a person should look at, with their lines,
+- errors that weren't there before, because the new version is stricter. The files are written, and the exit code is 1.
 
 ## From 2.0 to 3.0
 
@@ -57,7 +69,7 @@ The name of a body parameter is gone afterwards: OpenAPI 3.0 has no place for it
 
 Two things are unclear in many 3.0 files, so you are asked to look at them:
 
-- **`nullable: true` without a `type` next to it.** By the letter of OpenAPI 3.0 it has no effect, but most people mean it and most tools read it that way. So does the upgrade: null is allowed afterwards. The same goes for an `enum` that doesn't list null.
+- **`nullable: true` next to a `$ref`, `allOf`, `oneOf` or `anyOf`, without a `type`.** By the letter of OpenAPI 3.0 it has no effect, but most people mean it and most tools read it that way. So does the upgrade: null is allowed afterwards. The same goes for an `enum` that doesn't list null.
 - **Fields beside a `$ref` in a schema.** OpenAPI 3.0 ignores them. In 3.1 they count. They are kept, and you get their lines.
 
 `format: binary` and `format: byte` stay as they are. They still work in 3.1, and more tools know them than `contentMediaType` and `contentEncoding`.
@@ -68,4 +80,8 @@ What is valid in 3.1 means the same in 3.2, so only the version changes, and the
 
 ## Afterwards
 
-Rule IDs start with the version, such as `swagger2/schema-valid` or `oas3.0/schema-valid`. If your `.apiward.yaml` names some, change them to the new one. Baselines and waivers know a rule by its name in every version, so they keep working. The exception is Swagger 2.0: `definitions` and others move below `components`, so run `npx apiward baseline` again, and correct waivers for places in there. The command tells you which files this is about.
+1. Run `npx apiward check`, and correct what is new.
+2. If your `.apiward.yaml` names rules of the specification, change them: their IDs start with the version, so `oas3.0/schema-valid` becomes `oas3.1/schema-valid`.
+3. Only after Swagger 2.0: run `npx apiward baseline` again, and correct the waivers for places that moved, such as `definitions`, which is below `components` now. The command tells you which files this is about.
+
+Otherwise, baselines and waivers keep working: they know a rule by its name in every version.

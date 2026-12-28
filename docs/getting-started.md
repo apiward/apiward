@@ -9,7 +9,9 @@ You need [Node.js](https://nodejs.org) 24 or later. To look around without insta
 
 ## 1. Set up your project
 
-In the folder of your repository, run the command below. To follow along with the results on this page instead, make a folder called `bookshop` and save this in it as `openapi.yaml`:
+This page uses a small API with a few mistakes, so that you can compare the results. To follow along, make a folder called `bookshop` and save the example in it as `openapi.yaml`. Or use your own repository right away.
+
+<details><summary>The example: openapi.yaml</summary>
 
 ```yaml
 openapi: 3.1.0
@@ -40,6 +42,10 @@ components:
         title: { type: string }
 ```
 
+</details>
+
+In that folder, run:
+
 ```bash
 npx apiward init
 ```
@@ -50,7 +56,7 @@ Wrote .apiward.yaml with 1 API:
 Next: apiward check
 ```
 
-`init` finds the API descriptions, OpenAPI and GraphQL, and lists them in `.apiward.yaml`. It leaves out test data, templates and copies of older releases, and says so. Open the file and give your APIs names you recognise:
+`init` finds the API descriptions, OpenAPI and GraphQL, and lists them in `.apiward.yaml`. It leaves out test data, templates and copies of older releases, and says so. Open the file and give your APIs names that you recognise, because results, baselines and waivers use them:
 
 ```yaml
 # .apiward.yaml
@@ -62,7 +68,9 @@ apis:
     entry: openapi.yaml
 ```
 
-List only the **entry** file of each API. Files it refers to with `$ref` are checked along with it. If you keep a bundled copy next to the source, list only one of them, or every problem is reported twice. A GraphQL API lists its files instead: `catalog: { format: graphql, files: ["schema/**/*.graphql"] }`.
+- List only the **entry** file of each API. Files that it refers to with `$ref` are checked along with it.
+- If you keep a bundled copy next to the source, list only one of them, or every problem is reported twice.
+- A GraphQL API lists its files instead: `catalog: { format: graphql, files: ["schema/**/*.graphql"] }`.
 
 > To keep everyone on the same version, install it in the project with `npm install --save-dev apiward`. `npx apiward` then uses that version.
 
@@ -87,16 +95,18 @@ openapi.yaml
 ✖ 1 error, 7 warnings, 6 info in 1 API
 ```
 
-Each problem has its place, what is wrong, the rule's name, why it matters and how to fix it (once for each rule). Only the first few problems of each rule are listed, with a count of the rest; `--all` lists everything, unless a rule finds more than fits in any report: then it says how many more there are. For more about a rule, run `npx apiward explain oas3.1/path-params-declared`.
+Each problem has its place, how serious it is, what is wrong and the name of the rule. Why it matters and how to fix it come below, once for each rule. For more about a rule, run `npx apiward explain oas3.1/path-params-declared`.
+
+If a rule finds many problems, only the first few are listed, with a count of the rest. `--all` lists them.
 
 There are two kinds of rules:
 
 | Rules | Check | Can you turn them off? |
 |---|---|---|
-| `oas3.0/…`, `oas3.1/…`, `oas3.2/…`, `graphql/…` | The specification itself | The locked ones no, but you can [waive](configuration.md#waivers) a single problem |
+| `swagger2/…`, `oas3.0/…`, `oas3.1/…`, `oas3.2/…`, `graphql/…` | The specification itself | No, but you can [waive](configuration.md#waivers) a single problem |
 | `apiward/…` | Good practice: descriptions, error responses, security | Yes |
 
-Only **errors** make the command fail. To change how serious a rule is, set it in `.apiward.yaml`:
+Only **errors** make the command fail, with exit code 1. To change how serious a rule is, set it in `.apiward.yaml`:
 
 ```yaml
 # .apiward.yaml
@@ -148,7 +158,7 @@ Commit that file. `check` now passes and says `14 baselined`. As you fix problem
 
 ## 4. Find breaking changes
 
-Commit your API to `main`. Then change it on a branch, for example by removing `title` from `Book` (and from its `required` list), and compare:
+This compares with an earlier version in git. Commit your API to `main`, with `.apiward.yaml`. Then change it on a branch, for example by removing `title` from `Book` (and from its `required` list), and compare:
 
 ```bash
 npx apiward diff --base main
@@ -165,6 +175,8 @@ bookshop  3.1.0 → 3.1.0
 ```
 
 If you meant to do it, add the `to accept` line to `.apiward/waivers.yaml` with your reason. That is a **waiver**: this one change passes, and the reason stays with the code. See [Breaking changes](breaking-changes.md).
+
+Without git, compare two files: `npx apiward diff old.yaml new.yaml`.
 
 ## 5. Run it on every pull request
 
@@ -186,20 +198,22 @@ jobs:
       - uses: apiward/apiward/action@v0.62
 ```
 
-It runs both checks and writes one comment, as on this [example pull request](https://github.com/apiward/apiward-demo/pull/1). For GitLab and other systems, see [CI](ci.md).
+It runs both checks and writes one comment if something fails or the contract changed, as on this [example pull request](https://github.com/apiward/apiward-demo/pull/1). For GitLab and other systems, see [CI](ci.md).
 
 ## Next steps
 
-- See [the flows](flows.md) for everything else: many teams, a gateway, old versions
-- Let clients start before the API exists, with [a mock](mock.md): `npx apiward mock openapi.yaml`
-- Check that the real API does what the contract says, with [the traffic of your tests](verify.md): `npx apiward verify traffic.har`
-- Test the API at the limits of its contract, with [generated requests](cases.md): `npx apiward cases openapi.yaml`
-- See which operations are public and [what the others need](access.md): `npx apiward access openapi.yaml`
-- See whether [what you publish](drift.md) is what you reviewed: `npx apiward drift https://api.example.com/openapi.json openapi.yaml`
-- Show the API to its readers, with [documentation in your own pages](embed.md)
-- Turn your API style guide into [rules](rules.md)
-- [Use or convert a Spectral ruleset](from-spectral.md)
-- Look up a field in the [configuration reference](configuration.md)
+| You want to | Command | Guide |
+|---|---|---|
+| See which command is for what | | [Flows](flows.md) |
+| Let clients start before the API exists | `npx apiward mock openapi.yaml` | [Mocks](mock.md) |
+| Check that the real API does what the contract says | `npx apiward verify traffic.har` | [Verify a running API](verify.md) |
+| Test the API at the limits of its contract | `npx apiward cases openapi.yaml` | [Test cases](cases.md) |
+| See which operations are public | `npx apiward access openapi.yaml` | [Who can call what](access.md) |
+| See whether what you publish is what you reviewed | `npx apiward drift https://api.example.com/openapi.json openapi.yaml` | [What is published](drift.md) |
+| Show the API to its readers | | [Documentation in your pages](embed.md) |
+| Turn your API style guide into rules | `npx apiward rules test` | [Writing rules](rules.md) |
+| Use or convert a Spectral ruleset | `npx apiward import spectral` | [Spectral rulesets](from-spectral.md) |
+| Look up a field of `.apiward.yaml` | | [Configuration](configuration.md) |
 
 ## If something goes wrong
 
@@ -207,7 +221,7 @@ It runs both checks and writes one comment, as on this [example pull request](ht
 |---|---|
 | `no .apiward.yaml found here or in a parent folder` | Run `npx apiward init`, or name a file: `npx apiward check openapi.yaml` |
 | An API is missing after `init` | Add it under `apis:`. AsyncAPI isn't supported yet |
-| `diff` can't find the base in CI | The checkout has no history. Fetch the base branch first: see [CI](ci.md) |
+| `"origin/main" is not a git revision here` in CI | The checkout has no history. Fetch the base branch first: see [CI](ci.md) |
 | Custom rules in TypeScript are refused | They need Node 26 or later. Rules in YAML work on Node 24 |
 | Exit code 3 | Nothing was checked: the configuration or a file is wrong. The message says where |
 

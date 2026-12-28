@@ -1,6 +1,6 @@
 # Spectral rulesets
 
-There are two ways to use one:
+If your team has a [Spectral](https://github.com/stoplightio/spectral) ruleset, you can keep it: Apiward runs its rules, together with its own checks of the specification. There are two ways:
 
 | | Use it as it is | Convert it |
 |---|---|---|
@@ -10,7 +10,27 @@ There are two ways to use one:
 
 ## Use it as it is
 
-Name the file where you would name a rule pack, also in a [rule set](configuration.md#rule-sets):
+Name the file under `extends`:
+
+```yaml
+# .apiward.yaml
+extends: [./.spectral.yaml]
+apis:
+  bookshop: { entry: openapi.yaml }
+```
+
+```bash
+npx apiward check
+```
+
+If there is no `.apiward.yaml` yet, `npx apiward init` writes one; then change its `extends`.
+
+- The name of the file comes before the names of the rules: `must-have-owner` in `payments.spectral.yaml` is `payments/must-have-owner`. In a plain `.spectral.yaml` it is `spectral/must-have-owner`. Use these names in `rules`, `gate` and waivers.
+- Nothing is copied, so a change of the file counts at the next check. `serve` picks it up without a restart.
+- A rule that [can't be used](#what-happens-to-each-rule) is named at every check, and in the `notes` of `GET /v1/rules`. If a [gate](service.md#decide-what-is-mandatory) makes it mandatory, the check stops with exit code 3, so that nothing passes without it.
+- In the [playground](https://apiward.github.io/apiward/playground/), drop the ruleset next to your files, or paste it under "Try a rule". The sample **Library** has one.
+
+It also works in a [rule set](configuration.md#rule-sets), for some of your APIs only:
 
 ```yaml
 # .apiward.yaml
@@ -20,11 +40,6 @@ rulesets:
     gate: { mandatory: [specification, payments/*] }
 ```
 
-- The name of the file comes before the names of the rules: `must-have-owner` in `payments.spectral.yaml` is `payments/must-have-owner`. In a plain `.spectral.yaml` it is `spectral/must-have-owner`. Use these names in `gate`, `rules` and waivers.
-- Nothing is copied, so a change of the file counts at the next check. `serve` picks it up without a restart.
-- A rule that [can't be used](#what-happens-to-each-rule) is named at every check, and in the `notes` of `GET /v1/rules`. If it is mandatory, that is an error and not a gap.
-- In the [playground](https://apiward.github.io/apiward/playground/), drop the ruleset next to your files, or paste it under "Try a rule". The sample **Library** has one.
-
 ## Convert it
 
 ```bash
@@ -33,7 +48,20 @@ npx apiward import spectral rules.yaml --namespace acme --output ./acme-rules
 npx apiward check
 ```
 
-The import writes your rules to `spectral-rules/apiward-pack.yaml`, which is yours to edit. If you have no `.apiward.yaml`, it writes one. If you do, it stays as it is, and the command prints the line to add.
+```
+Wrote spectral-rules/apiward-pack.yaml
+  ✔ 1 rule converted
+  ✔ 31 of Spectral's built-in rules covered
+  ✖ 4 not imported (also listed in the file):
+      overrides: 1 entry for single files or places; use rules: under an API, or waivers, in .apiward.yaml
+      …
+      own-fn: uses the JavaScript function mine; write it as a JavaScript rule (docs/rules.md, Tier 3)
+  …
+Wrote .apiward.yaml with 1 API
+Next: apiward check
+```
+
+The import writes your rules to `spectral-rules/apiward-pack.yaml`, which is yours to edit. If you have no `.apiward.yaml`, it writes one. If you do, it stays as it is, and the command prints the line to add. A second import needs `--force`, and overwrites the pack with your edits.
 
 ## What happens to each rule
 
