@@ -181,11 +181,11 @@ export function pathParamsDeclared(family: Family): Rule {
               const twice = names.find((n) => before.size === before.add(n).size);
               ctx.report(visit, { message: `Path "${template}" uses {${twice}} more than once`, onKey: template });
             }
-            if (toRead <= 0) {
+            const all = partsOf(ctx.graph, { doc: visit.doc, node: entry.value, pointer: [...visit.pointer, template] }, toRead > 0 ? Infinity : 2);
+            if (toRead <= 0 && all.length > 1) {
               unread++;
               continue;
             }
-            const all = partsOf(ctx.graph, { doc: visit.doc, node: entry.value, pointer: [...visit.pointer, template] });
             const last = all.at(-1);
             if (last === undefined || deref(ctx, last) === undefined) continue; // reported by ref-resolvable
             const parts = partsWithContent(all, family);

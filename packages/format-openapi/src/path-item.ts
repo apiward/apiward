@@ -51,6 +51,17 @@ export function partsWithContent(parts: readonly Target[], family: Family): read
   return found.length > 0 ? found : parts.slice(-1);
 }
 
+/** Also those that another part overrides, as they are read as well. */
+function countOperations(node: Node): number {
+  const more = get(node, "additionalOperations");
+  return [...HTTP_METHODS, "query"].filter((method) => get(node, method) !== undefined).length + (more?.kind === "object" ? more.entries.length : 0);
+}
+
+/** Whether a part leads to something that can't be read. */
+export function isCut(graph: ApiGraph, last: Target): boolean {
+  return isString(get(last.node, "$ref")) && nextOf(graph, last) === undefined;
+}
+
 /** How much there is to read when each operation looks at all parts. Nothing without a reference that has more next to it. */
 export function costOf(parts: readonly Target[], operations: number): number {
   if (parts.length === 1) return 0;
@@ -58,7 +69,7 @@ export function costOf(parts: readonly Target[], operations: number): number {
     const list = get(node, "parameters");
     return n + (list?.kind === "array" ? list.items.length : 0);
   }, parts.length);
-  return parameters * (1 + operations);
+  return parameters * (1 + operations) + parts.reduce((n, { node }) => n + countOperations(node), 0);
 }
 
 /** How much is in operations that several paths can share: each path reads it again. */

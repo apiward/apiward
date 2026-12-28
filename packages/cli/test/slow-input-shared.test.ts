@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { check, diffApis, MemoryHost } from "@apiward/engine";
 import { openapiPack } from "@apiward/format-openapi";
-import { cpuTime } from "./slow-input.ts";
+import { cpuTime, quick } from "./slow-input.ts";
 
 describe("text made to be slow: what thousands of operations share", () => {
   it("a path item with thousands of operations that thousands of paths share", async () => {
@@ -155,6 +155,11 @@ paths:
     };
     const start = { "/a/{id}": { $ref: "#/components/pathItems/near" } };
     shapes["parameters that others override"] = { paths: { ...start, "/b/{id}": { $ref: "#/components/pathItems/near", get: { responses } } }, ...pathItems({ parameters }, { parameters, ...more() }) };
+    const many = Object.fromEntries(Array.from({ length: 300 }, (_, i) => [`M${i}`, { responses }]));
+    const link = (i: number) => ({ $ref: `#/components/pathItems/i${i + 1}`, additionalOperations: many });
+    shapes["a chain in which all have the same operations"] = { paths: each((i) => ({ $ref: "#/components/pathItems/i0", parameters: [query(i)] })), components: { pathItems: Object.fromEntries(Array.from({ length: 300 }, (_, i) => [`i${i}`, i === 299 ? { get: { responses } } : link(i)])) } };
+    // An ordinary path is checked in any case
+    Object.assign((shapes["a chain"] as { paths: object }).paths, { "/users/{user}": { get: { responses } } });
     for (const [what, api] of Object.entries({ ...shapes, ...whole })) {
       const host = new MemoryHost({ "mem:///a.json": JSON.stringify({ openapi: "3.2.0", info: { title: "A", version: "1" }, ...api }) });
       const start = cpuTime();
@@ -163,6 +168,9 @@ paths:
       if (process.env["SHOW"]) console.log(what, Math.round(ms));
       assert.ok(ms < 10_000, `${what}: ${ms.toFixed(0)} ms`);
       assert.equal(issues.some((i) => / paths weren't checked/.test(i.message)), !(what in whole), what);
+      if (what === "a chain") assert.ok(issues.some((i) => i.message.startsWith("GET /users/{user} uses {user}")), what);
+      const graph = await openapiPack.assemble("mem:///a.json", host);
+      quick(`tools: ${what}`, () => openapiPack.tools?.(graph, "3.2.0"), 5000);
     }
   });
 });

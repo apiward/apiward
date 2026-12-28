@@ -2,7 +2,7 @@
 import { encodePointer, FACTOR, FACTORS, get, isArray, isCurrencyName, isMoneyName, isObject, isString, isUnitName, LIMITS, MEASURES, namesCurrency, namesUnit, saysCurrency, saysNotMoney, saysUnit, SIZES, words, type Category, type Node, type Rule, type RuleContext, type SeveritySetting } from "@apiward/engine";
 import { child, entries, follow, text, type Place } from "./kong/api.ts";
 import { perSecond } from "./retry.ts";
-import { costOf, operationsOfParts, partsOf, partsWithContent, sizeOf } from "./path-item.ts";
+import { costOf, isCut, operationsOfParts, partsOf, partsWithContent, sizeOf } from "./path-item.ts";
 import type { Family } from "./types.ts";
 import { isRepeatKey } from "./repeat-key.ts";
 
@@ -17,6 +17,8 @@ interface Operation extends Place {
   readonly method: string;
   /** The parts of its path item that have parameters. What is next to a `$ref` comes before what that leads to. */
   readonly items: readonly Place[];
+  /** Its path item leads to something that can't be read, and that can have parameters. */
+  readonly isIncomplete: boolean;
   /** The last parts of the paths that lead to it, as in `simple`, without parameters. */
   readonly last: ReadonlySet<string>;
 }
@@ -83,11 +85,11 @@ function findOperations(ctx: RuleContext, family: Family): InGraph {
   let unread = 0;
   for (const e of entries(paths.node)) {
     if (!e.key.startsWith("/")) continue;
-    if (toRead <= 0) {
+    const all = partsOf(ctx.graph, { doc: paths.doc, pointer: [...paths.pointer, e.key], node: e.value }, toRead > 0 ? Infinity : 2);
+    if (toRead <= 0 && all.length > 1) {
       unread++;
       continue;
     }
-    const all = partsOf(ctx.graph, { doc: paths.doc, pointer: [...paths.pointer, e.key], node: e.value });
     if (all.length > 1) toRead -= all.length;
     const parts = partsWithContent(all, family);
     for (const { node } of parts) {
@@ -102,20 +104,21 @@ function findOperations(ctx: RuleContext, family: Family): InGraph {
     if (parts.length > 1) {
       const cost = costOf(parts, here.length) + sizeOf(here);
       if (cost > toRead) {
-        toRead -= here.length;
+        toRead -= costOf(parts, 0);
         unread++;
         continue;
       }
       toRead -= cost;
     }
     const items = parts.filter(({ node }) => get(node, "parameters") !== undefined);
-    const key = items.map(({ node }) => ids.get(node) ?? (ids.set(node, ids.size), ids.get(node))).join();
+    const isIncomplete = isCut(ctx.graph, all.at(-1) as Place);
+    const key = `${isIncomplete ? "?" : ""}${items.map(({ node }) => ids.get(node) ?? (ids.set(node, ids.size), ids.get(node))).join()}`;
     for (const o of here) {
       const place = follow(ctx, { doc: o.item.doc, pointer: [...o.item.pointer, ...o.path], node: o.node });
       const before = seen.get(place.node) ?? new Set();
       if (before.has(key)) continue;
       seen.set(place.node, before.add(key));
-      const operation: Operation = { ...place, method: o.method, items, last: names.get(o.item.node) ?? new Set<string>() };
+      const operation: Operation = { ...place, method: o.method, items, isIncomplete, last: names.get(o.item.node) ?? new Set<string>() };
       uses.push(operation);
       if (before.size === 1) operations.push(operation);
     }
@@ -317,7 +320,7 @@ function parameterFinder(api: Api, is: (p: Node) => boolean): (o: Operation) => 
     const lists = [o, ...o.items].map(inList);
     // Those of the operation count instead of those of the path
     for (const list of lists) for (const p of list.places) if (!places.has(key(p))) places.set(key(p), p);
-    return { places: [...places.values()], unknown: lists.some((list) => list.unknown) };
+    return { places: [...places.values()], unknown: o.isIncomplete || lists.some((list) => list.unknown) };
   };
 }
 
@@ -617,7 +620,7 @@ const pageSaysMore = rule(
     });
     const tells = perList((all) => all.some((s) => saysMore(s) !== false || inside(s) !== false));
     const inHeaders = remember(({ node }) => entries(get(node, "headers")).some((e) => saysMoreBy(e.key, true) && !/rate|quota/.test(simple(e.key))));
-    for (const o of api.operations) {
+    for (const o of api.uses) {
       if (o.method !== "GET") continue;
       if (!hasPages(o)) continue;
       const pages = responses(api, o, /^2..$/).filter((r) => hasList(o, schemas(o, r)));
@@ -679,7 +682,7 @@ const bodyRefusesUnknown = rule(
     const hasFields = asker(api, ({ node }) => entries(get(node, "properties")).length > 0);
     const bodiesOf = bodyFinder(api, isJsonOrForm);
     const isNew = unseen();
-    const lists = new Set(api.operations.map((o) => bodiesOf(o) ?? NONE));
+    const lists = new Set(api.uses.map((o) => bodiesOf(o) ?? NONE));
     for (const list of lists) for (const body of list) {
       // The schema itself is the place to change, and several operations can use it
       if (hasFields(body) !== true || isClosed(body) !== false) continue;
@@ -785,7 +788,7 @@ function bodies(api: Api): Set<Schemas> {
   const bodiesOf = bodyFinder(api, () => true);
   const answers = schemaFinder(api, "response", () => true);
   const lists = new Set<Schemas>();
-  for (const o of api.operations) {
+  for (const o of api.uses) {
     lists.add(bodiesOf(o) ?? NONE);
     for (const r of responses(api, o, /./)) lists.add(answers(o, r));
   }
@@ -844,7 +847,7 @@ function* unexplainedParameters(api: Api, isIn: RegExp, explains: (name: string)
   const left = new Map<Node, readonly Place[]>();
   for (const o of api.uses) {
     const own = inList(o);
-    if (own.explained || o.items.some((item) => inList(item).explained)) continue;
+    if (own.explained || o.isIncomplete || o.items.some((item) => inList(item).explained)) continue;
     for (const p of own.found) if (isNew(p)) yield p;
     const nearer = [own.keys];
     for (const item of o.items) {

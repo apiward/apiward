@@ -1,7 +1,7 @@
 /** What each operation takes as a tool of an AI agent: its name, texts and input schema, as compact JSON. */
 import { get, isArray, isObject, isString, type ApiGraph, type ApiTools, type Node, type RuleContext, type ToolSize } from "@apiward/engine";
 import { child, entries, follow, text, type Place } from "./kong/api.ts";
-import { operationsOfParts, partsOf, partsWithContent } from "./path-item.ts";
+import { costOf, operationsOfParts, partsOf, partsWithContent } from "./path-item.ts";
 import { familyOf } from "./types.ts";
 
 /** Descriptions that take more steps than this aren't measured. Stripe's takes 225,000. */
@@ -230,7 +230,7 @@ export function toolsOf(graph: ApiGraph, version: string): ApiTools | undefined 
       if (seen.has(first.node)) continue; // another path with the same operations
       seen.add(first.node);
       const operations = operationsOfParts(parts, family);
-      step(operations.length);
+      step(costOf(parts, 0) + operations.length);
       for (const { method, path, node, item } of operations) {
         // Those behind a reference can belong to another path as well
         const own = counted.get(item.node) ?? new Set();

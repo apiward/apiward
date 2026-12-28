@@ -79,6 +79,20 @@ describe("rules: a path item with a $ref and more next to it", () => {
     assert.deepEqual(await found("agents/description-tells-apart", files({ "/p": { $ref: "x.json", parameters: [query("n")] }, "/q": { $ref: "x.json" } }, x)), []);
   });
 
+  it("looks at pages and bodies with the parameters of each path", async () => {
+    const list = { "x.json": { get: { operationId: "a", responses: { 200: { description: "", content: { "application/json": { schema: { type: "object", properties: { items: { type: "array", items: { type: "object" } } } } } } } } } } };
+    const paged: [string, object] = ["/p", { $ref: "x.json", parameters: [query("page")] }];
+    const plain: [string, object] = ["/q", { $ref: "x.json" }];
+    for (const paths of [[paged, plain], [plain, paged]]) assert.equal((await found("agents/page-says-more", files(Object.fromEntries(paths), list))).length, 1);
+    const body: [string, object] = ["/p", { $ref: "x.json", parameters: [{ name: "b", in: "body", schema: { type: "object", properties: { price: { type: "number" } } } }] }];
+    for (const paths of [[body, plain], [plain, body]]) assert.equal((await found("agents/money-is-exact", files(Object.fromEntries(paths), { "x.json": { post: { responses } } }, { swagger: "2.0" }))).length, 1);
+  });
+
+  it("says nothing about parameters that can be in a file that is missing", async () => {
+    const post = { post: { responses: { 201: { description: "" } } } };
+    for (const x of [{}, { "x.json": { $ref: "missing.json", "x-a": 1 } }] as Files[]) assert.deepEqual(await found("agents/create-is-repeatable", files({ "/p": { $ref: "x.json", ...post } }, x)), []);
+  });
+
   it("follows long chains to their end", async () => {
     const chain = Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`c${i}.json`, i === 29 ? { get: { operationId: "bad name", responses } } : { $ref: `c${i + 1}.json`, "x-a": 1 }]));
     assert.equal((await found("agents/operation-id-is-tool-name", files({ "/p": { $ref: "c0.json", "x-a": 1 } }, chain))).length, 1);
