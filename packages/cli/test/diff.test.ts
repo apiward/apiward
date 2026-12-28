@@ -195,7 +195,12 @@ describe("apiward diff", () => {
     assert.equal(accepted.status, 0, accepted.stdout);
     assert.match(accepted.stdout, /GET \/orders was removed \(acknowledged: Moved to \/v2\/orders\)/);
     ack("2000-01-01");
-    assert.equal(run("diff", "--base", "HEAD").status, 2, "expired acknowledgements no longer apply");
+    const expired = run("diff", "--base", "HEAD");
+    assert.equal(expired.status, 2, "expired acknowledgements no longer apply");
+    assert.match(expired.stdout, /\n      expired:   it was accepted until 2000-01-01: Moved to \/v2\/orders\n/);
+    assert.match(run("diff", "--base", "HEAD", "--format", "junit").stdout, /It was accepted until 2000-01-01: Moved to \/v2\/orders/);
+    const { changes } = JSON.parse(run("diff", "--base", "HEAD", "--format", "json").stdout).apis[0].result;
+    assert.deepEqual(changes.find((c: { kind: string }) => c.kind === "operation-removed").expired, { reason: "Moved to /v2/orders", owner: "@team", expires: "2000-01-01" });
     rmSync(join(dir, ".apiward"), { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   });
 

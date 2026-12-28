@@ -787,6 +787,7 @@ function renderChangeList() {
       c.usedBy ? h("p", { class: "small muted" }, `Used by: ${c.usedBy.replace(/^used by /, "")}`) : undefined,
       c.old ? h("p", { class: "small muted" }, `It was in ${display(c.old.path)}, line ${c.old.line}`) : undefined,
       c.accepted !== undefined ? h("p", { class: "small muted" }, `Accepted: ${c.accepted}`) : undefined,
+      c.expired !== undefined ? h("p", { class: "small muted" }, `It was ${c.expired}`) : undefined,
     );
     if (c.path !== "") {
       card.addEventListener("click", () => focusSpot(c, `change-${i}`));

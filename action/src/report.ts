@@ -36,6 +36,8 @@ export interface Change {
   readonly before?: ChangeLocation;
   readonly after?: ChangeLocation;
   readonly acknowledged?: { readonly reason: string };
+  /** Since 0.62.4. */
+  readonly expired?: { readonly reason: string; readonly expires: string };
   /** Where an edited shared schema is used (CLI 0.2.3 and later). */
   readonly usedBy?: readonly string[];
   /** Set for a changed summary or description (CLI 0.46 and later). */
@@ -241,7 +243,7 @@ function changeLine(f: Found, input: ReportInput, why: boolean, explained = new 
   const times = (f.count > 1 ? ` (×${f.count} media types)` : "") + used;
   const at = c.after ?? c.before;
   const rev = c.after !== undefined ? input.head : input.base;
-  const note = c.acknowledged ? ` _Acknowledged: ${escapeMarkdown(c.acknowledged.reason)}_` : f.against !== undefined ? ` _New version of ${escapeMarkdown(f.against)}_` : "";
+  const note = c.acknowledged ? ` _Acknowledged: ${escapeMarkdown(c.acknowledged.reason)}_` : c.expired !== undefined ? ` _Was accepted until ${escapeMarkdown(c.expired.expires)}: ${escapeMarkdown(c.expired.reason)}_` : f.against !== undefined ? ` _New version of ${escapeMarkdown(f.against)}_` : "";
   return `- ${code(f.api)} ${escapeMarkdown(c.message)}${times}${why && c.why ? `: ${escapeMarkdown(c.why)}` : ""}${instead}${note} ${at ? `${link(at.uri, at.start.line, rev, input)} ` : ""}${code(c.kind)}`;
 }
 

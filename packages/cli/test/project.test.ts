@@ -130,6 +130,8 @@ describe("apiward project workflow (init → check → baseline → waivers)", (
     const expired = run("check");
     assert.equal(expired.status, 1);
     assert.match(expired.stdout, /expired on 2026-12-01 \(\.apiward\/waivers\.yaml \[0\]\)/);
+    const strict = run("check", "--strict-config");
+    assert.deepEqual([strict.status, /--strict-config: 1 warning about the config/.test(strict.stderr)], [3, true]);
   });
 
   it("config errors exit 3 with a position", () => {

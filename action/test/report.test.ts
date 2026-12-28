@@ -95,6 +95,7 @@ describe("action report", () => {
     const md = renderReport(input([change({ fails: false, acknowledged: { reason: "planned" } })], []));
     assert.match(md, /^### ✅/);
     assert.match(md, /Breaking changes that are allowed \(1\)[\s\S]*Acknowledged: planned/);
+    assert.match(renderReport(input([change({ expired: { reason: "until *May*", expires: "2027-02-01" } })], [])), /_Was accepted until 2027-02-01: until \\\*May\\\*_/);
   });
 
   it("reports a run that could not finish", () => {

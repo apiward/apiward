@@ -3,6 +3,7 @@ import { join, matchesGlob, posix, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import {
+  describeExpired,
   describeUses,
   diffApis,
   HostError,
@@ -464,6 +465,7 @@ export function formatDiffText(diffs: readonly ApiDiff[], options: { showSafe: b
       lines.push(`  ${MARK[c.class]} ${c.class.padEnd(8)} ${c.message}${times}${tag}  ${c.kind}${where}`);
       const seen = observedText([...observed.values()]);
       if (seen !== undefined) lines.push(`      recorded:  ${seen}`);
+      if (c.expired !== undefined) lines.push(`      expired:   it was ${describeExpired(c.expired)}`);
       if (c.fails) {
         if (c.instead !== undefined && !explained.has(c.kind)) lines.push(`      instead:   ${c.instead}`);
         explained.add(c.kind);
@@ -506,7 +508,7 @@ export function formatDiffJunit(diffs: readonly ApiDiff[]): string {
                 outcome: c.fails ? ("failure" as const) : ("skipped" as const),
                 type: c.kind,
                 message: c.fails ? c.message : `${c.message} (${why})`,
-                details: [at ? `${at.uri}:${at.start.line}:${at.start.column}${c.after === undefined ? " (before the change)" : ""}` : "", c.instead !== undefined ? `Instead: ${c.instead}` : "", c.observed !== undefined ? `Recorded: ${observedText([c.observed])}` : ""].filter(Boolean).join("\n"),
+                details: [at ? `${at.uri}:${at.start.line}:${at.start.column}${c.after === undefined ? " (before the change)" : ""}` : "", c.expired !== undefined ? `It was ${describeExpired(c.expired)}` : "", c.instead !== undefined ? `Instead: ${c.instead}` : "", c.observed !== undefined ? `Recorded: ${observedText([c.observed])}` : ""].filter(Boolean).join("\n"),
                 ...(at ? { file: at.uri, line: at.start.line } : {}),
               };
             }),

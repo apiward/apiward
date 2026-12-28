@@ -73,7 +73,7 @@ export function gatedExitCode(result: CheckResult, config: ProjectConfig | undef
 
 /** The same changes, but none of them fails: the gate doesn't ask for that, or someone gave a reason. */
 export function allowBreaking(result: DiffResult, reason?: string): DiffResult {
-  const changes = result.changes.map((c) => (c.fails ? { ...c, fails: false, ...(reason !== undefined ? { acknowledged: { reason } } : {}) } : c));
+  const changes = result.changes.map(({ expired: _, ...c }) => (c.fails ? { ...c, fails: false, ...(reason !== undefined ? { acknowledged: { reason } } : {}) } : c));
   const n = result.summary.failing;
   return { ...result, changes, summary: { ...result.summary, failing: 0, ...(reason !== undefined ? { acknowledged: result.summary.acknowledged + n } : {}) } };
 }

@@ -1506,6 +1506,24 @@
                 "description": "The reason that was given"
               }
             }
+          },
+          "expired": {
+            "type": "object",
+            "description": "Set when the waivers file accepted the change, but only until a day that is over",
+            "required": [
+              "on",
+              "reason"
+            ],
+            "properties": {
+              "on": {
+                "type": "string",
+                "description": "The last day on which it was accepted, such as 2027-03-31"
+              },
+              "reason": {
+                "type": "string",
+                "description": "The reason that was given"
+              }
+            }
           }
         },
         "examples": [

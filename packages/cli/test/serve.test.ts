@@ -283,7 +283,7 @@ describe("apiward serve: a team's rules", () => {
     const s = await start(
       {
         "rules/.apiward.yaml": `${RULE}apis:\n  old: { entry: not-here.yaml, rules: { acme/summary: warn } }\n`,
-        "rules/.apiward/waivers.yaml": '- { change: constraint-tightened, api: accepted, subject: "*", reason: Nobody uses it }\n',
+        "rules/.apiward/waivers.yaml": '- { change: constraint-tightened, api: accepted, subject: "*", reason: Nobody uses it }\n- { change: constraint-tightened, api: late, subject: "*", reason: Until May, expires: 2026-05-31 }\n',
       },
       ["--config", "rules"],
     );
@@ -291,6 +291,8 @@ describe("apiward serve: a team's rules", () => {
     assert.deepEqual([await pass("new"), await pass("old")], [false, true]);
     const diff = async (api: string) => (await s.call("/v1/diff", { spec: spec("", 5), base: spec("", 10), api })).body;
     assert.deepEqual([(await diff("other")).pass, (await diff("accepted")).pass, (await diff("accepted")).changes[0].accepted], [false, true, { by: "waiver", reason: "Nobody uses it" }]);
+    const late = await diff("late");
+    assert.deepEqual([late.pass, late.changes[0].accepted, late.changes[0].expired], [false, undefined, { on: "2026-05-31", reason: "Until May" }]);
     const rules = (await s.call("/v1/rules")).body;
     assert.deepEqual(rules.rules.filter((r: Json) => r.source === "custom").map((r: Json) => [r.id, r.severity]), [["acme/summary", "error"]]);
     assert.deepEqual([rules.apis, rules.rules.some((r: Json) => r.source === "recommended")], [["old"], false]);

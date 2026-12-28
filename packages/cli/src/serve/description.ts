@@ -89,8 +89,9 @@ const schemas: Json = {
       before: ref("Place"),
       after: ref("Place"),
       accepted: object({ by: { type: "string", enum: ["waiver", "request"], description: "Where it was accepted" }, reason: string("The reason that was given") }, [], "Set when the waivers file or the request accepts the change"),
+      expired: object({ on: string("The last day on which it was accepted, such as 2027-03-31"), reason: string("The reason that was given") }, [], "Set when the waivers file accepted the change, but only until a day that is over"),
     },
-    ["instead", "text", "details", "before", "after", "accepted"],
+    ["instead", "text", "details", "before", "after", "accepted", "expired"],
     "A difference between the two versions",
   ),
   DiffReport: object(

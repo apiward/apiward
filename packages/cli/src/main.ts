@@ -493,8 +493,10 @@ async function runCheck(files: string[], opts: CheckFlags): Promise<number> {
   if (traffic.length > 0) process.stderr.write(`apiward: ${traffic.join(", ")} in the gate ${traffic.length === 1 ? "is" : "are"} for apiward verify, so nothing is said about ${traffic.length === 1 ? "it" : "them"} here\n`);
   if (toFile) await writeFile(resolve(cwd, opts.output as string), report);
   else process.stdout.write(report);
-  const strict = opts["strict-config"] === true && warnings.length > 0;
-  if (strict) process.stderr.write(`apiward: --strict-config: ${warnings.length} warning${warnings.length === 1 ? "" : "s"} about the config, so this fails\n`);
+  // A waiver that has expired does nothing either. The report names it
+  const useless = warnings.length + result.apis.reduce((n, a) => n + (a.expiredWaivers?.length ?? 0), 0);
+  const strict = opts["strict-config"] === true && useless > 0;
+  if (strict) process.stderr.write(`apiward: --strict-config: ${useless} warning${useless === 1 ? "" : "s"} about the config, so this fails\n`);
   if (compared !== undefined) {
     const errors = result.apis.flatMap((a) => a.toolErrors.map((e) => `apiward: ${a.api}: ${e}\n`));
     for (const e of errors) process.stderr.write(e);

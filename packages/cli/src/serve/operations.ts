@@ -402,6 +402,7 @@ function diffReport(result: DiffResult, found: DiffResult = result) {
       ...(c.text !== undefined ? { text: c.text } : {}),
       ...(c.details !== undefined ? { details: c.details } : {}),
       ...(c.acknowledged !== undefined ? { accepted: { by: found.changes[i]?.acknowledged === undefined ? "request" : "waiver", reason: c.acknowledged.reason } } : {}),
+      ...(c.expired !== undefined ? { expired: { on: c.expired.expires, reason: c.expired.reason } } : {}),
     })),
   };
 }
