@@ -1,3 +1,4 @@
+import { isCut, operationsOfParts, partsOf } from "../path-item.ts";
 import { get, getEntry, getString, isObject, isString, planValue, resolveUri, type ArrayNode, type Document, type Entry, type Node, type ObjectNode, type Plan, type PlanEntry, type PlanItem, type PointerSegment } from "@apiward/engine";
 import { splitRef } from "../assemble.ts";
 import { operationsOf, typesFor } from "../types.ts";
@@ -29,9 +30,15 @@ const isValueField = (key: string) => (key.startsWith("x-") ? VALUE_EXTENSION.te
 
 const isTrue = (node: Node | undefined) => node?.kind === "scalar" && node.value === true;
 const strings = (node: Node | undefined): string[] | undefined => (node?.kind === "array" ? node.items.flatMap((x) => (isString(x) ? [x.value] : [])) : undefined);
-const same = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x) => b.includes(x));
+const same = <T>(a: readonly T[], b: readonly T[]) => a.length === b.length && a.every((x) => b.includes(x));
 
 type Kind = "consumes" | "produces";
+
+const OTHER_BODIES = "Paths that share this operation gave it different bodies, which one operation can't have in OpenAPI 3.0. Give each path an operation of its own, with its `requestBody`";
+const UNREAD_PATH = "This path has a body for operations that couldn't be read, so the body is gone. Add it to them as `requestBody`";
+/** What several operations get from their paths is copied to each. Far more than this is no API that somebody wrote. */
+const MOST_COPIES = 100_000;
+const MOST_PARTS = 100;
 
 interface Listed {
   readonly use: Node;
@@ -39,8 +46,8 @@ interface Listed {
 }
 
 interface State {
-  /** Body and form parameters of the path that an operation is in. */
-  readonly shared: Map<Node, readonly Listed[]>;
+  /** The path items whose body and form parameters an operation gets. The first ones count if several have the same. */
+  readonly shared: Map<Node, readonly Node[]>;
   /** New names of the members of a map, if they change. */
   readonly names: Map<Node, ReadonlyMap<string, string>>;
   /** New names of security schemes, for the places that require them. */
@@ -101,11 +108,15 @@ export function planSwagger(c: Conversion): void {
   for (const h of c.all("Header")) c.moves.set(h, value);
   for (const r of c.all("Response")) moveResponse(c, r, defaults(c, "produces"));
 
+  const withBody = new Map<Node, number>();
   for (const item of c.all("PathItem")) {
-    const shared = listed(c, item).filter((p) => isBodyOrForm(p.target));
-    if (shared.length > 0) moveList(c, item, false);
+    const count = listed(c, item).filter((p) => isBodyOrForm(p.target)).length;
+    if (count > 0) withBody.set(item, count);
+  }
+  planShared(c, state, withBody);
+  for (const item of c.all("PathItem")) {
+    if (withBody.has(item)) moveList(c, item, false);
     for (const { node: op } of operationsOf(item, "2.0")) {
-      state.shared.set(op, shared);
       moveList(c, op, true);
       const body = listed(c, op).find((p) => placeOf(p.target) === "body" && p.use === p.target);
       const consumes = typesOf(c, op, "consumes");
@@ -113,6 +124,41 @@ export function planSwagger(c: Conversion): void {
       const responses = get(op, "responses");
       if (isObject(responses)) for (const e of responses.entries) if (isObject(e.value)) moveResponse(c, e.value, typesOf(c, op, "produces"));
     }
+  }
+}
+
+/**
+ * Which bodies an operation gets from its path. That is up to the path: the operation can be on the other
+ * side of its `$ref`, where other paths use it too.
+ */
+function planShared(c: Conversion, state: State, withBody: ReadonlyMap<Node, number>): void {
+  if (withBody.size === 0) return;
+  const differ = new Set<Node>();
+  let copies = 0;
+  const give = (op: Node, from: readonly Node[]) => {
+    const before = state.shared.get(op);
+    if (before === undefined) {
+      copies += from.reduce((n, item) => n + (withBody.get(item) ?? 0), 0);
+      if (copies <= MOST_COPIES) state.shared.set(op, from);
+      else differ.add(op);
+    } else if (!same(before, from)) differ.add(op);
+  };
+  for (const root of c.all("Root")) {
+    const doc = c.documentOf(root);
+    const paths = isSwagger(root) ? get(root, "paths") : undefined;
+    if (doc === undefined || !isObject(paths)) continue;
+    for (const e of paths.entries) {
+      if (!e.key.startsWith("/")) continue;
+      const parts = partsOf(c.graph, { doc, pointer: ["paths", e.key], node: e.value }, MOST_PARTS);
+      const from = parts.map((p) => p.node).filter((node) => withBody.has(node));
+      const last = parts.at(-1);
+      if (from.length > 0 && last !== undefined && isCut(c.graph, last)) c.note(UNREAD_PATH, e.value, "$ref");
+      for (const { node: op } of operationsOfParts(parts, "2.0")) give(op, from);
+    }
+  }
+  for (const op of differ) {
+    state.shared.delete(op);
+    if (!listed(c, op).some((p) => placeOf(p.target) === "body")) c.note(OTHER_BODIES, op, "requestBody");
   }
 }
 
@@ -288,7 +334,13 @@ function relativeRef(here: Document, there: Document, ref: string): string {
 
 function requestBody(op: ObjectNode, c: Conversion): Plan | undefined {
   const own = listed(c, op);
-  const shared = stateOf(c).shared.get(op) ?? [];
+  const from = stateOf(c).shared.get(op) ?? [];
+  const names = new Set<string>();
+  const shared = from.flatMap((item) => listed(c, item)).filter((p) => {
+    if (placeOf(p.target) !== "formData") return placeOf(p.target) === "body";
+    const field = getString(p.target, "name") ?? "";
+    return !names.has(field) && names.add(field) !== undefined;
+  });
   const consumes = typesOf(c, op, "consumes");
   const isIn = (where: string) => (p: Listed) => placeOf(p.target) === where;
   const body = own.find(isIn("body")) ?? shared.find(isIn("body"));
