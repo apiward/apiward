@@ -330,7 +330,6 @@ paths:
   await evaluate("document.getElementById('mode-check').click()");
   await sampleOf("petstore");
   await waitFor(`${checked} && document.querySelectorAll('.issue').length > 0`, "the problems");
-  const text = await evaluate<string>("document.getElementById('text').value");
 
   await s("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
   await evaluate("document.querySelector('.main').scrollTo(0, 0)");

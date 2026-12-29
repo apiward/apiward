@@ -41,7 +41,7 @@ execFileSync(process.execPath, [join(ROOT, "node_modules", "typescript", "bin", 
 let rewritten = 0;
 for (const file of walk(OUT).filter((f) => f.endsWith(".js"))) {
   const text = readFileSync(file, "utf8");
-  const next = text.replace(/(from\s+|import\s*\(\s*)"(@apiward\/[a-z-]+)"/g, (whole, prefix: string, spec: string) => {
+  const next = text.replace(/(from\s+|import\s*\(\s*)"(@apiward\/[a-z-]+)"/g, (_, prefix: string, spec: string) => {
     const dir = PACKAGES[spec];
     if (dir === undefined) throw new Error(`${relative(ROOT, file)}: unknown workspace import ${spec}`);
     let rel = relative(dirname(file), join(OUT, dir, "src", "index.js")).split(sep).join("/");

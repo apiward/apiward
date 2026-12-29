@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { check, MemoryHost } from "@apiward/engine";
+import { MemoryHost } from "@apiward/engine";
 import { readRecording } from "../src/verify/recorded.ts";
 import { loadTrafficApi, sortTraffic, type TrafficApi } from "../src/verify/apis.ts";
 import { MB, quick } from "./slow-input.ts";
