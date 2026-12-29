@@ -27,8 +27,11 @@ export interface Conversion {
   readonly files: readonly string[];
 }
 
-/** Not the name of our own rules, or one that would look like it. */
-export const isNamespace = (name: string): boolean => /^[a-z][a-z0-9-]*$/.test(name) && reservedPrefix(name) === undefined && !/^(?:oas|asyncapi|arazzo)\d*$/.test(name);
+/**
+ * Not the name of our own rules, or one that would look like it. Names that are only reserved soon, such as "agents",
+ * stay possible: with another one, waivers and baselines wouldn't fit any more. The rules get a warning.
+ */
+export const isNamespace = (name: string): boolean => /^[a-z][a-z0-9-]*$/.test(name) && reservedPrefix(name) !== "error" && !/^(?:kong|(?:oas|asyncapi|arazzo)\d*)$/.test(name);
 
 /** What comes before the names of a ruleset's rules: "payments" for payments.spectral.yaml, "spectral" for .spectral.yaml. */
 export function namespaceOf(file: string): string {
@@ -38,8 +41,7 @@ export function namespaceOf(file: string): string {
     .replace(/(^|[^a-z0-9])spectral(?=[^a-z0-9]|$)/g, "$1")
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-|-$/g, "");
-  // These were accepted before: with another name, waivers and baselines wouldn't fit any more. A warning says it
-  return isNamespace(name) || ["agents", "secrets", "traffic"].includes(name) ? name : "spectral";
+  return isNamespace(name) ? name : "spectral";
 }
 
 /** Where rulesets come from: a disk, or the files in a browser. */

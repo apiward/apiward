@@ -5,7 +5,7 @@ import { check, HostError, positionAt, type Host } from "../src/index.ts";
 import { parseYaml } from "../src/syntax/yaml/index.ts";
 import SLOW from "./fixtures/slow-patterns.json" with { type: "json" };
 import { compileRules, runRuleTests, tier3Warnings, validateTier3Definition } from "../src/custom/index.ts";
-import { openapiPack } from "../../format-openapi/src/index.ts";
+import { isNamespace, openapiPack } from "../../format-openapi/src/index.ts";
 import { cpuTime, within } from "./cpu-time.ts";
 
 const DIR = new URL("./fixtures/custom/", import.meta.url).href;
@@ -177,6 +177,7 @@ describe("custom rules: compiling definitions", () => {
     assert.deepEqual([res.errors, res.rules.length], [[], 6]);
     assert.deepEqual(res.warnings.map((w) => w.message.split(":")[0]), ["kong/mine", "agents/mine", "secrets/mine", "traffic/mine"]);
     assert.match(res.warnings[0]?.message ?? "", /the prefix "kong\/" is for built-in rules.*"acme\/mine"/);
+    assert.deepEqual(["agents", "secrets", "traffic", "acme", "kong", "oas", "oas3", "apiward"].filter(isNamespace), ["agents", "secrets", "traffic", "acme"], "for Spectral rulesets, as before");
     const code = { given: "$", check: () => undefined };
     assert.equal(validateTier3Definition({ ...code, id: "protocol/a" }), undefined);
     assert.match(validateTier3Definition({ ...code, id: "oas3.1/a" }) ?? "", /reserved/);
