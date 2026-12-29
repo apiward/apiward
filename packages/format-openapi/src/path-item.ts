@@ -36,6 +36,19 @@ export function partsOf(graph: ApiGraph, item: Target, most = Infinity): readonl
   return parts;
 }
 
+/** What is next to the `$ref` of a path item and what that leads to, up to the first part that was seen before. */
+export function unseenParts(graph: ApiGraph, item: Target, seen: Set<Node>): Target[] {
+  const parts: Target[] = [];
+  for (let next: Target | undefined = item; next !== undefined; ) {
+    const [part] = partsOf(graph, next, 1) as [Target];
+    if (seen.has(part.node)) break;
+    seen.add(part.node);
+    parts.push(part);
+    next = nextOf(graph, part);
+  }
+  return parts;
+}
+
 /** Without a list of them: an item can have thousands. */
 function hasOperations(node: Node, family: Family): boolean {
   if (HTTP_METHODS.some((method) => get(node, method) !== undefined)) return true;

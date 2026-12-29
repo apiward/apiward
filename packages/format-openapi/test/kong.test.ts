@@ -69,7 +69,20 @@ describe("apiward:kong", () => {
       pluginInTag: ignored,
       pluginOnWebhook: ignored,
       kongKey: ignored,
+      pathRefAlone: ["path-ref-alone"],
     });
+  });
+
+  it("names what is next to the $ref of a path, once for each place", async () => {
+    const op = { responses: { 200: { description: "OK" } } };
+    const items = { one: { $ref: "#/components/x-items/two", put: op }, two: { post: op, parameters: [] } };
+    const paths = { "/a": { $ref: "#/components/x-items/one", get: op, servers: [], summary: "s" }, "/b": { $ref: "#/components/x-items/one" }, "/c": { get: op, parameters: [] }, "/d": { $ref: "#/components/x-items/one", "x-kong-plugin-key-auth": {} } };
+    const found = (await run({ openapi: "3.0.3", info: { title: "T", version: "1" }, servers: [{ url: "https://a.io" }], paths, components: { "x-items": items } })).map((i) => [i.ruleId, i.location.pointer, i.message]);
+    assert.deepEqual(found.filter(([id]) => id === "kong/path-ref-alone"), [
+      ["kong/path-ref-alone", "/paths/~1a/get", "Kong ignores GET, `servers` next to the `$ref` of a path"],
+      ["kong/path-ref-alone", "/components/x-items/one/put", "Kong ignores PUT next to the `$ref` of a path"],
+    ]);
+    assert.ok(found.some(([id, at]) => id === "kong/extension-ignored" && at?.startsWith("/paths/~1d/x-kong-plugin-key-auth")), "a login there is ignored too");
   });
 
   const api = (root: string, operation = "", path = "") => `openapi: 3.0.3
