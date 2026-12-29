@@ -69,7 +69,7 @@ ${exits("0 no errors · 1 rule violations · 2 breaking changes · 3 tool, input
 <h2>More</h2>
 <ul>
 <li><a href="../guides/configuration.html">Configuration</a>: every field of <code>.apiward.yaml</code></li>
-<li><a href="../guides/reference.html">Rules and breaking changes</a>: what is checked, and why</li>
+<li><a href="../guides/reference.html">Built-in rules</a> and <a href="../guides/change-kinds.html">kinds of changes</a>: what is checked, and why</li>
 </ul>`,
   });
 }
