@@ -1,4 +1,4 @@
-import { at as nodeAt, closest, decodePointer, get, getEntry, isArray, isClearTypo, isObject, isString, type Fix, type Node, type Rule, type RuleContext } from "@apiward/engine";
+import { at as nodeAt, closest, decodePointer, get, isArray, isClearTypo, isObject, isString, type Fix, type Node, type Rule, type RuleContext } from "@apiward/engine";
 import type { Family } from "../types.ts";
 import { child, entries, follow, label, nearest, loginOf, plural, routeName, routeSource, rule, say, scopes, text, type Api, type Operation, type Place } from "./api.ts";
 import { endlessCircles, type Circles } from "./circular.ts";
@@ -37,7 +37,7 @@ const pathsRequired = rule(
   "Since OpenAPI 3.1 `paths` may be left out, such as for webhooks only, but decK stops without it.",
   "Add `paths`, or leave this API out of Kong.",
   ({ ctx, root }) => {
-    if (child(root, "paths") === undefined) say(ctx, child(root, "info") ?? root, "There are no `paths`, so there is nothing that Kong can import", "info");
+    if (child(root, "paths") === undefined) say(ctx, root, "There are no `paths`, so there is nothing that Kong can import", get(root.node, "info") && "info");
   },
 );
 
@@ -84,11 +84,12 @@ const circular = rule(
   ({ ctx, root }) => {
     for (const { refs, partly } of circlesOf(root.node).circles) {
       const path = decodePointer((refs[0] as string).slice(1)) ?? [];
-      const node = nodeAt(root.node, path);
+      const [key, parent] = [String(path.at(-1)), path.slice(0, -1)];
+      const node = nodeAt(root.node, parent);
       const all = refs.map((r) => decodePointer(r.slice(1))?.at(-1) ?? r);
       const names = all.length > 10 ? [...all.slice(0, 9), "…"] : all;
       const what = partly ? `${names[0]} is in a circle of schemas that need each other` : all.length === 1 ? `${names[0]} needs itself` : `${names.join(" needs ")} needs ${names[0]}`;
-      if (node !== undefined) say(ctx, { doc: root.doc, pointer: path, node }, `decK stops here: ${what}`, String(path.at(-1)));
+      if (get(node, key) !== undefined) say(ctx, { doc: root.doc, pointer: parent, node: node as Node }, `decK stops here: ${what}`, key);
     }
   },
 );
@@ -149,8 +150,7 @@ const server = rule(
       if (seen.has(at.node)) continue;
       seen.add(at.node);
       if (first === undefined) {
-        const place = child(api.root, "info") ?? api.root;
-        say(api.ctx, place, `There is no server for ${label(o)}, so Kong sends its requests to localhost`, "info");
+        say(api.ctx, api.root, `There is no server for ${label(o)}, so Kong sends its requests to localhost`, get(api.root.node, "info") && "info");
         continue;
       }
       judge(api.ctx, first, true);
@@ -252,18 +252,18 @@ const extensions = rule(
     const judge = (at: Place, key: string, lower: string, p: Place) => {
       const place = p.pointer.join("/");
       if (key === "x-kong") {
-        if (place !== "components") say(ctx, at, "`x-kong` has the parts that others refer to, and Kong looks for it only in `components`", key);
+        if (place !== "components") say(ctx, p, "`x-kong` has the parts that others refer to, and Kong looks for it only in `components`", key);
         return;
       }
       if (key === "x-kong-security-openid-connect" && p.pointer[1] === "securitySchemes") return;
       const name = known(lower);
-      if (name === undefined) return say(ctx, at, `Kong doesn't know \`${key}\` and ignores it; a plugin is added with \`x-kong-plugin-<name>\``, key);
+      if (name === undefined) return say(ctx, p, `Kong doesn't know \`${key}\` and ignores it; a plugin is added with \`x-kong-plugin-<name>\``, key);
       if (name !== key) {
         const fixes = (): Fix[] => [{ title: `Rename to "${name}"`, doc: at.doc, change: { rename: name, at: at.pointer }, safe: true }];
-        return say(ctx, at, `Kong doesn't know \`${key}\` and ignores it; did you mean \`${name}\`?`, key, get(p.node, name) === undefined ? fixes : undefined);
+        return say(ctx, p, `Kong doesn't know \`${key}\` and ignores it; did you mean \`${name}\`?`, key, get(p.node, name) === undefined ? fixes : undefined);
       }
-      if (key === "x-kong-tags" && place !== "") return say(ctx, at, "Kong reads `x-kong-tags` only in the document itself, and ignores it here", key);
-      if (!read.has(p.node)) say(ctx, at, `\`${key}\` is ignored here: ${WHERE}`, key);
+      if (key === "x-kong-tags" && place !== "") return say(ctx, p, "Kong reads `x-kong-tags` only in the document itself, and ignores it here", key);
+      if (!read.has(p.node)) say(ctx, p, `\`${key}\` is ignored here: ${WHERE}`, key);
     };
     scan(root, "");
   },
@@ -283,12 +283,11 @@ function known(key: string): string | undefined {
 function unknownFields(ctx: RuleContext, target: Place, fields: ReadonlySet<string>, what: string, plugin: boolean): void {
   for (const f of entries(target.node)) {
     if (fields.has(f.key) || f.key === "$ref") continue;
-    const field = { doc: target.doc, pointer: [...target.pointer, f.key], node: f.value };
     const [near = ""] = closest(f.key, fields);
     const typo = isClearTypo(f.key, near, fields);
     const hint = typo ? `; did you mean "${near}"?` : plugin ? "; a plugin's own settings go inside `config`" : "";
-    const fixes = (): Fix[] => [{ title: `Rename to "${near}"`, doc: field.doc, change: { rename: near, at: field.pointer }, safe: true }];
-    say(ctx, field, `${what} has no field "${f.key}", and Kong refuses it${hint}`, f.key, typo && get(target.node, near) === undefined ? fixes : undefined);
+    const fixes = (): Fix[] => [{ title: `Rename to "${near}"`, doc: target.doc, change: { rename: near, at: [...target.pointer, f.key] }, safe: true }];
+    say(ctx, target, `${what} has no field "${f.key}", and Kong refuses it${hint}`, f.key, typo && get(target.node, near) === undefined ? fixes : undefined);
   }
 }
 
@@ -307,7 +306,7 @@ const settings = rule(
         if (fields === undefined) continue;
         const at = { doc: p.doc, pointer: [...p.pointer, e.key], node: e.value };
         if (!isObject(at.node)) {
-          say(ctx, at, `\`${e.key}\` must be an object`, e.key);
+          say(ctx, p, `\`${e.key}\` must be an object`, e.key);
           continue;
         }
         const ref = child(at, "$ref");
@@ -348,10 +347,9 @@ const pluginName = rule(
         const name = e.key.slice(14);
         const near = meantPlugin(name);
         if (near === undefined) continue;
-        const at = { doc: p.doc, pointer: [...p.pointer, e.key], node: e.value };
         const full = `x-kong-plugin-${near}`;
-        const fixes = (): Fix[] => [{ title: `Rename to "${full}"`, doc: at.doc, change: { rename: full, at: at.pointer }, safe: true }];
-        say(api.ctx, at, `Kong has no plugin "${name}"; did you mean "${near}"?`, e.key, get(p.node, full) === undefined ? fixes : undefined);
+        const fixes = (): Fix[] => [{ title: `Rename to "${full}"`, doc: p.doc, change: { rename: full, at: [...p.pointer, e.key] }, safe: true }];
+        say(api.ctx, p, `Kong has no plugin "${name}"; did you mean "${near}"?`, e.key, get(p.node, full) === undefined ? fixes : undefined);
       }
     }
     for (const p of deployed(api)?.plugins ?? []) {
@@ -432,10 +430,10 @@ const parameterNames = rule(
       if (seen.has(o.path)) continue;
       seen.add(o.path);
       const names = new Map<string, string>();
+      const at = child(api.root, "paths") as Place;
       for (const [, written = ""] of o.path.matchAll(/\{([^{}]+)\}/g)) {
         const name = slug(written, "_");
         const twin = names.get(name);
-        const at = { doc: api.root.doc, pointer: ["paths", o.path], node: getEntry(get(api.root.node, "paths"), o.path)?.value ?? o.item.node };
         if (twin !== undefined && twin !== written) say(api.ctx, at, `{${twin}} and {${written}} get the same name in Kong ("${name}"), which refuses that`, o.path);
         else if (/^\d/.test(name)) say(api.ctx, at, `Kong refuses {${written}}: a path parameter can't start with a digit`, o.path);
         else if (name.length >= 128) say(api.ctx, at, `decK refuses a path parameter with 128 characters or more`, o.path);
