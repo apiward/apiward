@@ -60,6 +60,10 @@ describe("apiward:kong", () => {
         }
       }
     }
+    const item = { type: "object", required: ["x"], properties: { x: { $ref: "#/components/schemas/A/oneOf/0" } } };
+    const get = { responses: { 200: { description: "OK", content: { "application/json": { schema: { $ref: "#/components/schemas/A" } } } } } };
+    const circle = await run({ openapi: "3.0.3", info: { title: "A", version: "1" }, servers: [{ url: "https://a.io" }], paths: { "/a": { get } }, components: { schemas: { A: { oneOf: [item] } } } });
+    assert.deepEqual(circle.map((i) => [i.ruleId, i.location.pointer]), [["kong/circular-schemas", "/components/schemas/A/oneOf/0"]]);
     // The key is on another line than what is in it
     const misplaced = 'openapi: 3.0.3\ninfo:\n  title: A\n  version: "1"\n  x-kong-plugin-cors:\n    config: {}\nservers: [{ url: "https://a.io" }]\npaths: {}\n';
     assert.deepEqual((await run(misplaced)).map((i) => [i.ruleId, i.location.pointer, i.location.range.start.line]), [["kong/extension-ignored", "/info/x-kong-plugin-cors", 5]]);

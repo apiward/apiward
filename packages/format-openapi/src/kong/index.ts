@@ -84,12 +84,15 @@ const circular = rule(
   ({ ctx, root }) => {
     for (const { refs, partly } of circlesOf(root.node).circles) {
       const path = decodePointer((refs[0] as string).slice(1)) ?? [];
-      const [key, parent] = [String(path.at(-1)), path.slice(0, -1)];
-      const node = nodeAt(root.node, parent);
+      const node = nodeAt(root.node, path);
+      const parent = nodeAt(root.node, path.slice(0, -1));
       const all = refs.map((r) => decodePointer(r.slice(1))?.at(-1) ?? r);
       const names = all.length > 10 ? [...all.slice(0, 9), "…"] : all;
       const what = partly ? `${names[0]} is in a circle of schemas that need each other` : all.length === 1 ? `${names[0]} needs itself` : `${names.join(" needs ")} needs ${names[0]}`;
-      if (get(node, key) !== undefined) say(ctx, { doc: root.doc, pointer: parent, node: node as Node }, `decK stops here: ${what}`, key);
+      if (node === undefined) continue;
+      // An item of a list has no key
+      if (isObject(parent)) say(ctx, { doc: root.doc, pointer: path.slice(0, -1), node: parent }, `decK stops here: ${what}`, String(path.at(-1)));
+      else say(ctx, { doc: root.doc, pointer: path, node }, `decK stops here: ${what}`);
     }
   },
 );
