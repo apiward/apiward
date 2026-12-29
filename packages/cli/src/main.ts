@@ -2,10 +2,10 @@
 // In a checkout Node runs this TypeScript directly (type stripping). Node won't
 // strip types under node_modules, so the npm package is compiled JavaScript:
 // `npm run build` (scripts/build.ts) produces build/apiward/.
-import { existsSync, realpathSync, statSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { availableParallelism } from "node:os";
-import { basename, dirname, join, relative, resolve, sep } from "node:path";
+import { dirname, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import {
@@ -33,7 +33,7 @@ import {
 } from "@apiward/engine";
 import { openapiPack, planUpgrade } from "@apiward/format-openapi";
 import { failedRules, gatedExitCode, gateFor, trafficRulesIn, verifyGates } from "./gate.ts";
-import { builtInRules, checkViews, findUnused, host, notesOf, packs, packsOf, prepare, resolveViews, today, waiverNotes, VERSION } from "./runner.ts";
+import { checkViews, findUnused, host, notesOf, packs, packsOf, prepare, resolveViews, today, waiverNotes, VERSION } from "./runner.ts";
 import { isNamespace, renderPack, RulesetError } from "@apiward/format-openapi";
 import { convertFile, displaySource, findRuleset } from "./spectral.ts";
 import { affectedApis } from "./affected.ts";
@@ -48,7 +48,8 @@ import { PORTS } from "./ports.ts";
 import { writeFixed } from "./fix.ts";
 import { canMove, formatUpgrade } from "./upgrade.ts";
 import { Inputs, nextChange } from "./watch.ts";
-import { ConfigProblem, discover, displayPath, expandGlobs, findConfig, readConfig, starterConfig, startOf } from "./project.ts";
+import { apisOf, folderUri, pathOf, realPath, spellingsOf } from "./named-files.ts";
+import { ConfigProblem, discover, displayPath, findConfig, readConfig, starterConfig, startOf } from "./project.ts";
 
 class UsageError extends Error {}
 
@@ -300,6 +301,25 @@ async function runServe(opts: CheckFlags): Promise<number> {
   });
 }
 
+/** For a command that can't do without one. */
+async function needProject(opts: CheckFlags, hint: string): Promise<ProjectConfig> {
+  const config = await loadProject(opts);
+  if (config === undefined) throw new UsageError(`no .apiward.yaml found here or in a parent folder; ${hint}`);
+  return config;
+}
+
+function formatOf<const T extends string>(opts: CheckFlags, command: string, known: readonly T[]): T {
+  const format = opts.format ?? "text";
+  if (!(known as readonly string[]).includes(format)) throw new UsageError(`unknown format for ${command}: ${format}`);
+  return format as T;
+}
+
+/** To the file of --output, or the terminal. */
+async function give(report: string, opts: CheckFlags): Promise<void> {
+  if (opts.output === undefined) process.stdout.write(report);
+  else await writeFile(resolve(process.cwd(), opts.output), report);
+}
+
 function revision(ref: string): GitRevisionHost {
   try {
     return new GitRevisionHost(ref, process.cwd());
@@ -308,88 +328,12 @@ function revision(ref: string): GitRevisionHost {
   }
 }
 
-/** The same for each way to write a path, also with links and where upper and lower case don't matter. */
-function realPath(path: string): string {
-  try {
-    return realpathSync.native(path);
-  } catch {
-    return path;
-  }
-}
-
-/** The same for each way to write the folder. Unlike `realPath`, a link to a file stays a file of its own. */
-const placeOf = (path: string): string => join(realPath(dirname(path)), basename(path));
-
-/** Undefined for what isn't a file here, such as the address of another computer. */
-function pathOf(uri: string): string | undefined {
-  // A config has paths as they are, so a `%` can be part of the name
-  const literal = () =>
-    uri.replace(/(?:%[\da-f]{2})+|%/gi, (codes) => {
-      try {
-        decodeURIComponent(codes);
-        return codes.replace(/%(?=2f|5c)/gi, "%25");
-      } catch {
-        return codes.replaceAll("%", "%25");
-      }
-    });
-  for (const address of [() => uri, literal]) {
-    try {
-      return fileURLToPath(address());
-    } catch {
-      // Not in this form
-    }
-  }
-  return undefined;
-}
-
-/** The APIs that files belong to. Files that aren't of the project are APIs of their own, in `others`. */
-async function apisOf(config: ProjectConfig, files: readonly string[]): Promise<{ config: ProjectConfig; others: ReadonlySet<string> }> {
-  const cwd = process.cwd();
-  const owned = await Promise.all(
-    config.apis.map(async (api) => {
-      const uris = [...(api.entry !== undefined ? [api.entry] : []), ...(api.files !== undefined ? await expandGlobs(config.root, api.files) : [])];
-      const paths = uris.flatMap((uri) => pathOf(uri) ?? []);
-      return { api, paths: new Set(paths), places: new Set(paths.map(placeOf)), real: new Set(paths.map(realPath)) };
-    }),
-  );
-  const apis = new Map<string, ProjectConfig["apis"][number]>();
-  const others = new Set<string>();
-  for (const f of files) {
-    const path = resolve(cwd, f);
-    // One API can have a link to the file of another
-    const real = realPath(path);
-    const known = [owned.filter((o) => o.paths.has(path)), owned.filter((o) => o.places.has(placeOf(path))), owned.filter((o) => o.places.has(real)), owned.filter((o) => o.real.has(real))].find((found) => found.length > 0) ?? [];
-    for (const { api } of known) apis.set(api.id, api);
-    if (known.length > 0) continue;
-    let id = relative(cwd, path).split(sep).join("/") || f;
-    while (config.apis.some((a) => a.id === id)) id = `./${id}`;
-    others.add(id);
-    apis.set(id, { id, entry: pathToFileURL(path).href, status: "active", baseline: resolveUri(config.root, `.apiward/baselines/${id.replace(/[^\w.-]+/g, "_")}.json`), generated: false });
-  }
-  return { config: { ...config, apis: [...apis.values()] }, others };
-}
-
-/** The addresses that the file of a waiver can have in these APIs: folders behind links and special characters can be written in several ways. */
-function spellingsOf(uri: string, apis: readonly ApiSpec[]): string[] {
-  const path = pathOf(uri);
-  if (path === undefined) return [uri];
-  const place = placeOf(path);
-  const near = apis.flatMap((a) => {
-    const entry = a.entry === undefined ? undefined : pathOf(a.entry);
-    if (entry === undefined) return [];
-    const spelled = join(dirname(entry), relative(realPath(dirname(entry)), place));
-    // Above a link is another folder
-    return placeOf(spelled) === place ? [spelled] : [];
-  });
-  return [...new Set([uri, ...[place, ...near].map((p) => pathToFileURL(p).href)])];
-}
-
 /** Run the project's APIs (from config) or ad-hoc files, which only use a config that is named too. */
 async function runProject(files: string[], opts: CheckFlags, from: Host = host, inputs?: Inputs): Promise<{ result: CheckResult; root: string; notes: string[]; /** Those of the notes that are about the config. */ warnings: string[]; config?: ProjectConfig }> {
   const cwd = process.cwd();
   if (files.length > 0 && opts.api !== undefined) throw new UsageError("--api selects APIs from .apiward.yaml; don't combine it with file arguments");
   if (files.length > 0 && opts.config === undefined) {
-    const root = pathToFileURL(cwd).href.replace(/\/?$/, "/");
+    const root = folderUri(cwd);
     const apis: ApiSpec[] = files.map((f) => {
       const abs = resolve(cwd, f);
       return { id: relative(cwd, abs).split(sep).join("/") || f, entry: pathToFileURL(abs).href };
@@ -434,7 +378,7 @@ async function runProject(files: string[], opts: CheckFlags, from: Host = host, 
     before = notesOf(all);
   }
   for (const { run } of views) for (const uri of [...run.packFiles, ...run.modules.map((m) => m.module)]) inputs?.addFile(uri);
-  const here = pathToFileURL(cwd).href.replace(/\/?$/, "/");
+  const here = folderUri(cwd);
   if (others.size > 0) {
     const named = (config.access ?? []).filter((c) => c.apis !== undefined).map((c) => c.name);
     if (named.length > 0) notes.push(`${[...others].join(", ")}: not an API of the config, so access there can take another class than one with apis (${named.join(", ")})`);
@@ -647,10 +591,8 @@ async function runFix(files: string[], opts: CheckFlags): Promise<{ result: Chec
 
 /** What applies to APIs of the project, or only what becomes of one rule for them. */
 async function runExplainApi(rule: string | undefined, names: readonly string[], opts: CheckFlags): Promise<number> {
-  const format = opts.format ?? "text";
-  if (format !== "text" && format !== "json") throw new UsageError(`unknown format for explain: ${format}`);
-  const config = await loadProject(opts);
-  if (config === undefined) throw new UsageError('no .apiward.yaml found here or in a parent folder; explain --api needs one, and "apiward init" writes it');
+  const format = formatOf(opts, "explain", ["text", "json"]);
+  const config = await needProject(opts, 'explain --api needs one, and "apiward init" writes it');
   for (const name of names) {
     if (config.apis.some((a) => a.id === name)) continue;
     const near = closest(name, config.apis.map((a) => a.id));
@@ -659,8 +601,7 @@ async function runExplainApi(rule: string | undefined, names: readonly string[],
   const { explainApis } = await import("./explain-api.ts");
   const { report, errors, code } = await explainApis(config, { names, format, context: opts.context ?? config.context, all: opts.all === true || opts.output !== undefined, ...(rule !== undefined ? { rule } : {}) });
   process.stderr.write(errors);
-  if (opts.output !== undefined) await writeFile(resolve(process.cwd(), opts.output), report);
-  else process.stdout.write(report);
+  await give(report, opts);
   return code;
 }
 
@@ -668,8 +609,7 @@ async function runExplainApi(rule: string | undefined, names: readonly string[],
 async function namedApis(files: readonly string[], opts: CheckFlags): Promise<(Pick<ApiSpec, "id" | "entry" | "format"> & { readonly maxToolCharacters?: number })[]> {
   const cwd = process.cwd();
   if (files.length > 0) return files.map((f) => ({ id: displayPath(pathToFileURL(resolve(cwd, f)).href, cwd), entry: pathToFileURL(resolve(cwd, f)).href }));
-  const config = await loadProject(opts);
-  if (config === undefined) throw new UsageError('no .apiward.yaml found here or in a parent folder; pass files, or run "apiward init"');
+  const config = await needProject(opts, 'pass files, or run "apiward init"');
   const unknown = opts.api?.find((id) => !config.apis.some((a) => a.id === id));
   if (unknown !== undefined) throw new UsageError(`no API "${unknown}" in ${displayPath(config.uri, cwd)}`);
   return config.apis.filter((a) => opts.api === undefined || opts.api.includes(a.id));
@@ -677,10 +617,8 @@ async function namedApis(files: readonly string[], opts: CheckFlags): Promise<(P
 
 /** How large each API is as tools of an AI agent. */
 async function runTools(files: string[], opts: CheckFlags): Promise<number> {
-  const format = opts.format ?? "text";
-  if (!["text", "json"].includes(format)) throw new UsageError(`unknown format for tools: ${format}`);
+  const format = formatOf(opts, "tools", ["text", "json"]);
   if (files.length > 0 && opts.api !== undefined) throw new UsageError("--api selects APIs from .apiward.yaml; don't combine it with file arguments");
-  const cwd = process.cwd();
   const max = opts["max-characters"] === undefined ? undefined : numbers(opts)("max-characters", 0, 1, Number.MAX_SAFE_INTEGER);
   const apis = await namedApis(files, opts);
   const { measureTools, parseSizes, toolsReport, withEarlier, withLimit } = await import("./tools.ts");
@@ -690,8 +628,7 @@ async function runTools(files: string[], opts: CheckFlags): Promise<number> {
   const limits = new Map(apis.map((a) => [a.id, max ?? a.maxToolCharacters]));
   const sizes = (await measureTools(apis, packs, host)).map((s) => withLimit(earlier === undefined ? s : withEarlier(s, earlier.get(s.api)), limits.get(s.api)));
   const out = format === "json" ? `${JSON.stringify({ version: 1, apis: sizes }, null, 2)}\n` : toolsReport(sizes, opts.all === true);
-  if (opts.output !== undefined) await writeFile(resolve(cwd, opts.output), out);
-  else process.stdout.write(out);
+  await give(out, opts);
   return sizes.some((s) => s.failed) ? 3 : sizes.some((s) => s.overLimit) ? 1 : 0;
 }
 
@@ -700,8 +637,7 @@ const UNSENT = /^(?:host|connection|content-length|expect|keep-alive|te|trailer|
 
 /** Whether a published description is the one that was reviewed. */
 async function runDrift(args: string[], opts: CheckFlags): Promise<number> {
-  const format = opts.format ?? "text";
-  if (!["text", "json"].includes(format)) throw new UsageError(`unknown format for drift: ${format}`);
+  const format = formatOf(opts, "drift", ["text", "json"]);
   const [url, file, ...more] = args;
   if (url === undefined || more.length > 0) throw new UsageError("drift needs the address of the published description, and the reviewed file or --api <id>");
   if (file !== undefined && opts.api !== undefined) throw new UsageError("use either a file or --api, not both");
@@ -729,39 +665,34 @@ async function runDrift(args: string[], opts: CheckFlags): Promise<number> {
   let report;
   try {
     const published = await fetchPublished(url, { headers, allowHttp: opts["allow-http"] === true });
-    report = await compareWithPublished({ id: api.id, entry: api.entry, format: api.format }, published, packs, host, { today: today(), root: pathToFileURL(cwd).href.replace(/\/?$/, "/"), ignore });
+    report = await compareWithPublished({ id: api.id, entry: api.entry, format: api.format }, published, packs, host, { today: today(), root: folderUri(cwd), ignore });
   } catch (err) {
     if (!(err instanceof DriftProblem)) throw err;
     process.stderr.write(`apiward: ${visible(err.message)}\n`);
     return 3;
   }
   const out = format === "json" ? `${JSON.stringify({ version: 1, ...report }, null, 2)}\n` : driftText(report);
-  if (opts.output !== undefined) await writeFile(resolve(cwd, opts.output), out);
-  else process.stdout.write(out);
+  await give(out, opts);
   return report.same ? 0 : 1;
 }
 
 /** Which credentials each operation asks for. */
 async function runAccess(files: string[], opts: CheckFlags): Promise<number> {
-  const format = opts.format ?? "text";
-  if (!["text", "json"].includes(format)) throw new UsageError(`unknown format for access: ${format}`);
+  const format = formatOf(opts, "access", ["text", "json"]);
   if (files.length > 0 && opts.api !== undefined) throw new UsageError("--api selects APIs from .apiward.yaml; don't combine it with file arguments");
   if (files.length > 0 && opts.base !== undefined) throw new UsageError("--base compares the APIs from .apiward.yaml; don't combine it with file arguments");
-  const cwd = process.cwd();
   const apis = await namedApis(files, opts);
   const config = opts.base === undefined ? undefined : await loadProject(opts);
   const { accessText, readAccess } = await import("./access.ts");
   const reports = await readAccess(apis, packs, host, opts.base === undefined || config === undefined ? undefined : { config, base: revision(opts.base), withGone: opts.api === undefined });
   const out = format === "json" ? `${JSON.stringify({ version: 1, apis: reports }, null, 2)}\n` : accessText(reports, opts.base);
-  if (opts.output !== undefined) await writeFile(resolve(cwd, opts.output), out);
-  else process.stdout.write(out);
+  await give(out, opts);
   return reports.some((r) => r.failed) ? 3 : 0;
 }
 
 /** Requests at the limits of a contract. They go to stdout alone, so that they can be piped. */
 async function runCases(files: string[], opts: CheckFlags): Promise<number> {
   if (files.length > 0 && opts.api !== undefined) throw new UsageError("--api selects APIs from .apiward.yaml; don't combine it with file arguments");
-  const cwd = process.cwd();
   const seed = numbers(opts)("seed", 1, 0, Number.MAX_SAFE_INTEGER);
   const { casesReport, makeCases } = await import("./cases.ts");
   const made = await makeCases(await namedApis(files, opts), packs, host, { seed, operations: opts.operation });
@@ -770,8 +701,7 @@ async function runCases(files: string[], opts: CheckFlags): Promise<number> {
     const near = closest(name, made.known);
     throw new UsageError(visible(`there is no operation "${name}"; ${near.length > 0 ? `did you mean ${near.join(" or ")}?` : 'use its operationId, or method and path such as "GET /orders"'}`));
   }
-  if (opts.output !== undefined) await writeFile(resolve(cwd, opts.output), made.lines);
-  else process.stdout.write(made.lines);
+  await give(made.lines, opts);
   process.stderr.write(casesReport(made, opts.all === true));
   return made.notes.some((n) => n.failed) ? 3 : 0;
 }
@@ -808,8 +738,7 @@ async function runVerify(files: string[], opts: CheckFlags): Promise<number> {
         : format === "junit"
           ? junitReport("verify", result, root, config)
           : `${textReport(result, opts)}${gateReport(result, config)}\n${trafficText(traffic)}`;
-  if (opts.output !== undefined) await writeFile(resolve(process.cwd(), opts.output), report);
-  else process.stdout.write(report);
+  await give(report, opts);
   // The other formats have no place for how much was checked
   if (format === "sarif" || format === "junit") process.stderr.write(trafficText(traffic));
   return gatedExitCode(result, config);
@@ -817,18 +746,15 @@ async function runVerify(files: string[], opts: CheckFlags): Promise<number> {
 
 /** What recorded traffic says about APIs that are to go. */
 async function runRetirement(files: string[], opts: CheckFlags): Promise<number> {
-  const format = opts.format ?? "text";
-  if (!["text", "json"].includes(format)) throw new UsageError(`unknown format for retirement: ${format}`);
+  const format = formatOf(opts, "retirement", ["text", "json"]);
   if (files.length === 0) throw new UsageError("retirement needs recorded traffic: apiward retirement traffic.har");
-  const config = await loadProject(opts);
-  if (config === undefined) throw new UsageError('no .apiward.yaml found here or in a parent folder; it says which APIs are deprecated, and "apiward init" writes one');
+  const config = await needProject(opts, 'it says which APIs are deprecated, and "apiward init" writes one');
   const [{ retirementReport, retirementText }, { VerifyProblem }] = await Promise.all([import("./verify/retirement.ts"), import("./verify/index.ts")]);
   const report = await retirementReport(config, files, opts.api ?? []).catch((err: unknown) => {
     throw err instanceof VerifyProblem ? new UsageError(err.message) : err;
   });
   const out = format === "json" ? `${JSON.stringify({ version: 1, ...report }, null, 2)}\n` : retirementText(report, opts.all === true);
-  if (opts.output !== undefined) await writeFile(resolve(process.cwd(), opts.output), out);
-  else process.stdout.write(out);
+  await give(out, opts);
   return report.apis.some((a) => a.failed !== undefined || a.replacements.some((r) => r.failed !== undefined)) ? 3 : 0;
 }
 
@@ -861,8 +787,7 @@ async function runAttest(opts: CheckFlags): Promise<number> {
 
 /** Whether the files of a release are those of a manifest. */
 async function runAttestVerify(args: readonly string[], opts: CheckFlags): Promise<number> {
-  const format = opts.format ?? "text";
-  if (!["text", "json"].includes(format)) throw new UsageError(`unknown format for attest verify: ${format}`);
+  const format = formatOf(opts, "attest verify", ["text", "json"]);
   const [name, folder = ".", ...more] = args;
   if (name === undefined || more.length > 0) throw new UsageError("attest verify needs the manifest, and the folder with the files if it isn't the current one");
   if (!existsSync(folder) || !statSync(folder).isDirectory()) throw new UsageError(`there is no folder ${folder}`);
@@ -874,8 +799,7 @@ async function runAttestVerify(args: readonly string[], opts: CheckFlags): Promi
     const manifest = parseManifest(text, name);
     const result = await verifyManifest(manifest, folder, { only: opts.api ?? [], policy: opts.policy === true });
     const out = format === "json" ? `${JSON.stringify({ version: 1, ...result }, null, 2)}\n` : verifiedText(result, manifest, name);
-    if (opts.output === undefined) process.stdout.write(out);
-    else await writeFile(resolve(process.cwd(), opts.output), out);
+    await give(out, opts);
     return result.ok ? 0 : 1;
   } catch (err) {
     throw err instanceof ManifestProblem ? new UsageError(err.message) : err;
@@ -892,8 +816,7 @@ async function runUpgrade(files: string[], opts: CheckFlags): Promise<number> {
     if (opts.api !== undefined) throw new UsageError("--api selects APIs from .apiward.yaml; don't combine it with file arguments");
     apis = files.map((f) => ({ name: displayPath(pathToFileURL(resolve(cwd, f)).href, cwd), entry: pathToFileURL(resolve(cwd, f)).href }));
   } else {
-    config = await loadProject(opts);
-    if (config === undefined) throw new UsageError('no .apiward.yaml found here or in a parent folder; pass files to upgrade, or run "apiward init"');
+    config = await needProject(opts, 'pass files to upgrade, or run "apiward init"');
     const { api: only = [] } = opts;
     const unknown = only.find((id) => !config?.apis.some((a) => a.id === id));
     if (unknown !== undefined) throw new UsageError(`no API "${unknown}" in ${displayPath(config.uri, cwd)}`);
@@ -980,8 +903,7 @@ async function observeTraffic(files: readonly string[], apis: readonly BaseApi[]
 
 /** FR-BC-1..3: semantic diff of each API against a git revision, or of two files. */
 async function runDiff(files: string[], opts: CheckFlags): Promise<number> {
-  const format = opts.format ?? "text";
-  if (!["text", "json", "markdown", "junit"].includes(format)) throw new UsageError(`unknown format for diff: ${format}`);
+  const format = formatOf(opts, "diff", ["text", "json", "markdown", "junit"]);
   onlyInJson(opts, format);
   const cwd = process.cwd();
   let diffs: ApiDiff[];
@@ -993,7 +915,7 @@ async function runDiff(files: string[], opts: CheckFlags): Promise<number> {
     if (files.length !== 2) throw new UsageError("diff needs two files (old, new), or --base <git-ref>");
     if (opts.base !== undefined) throw new UsageError("use either two files or --base, not both");
     const [a, b] = files.map((f) => pathToFileURL(resolve(cwd, f)).href) as [string, string];
-    const root = pathToFileURL(cwd).href.replace(/\/?$/, "/");
+    const root = folderUri(cwd);
     diffs = [await diffFiles(packs, host, a, b, opts.successor ? "successor" : "same-version", root, opts.descriptions === true, choices)];
   } else {
     if (opts.base === undefined) throw new UsageError("diff needs --base <git-ref> (e.g. origin/main), or two files");
@@ -1012,8 +934,7 @@ async function runDiff(files: string[], opts: CheckFlags): Promise<number> {
         : format === "junit"
           ? formatDiffJunit(diffs)
           : formatDiffText(diffs, { showSafe: opts["show-safe"] === true, ...(opts.base !== undefined ? { baseRev: opts.base } : {}) });
-  if (opts.output !== undefined) await writeFile(resolve(cwd, opts.output), out);
-  else process.stdout.write(out);
+  await give(out, opts);
 
   let code = 0;
   for (const d of diffs) {
