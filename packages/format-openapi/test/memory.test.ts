@@ -4,6 +4,22 @@ import { test } from "node:test";
 
 const url = (path: string) => JSON.stringify(new URL(path, import.meta.url).href);
 
+/**
+ * How much more there is in the end, in MB. Compiled code can hold on to one description for the rest of
+ * the run: one step up, that never comes again. What a check keeps for good adds up with each one.
+ */
+function kept(used: readonly number[]): number {
+  const lowest = (from: number, to: number) => Math.min(...used.slice(from, to));
+  const step = Math.max(0, ...used.slice(1).map((n, i) => n - (used[i] as number)));
+  return lowest(5, 9) - lowest(0, 4) - step;
+}
+
+test("what is kept is told from a single step", () => {
+  assert.ok(kept([19, 19, 19, 19, 19, 42, 42, 42, 42]) < 5, "one description, held once");
+  assert.ok(kept([19, 42, 19, 19, 42, 19, 19, 19, 42]) < 5, "one, held for a moment");
+  for (const each of [2, 23]) assert.ok(kept(Array.from({ length: 9 }, (_, i) => 19 + i * each)) >= 5, `${each} MB more with each check`);
+});
+
 test("check: keeps nothing of a description once it is done", () => {
   // Without a pause: what lives until the end of a task, such as the target of a WeakRef, has to be gone too
   const code = `
@@ -22,8 +38,7 @@ test("check: keeps nothing of a description once it is done", () => {
   assert.notEqual(stdout, "", stderr);
   const used = JSON.parse(stdout) as number[];
   // One check can still be in memory for a moment, so a single number says little. What is kept for good raises the lowest ones too
-  const lowest = (from: number, to: number) => Math.min(...used.slice(from, to));
-  assert.ok(lowest(5, 9) - lowest(0, 4) < 5, `MB after each check: ${used.map((n) => n.toFixed(0)).join(" ")}`);
+  assert.ok(kept(used) < 5, `MB after each check: ${used.map((n) => n.toFixed(0)).join(" ")}`);
 });
 
 test("check: an API and its issues that are kept, as the editor does, keep little else", () => {
