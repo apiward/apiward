@@ -6,6 +6,7 @@ import type { RuleContext, RuleMeta, RuleVisitors, SeveritySetting } from "../ru
 import { patternProblems } from "../jsonpath/index.ts";
 import { Effort } from "../schema/index.ts";
 import { SELECT_STEPS } from "../schema/match.ts";
+import { reservedProblem } from "./reserved.ts";
 import { RULE_FUNCTIONS, toRegExp, type Aggregate, type RuleFunction } from "./functions.ts";
 import { applyField, followedView, givenWarnings, parseField, parseGiven, passesFilters, resolveLocated, rootsOf, selectPath, type Field, type Given } from "./select.ts";
 import type { RuleCompileOptions, RuleCompileResult, RuleDefinitionError, CustomRule, FunctionResult, Located, RuleTests } from "./types.ts";
@@ -13,7 +14,6 @@ import type { RuleCompileOptions, RuleCompileResult, RuleDefinitionError, Custom
 const CATEGORIES: readonly Category[] = ["compliance", "security", "design", "naming", "docs", "governance", "lifecycle"];
 const SEVERITIES = ["error", "warn", "info", "hint", "off"];
 /** Namespaces of built-in rules; custom rules must use their own (docs/design/rules.md §9). */
-const RESERVED = /^(?:oas\d(?:\.\d)?|swagger2|asyncapi\d|graphql|arazzo\d|proto|apiward|json|yaml|diff)\//;
 const LOCKED = /^(?:oas\d(?:\.\d)?|swagger2|asyncapi\d|graphql|arazzo\d|proto)\//;
 const ID = /^[a-z0-9][a-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
@@ -124,8 +124,10 @@ function compileOne(
   };
 
   if (!ID.test(id)) fail([], 'rule IDs look like "<namespace>/<name>", e.g. "acme/plural-paths" (lowercase namespace)');
-  else if (RESERVED.test(id)) {
-    fail([], `the "${id.split("/")[0]}/" namespace is reserved for built-in rules; use your own (e.g. "acme/${id.split("/")[1]}"), or set only a severity to override it`);
+  else {
+    const reserved = reservedProblem(id);
+    if (reserved?.level === "error") fail([], `${reserved.message}, or set only a severity to override it`);
+    else if (reserved !== undefined) warn([], reserved.message);
   }
   if (!isRecord(value)) {
     fail([], "a rule must be a severity (to override a built-in rule) or a definition with given, then and message");

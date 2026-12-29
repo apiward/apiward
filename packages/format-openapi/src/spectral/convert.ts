@@ -4,7 +4,7 @@
  * A rule is either converted with the same meaning or listed with the reason it
  * wasn't; every converted rule has been compiled, so the pack always loads.
  */
-import { guide, compileRules, parseYaml, positionAt, resolveUri, toValue, type Document } from "@apiward/engine";
+import { guide, compileRules, parseYaml, positionAt, reservedPrefix, resolveUri, toValue, type Document } from "@apiward/engine";
 import { ALIASES, BUILT_IN, type Severity } from "./builtin.ts";
 import { translatePath, Unsupported } from "./jsonpath.ts";
 
@@ -27,10 +27,8 @@ export interface Conversion {
   readonly files: readonly string[];
 }
 
-/** Names that Apiward's own rules have, or that would look like it. */
-const RESERVED = /^(?:oas\d*|swagger2|asyncapi\d*|graphql|arazzo\d*|proto|apiward|kong|json|yaml|diff)$/;
-
-export const isNamespace = (name: string): boolean => /^[a-z][a-z0-9-]*$/.test(name) && !RESERVED.test(name);
+/** Not the name of our own rules, or one that would look like it. */
+export const isNamespace = (name: string): boolean => /^[a-z][a-z0-9-]*$/.test(name) && reservedPrefix(name) === undefined && !/^(?:oas|asyncapi|arazzo)\d*$/.test(name);
 
 /** What comes before the names of a ruleset's rules: "payments" for payments.spectral.yaml, "spectral" for .spectral.yaml. */
 export function namespaceOf(file: string): string {
@@ -40,7 +38,8 @@ export function namespaceOf(file: string): string {
     .replace(/(^|[^a-z0-9])spectral(?=[^a-z0-9]|$)/g, "$1")
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-|-$/g, "");
-  return isNamespace(name) ? name : "spectral";
+  // These were accepted before: with another name, waivers and baselines wouldn't fit any more. A warning says it
+  return isNamespace(name) || ["agents", "secrets", "traffic"].includes(name) ? name : "spectral";
 }
 
 /** Where rulesets come from: a disk, or the files in a browser. */

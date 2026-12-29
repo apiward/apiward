@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { API_REMOVED, type ChangeKind, type RuleMeta } from "@apiward/engine";
+import { API_REMOVED, reservedPrefix, type ChangeKind, type RuleMeta } from "@apiward/engine";
 import { GRAPHQL_CHANGE_KINDS } from "@apiward/format-graphql";
 import { OPENAPI_CHANGE_KINDS } from "@apiward/format-openapi";
 import { HOW_TO_FIX as GRAPHQL } from "../../format-graphql/src/rules/advice.ts";
@@ -26,4 +26,10 @@ test("every change that can break or disturb clients says what to do instead", (
   for (const [advice, all] of [[OPENAPI_INSTEAD, OPENAPI_CHANGE_KINDS], [GRAPHQL_INSTEAD, GRAPHQL_CHANGE_KINDS]] as const) {
     assert.deepEqual(Object.keys(advice).filter((id) => !all.some((k) => k.id === id)), []);
   }
+});
+
+test("the prefix of each built-in rule is reserved", () => {
+  const prefixes = [...new Set([...builtInRules().keys()].map((id) => id.split("/")[0] as string))];
+  assert.ok(prefixes.includes("kong") && prefixes.includes("oas3.1"));
+  assert.deepEqual(prefixes.filter((p) => reservedPrefix(p) === undefined), [], "add it to packages/engine/src/custom/reserved.ts");
 });

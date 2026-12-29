@@ -46,7 +46,7 @@ describe("Tier 3 rules in the Node sandbox", { skip: unsupported }, () => {
   it("loads modules, rejects invalid definitions, and runs checks on semantic and JSONPath targets", async () => {
     const described = await sandbox.describe([]);
     assert.deepEqual(described.modules.map((m) => m.definition.id), ["acme/id-readonly", "acme/escape", "acme/crash"]);
-    assert.deepEqual(described.errors.map((e) => e.message), ['the "apiward/" namespace is reserved for built-in rules']);
+    assert.deepEqual(described.errors.map((e) => e.message), ['the "apiward/" namespace is reserved for built-in rules; use your own (e.g. "acme/sneaky")']);
 
     const set = tier3Rules(
       described.modules.map((m) => (m.definition.id === "acme/id-readonly" ? { ...m, options: { property: "id" } } : m)),

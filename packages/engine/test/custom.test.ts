@@ -171,6 +171,18 @@ describe("custom rules: compiling definitions", () => {
     assert.equal(positionAt(parsed.doc!, fnErr.node!.range.start).line, 13);
   });
 
+  it("warns about prefixes that will be reserved, and leaves severities of built-in rules alone", () => {
+    const rule = { given: "$", then: { function: "truthy" }, message: "m" };
+    const res = compileRules({ "kong/mine": rule, "agents/mine": rule, "secrets/mine": rule, "traffic/mine": rule, "kongress/a": rule, "protocol/a": rule, "kong/server": "off" }, { baseUri: DIR });
+    assert.deepEqual([res.errors, res.rules.length], [[], 6]);
+    assert.deepEqual(res.warnings.map((w) => w.message.split(":")[0]), ["kong/mine", "agents/mine", "secrets/mine", "traffic/mine"]);
+    assert.match(res.warnings[0]?.message ?? "", /the prefix "kong\/" is for built-in rules.*"acme\/mine"/);
+    const code = { given: "$", check: () => undefined };
+    assert.equal(validateTier3Definition({ ...code, id: "protocol/a" }), undefined);
+    assert.match(validateTier3Definition({ ...code, id: "oas3.1/a" }) ?? "", /reserved/);
+    assert.match(tier3Warnings({ ...code, id: "kong/a" } as never).join(), /the prefix "kong\/"/);
+  });
+
   it("rejects reserved namespaces, bad severities, bad regexes and Tier 2 fields", () => {
     const res = compileRules(
       {

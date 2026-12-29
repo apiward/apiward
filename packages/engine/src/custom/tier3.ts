@@ -1,3 +1,4 @@
+import { reservedProblem } from "./reserved.ts";
 import type { Category } from "../issue.ts";
 import { at, toValue, type Document, type Node, type PointerSegment } from "../model.ts";
 import type { Rule, RuleContext, RuleMeta, RuleVisitors, SeveritySetting } from "../rules.ts";
@@ -100,7 +101,8 @@ export function validateTier3Definition(d: unknown): string | undefined {
   if (typeof d !== "object" || d === null) return "the default export must be a rule object with id, given and check";
   const o = d as Record<string, unknown>;
   if (typeof o["id"] !== "string" || !/^[a-z0-9][a-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._-]*$/.test(o["id"])) return 'needs "id" like "acme/rule-name"';
-  if (/^(?:oas\d|swagger2|asyncapi\d|graphql|arazzo\d|proto|apiward|json|yaml|diff)/.test(o["id"])) return `the "${o["id"].split("/")[0]}/" namespace is reserved for built-in rules`;
+  const reserved = reservedProblem(o["id"]);
+  if (reserved?.level === "error") return reserved.message;
   if (o["given"] === undefined) return 'needs "given"';
   const g = parseGiven(o["given"]);
   if (typeof g === "string") return g;
@@ -115,7 +117,8 @@ export function validateTier3Definition(d: unknown): string | undefined {
 /** What probably isn't meant in a definition that is valid. */
 export function tier3Warnings(d: Tier3Definition): string[] {
   const given = parseGiven(d.given);
-  return typeof given === "string" ? [] : givenWarnings(given).map((w) => `${d.id}: ${w}`);
+  const reserved = reservedProblem(d.id);
+  return [...(reserved?.level === "warn" ? [reserved.message] : []), ...(typeof given === "string" ? [] : givenWarnings(given).map((w) => `${d.id}: ${w}`))];
 }
 
 export interface Tier3Set {
