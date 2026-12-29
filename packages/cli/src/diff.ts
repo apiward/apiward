@@ -487,6 +487,8 @@ export function formatDiffText(diffs: readonly ApiDiff[], options: { showSafe: b
   return `${lines.join("\n")}\n`;
 }
 
+const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
 /** The changes as JUnit XML: those that fail the run, and the other breaking and risky ones as skipped. */
 export function formatDiffJunit(diffs: readonly ApiDiff[]): string {
   return junitXml(
@@ -508,7 +510,7 @@ export function formatDiffJunit(diffs: readonly ApiDiff[]): string {
                 outcome: c.fails ? ("failure" as const) : ("skipped" as const),
                 type: c.kind,
                 message: c.fails ? c.message : `${c.message} (${why})`,
-                details: [at ? `${at.uri}:${at.start.line}:${at.start.column}${c.after === undefined ? " (before the change)" : ""}` : "", c.expired !== undefined ? `It was ${describeExpired(c.expired)}` : "", c.instead !== undefined ? `Instead: ${c.instead}` : "", c.observed !== undefined ? `Recorded: ${observedText([c.observed])}` : ""].filter(Boolean).join("\n"),
+                details: [at ? `${at.uri}:${at.start.line}:${at.start.column}${c.after === undefined ? " (before the change)" : ""}` : "", c.usedBy !== undefined ? capital(describeUses(c.usedBy, 10)) : "", c.expired !== undefined ? `It was ${describeExpired(c.expired)}` : "", c.instead !== undefined ? `Instead: ${c.instead}` : "", c.observed !== undefined ? `Recorded: ${observedText([c.observed])}` : ""].filter(Boolean).join("\n"),
                 ...(at ? { file: at.uri, line: at.start.line } : {}),
               };
             }),
