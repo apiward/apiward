@@ -36,7 +36,7 @@ export interface Change {
   readonly before?: ChangeLocation;
   readonly after?: ChangeLocation;
   readonly acknowledged?: { readonly reason: string };
-  /** Since 0.62.4. */
+  /** Since 0.63.0. */
   readonly expired?: { readonly reason: string; readonly expires: string; readonly places?: readonly string[] };
   /** Where an edited shared schema is used (CLI 0.2.3 and later). */
   readonly usedBy?: readonly string[];
