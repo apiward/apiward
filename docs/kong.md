@@ -15,9 +15,9 @@ Then run `npx apiward check`. For the sample, it finds this and more (shortened)
 gateway.yaml
   gateway.yaml:13:3  warn   No Kong plugin checks "apiKey", so Kong lets everyone use 2 operations  kong/security-enforced
     …
-  gateway.yaml:20:19  error  `x-kong-plugin-proxy-cache` has no field "strategy", and Kong refuses it; a plugin's own settings go inside `config`  kong/settings
+  gateway.yaml:20:9  error  `x-kong-plugin-proxy-cache` has no field "strategy", and Kong refuses it; a plugin's own settings go inside `config`  kong/settings
     …
-  gateway.yaml:27:9  error  Kong has no plugin "request-size-limitng"; did you mean "request-size-limiting"?  kong/plugin-name
+  gateway.yaml:26:7  error  Kong has no plugin "request-size-limitng"; did you mean "request-size-limiting"?  kong/plugin-name
     …
 
 ✖ 5 errors, 4 warnings in 1 API
@@ -29,6 +29,10 @@ The rules are for the description that decK gets, with its `x-kong-…` extensio
 - A **warning** means that Kong accepts it, and ignores or changes something.
 
 Each rule was tested with decK 1.71 and Kong 3.9: more than 200 small descriptions and plugin files went through both, and Apiward's tests compare the rules with what happened.
+
+**If you use a [baseline](configuration.md#baselines)**, a problem you accepted may come back once. Earlier versions could repeat a key in a pointer, as in `/info/x-kong-plugin-cors/x-kong-plugin-cors`. The corrected pointer `/info/x-kong-plugin-cors` changes the fingerprint. Review what `check` reports before running `npx apiward baseline` again.
+
+A [waiver](configuration.md#waivers) for `/info` or `/info/x-kong-plugin-cors` still works. Only waivers that repeated the key need updating.
 
 ## Plugins in a file of their own
 
