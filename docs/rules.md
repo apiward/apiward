@@ -27,7 +27,7 @@ openapi.yaml:4:3  error  /BookList must be kebab-case  shop/kebab-case-paths
   One naming style makes URLs predictable for everyone who uses our APIs.
 ```
 
-- **The name** is `<your prefix>/<rule>`. Prefixes of built-in rules, such as `apiward/`, are reserved.
+- **The name** is `<your prefix>/<rule>`. Prefixes of built-in rules, such as `apiward/`, are reserved. For `kong/`, `agents/`, `secrets/` and `traffic/` it is a warning for now, and an error in a later version: give such a rule another prefix, also in waivers and the gate, and record a baseline again.
 - **`given`** selects what to look at.
 - **`then`** says what must be true of it.
 - **`message`** is what people see. **`why`** is printed below it, and **`howToFix`** says what to do about it.

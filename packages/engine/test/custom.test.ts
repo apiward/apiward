@@ -5,7 +5,7 @@ import { check, HostError, positionAt, type Host } from "../src/index.ts";
 import { parseYaml } from "../src/syntax/yaml/index.ts";
 import SLOW from "./fixtures/slow-patterns.json" with { type: "json" };
 import { compileRules, runRuleTests, tier3Warnings, validateTier3Definition } from "../src/custom/index.ts";
-import { openapiPack } from "../../format-openapi/src/index.ts";
+import { isNamespace, openapiPack } from "../../format-openapi/src/index.ts";
 import { cpuTime, within } from "./cpu-time.ts";
 
 const DIR = new URL("./fixtures/custom/", import.meta.url).href;
@@ -169,6 +169,19 @@ describe("custom rules: compiling definitions", () => {
     const fnErr = res.errors[1]!;
     assert.deepEqual(fnErr.pointer, ["rules", "acme/broken", "then", "function"]);
     assert.equal(positionAt(parsed.doc!, fnErr.node!.range.start).line, 13);
+  });
+
+  it("warns about prefixes that will be reserved, and leaves severities of built-in rules alone", () => {
+    const rule = { given: "$", then: { function: "truthy" }, message: "m" };
+    const res = compileRules({ "kong/mine": rule, "agents/mine": rule, "secrets/mine": rule, "traffic/mine": rule, "kongress/a": rule, "protocol/a": rule, "kong/server": "off" }, { baseUri: DIR });
+    assert.deepEqual([res.errors, res.rules.length], [[], 6]);
+    assert.deepEqual(res.warnings.map((w) => w.message.split(":")[0]), ["kong/mine", "agents/mine", "secrets/mine", "traffic/mine"]);
+    assert.match(res.warnings[0]?.message ?? "", /the prefix "kong\/" is for built-in rules.*"acme\/mine"/);
+    assert.deepEqual(["agents", "secrets", "traffic", "acme", "kong", "oas", "oas3", "apiward"].filter(isNamespace), ["agents", "secrets", "traffic", "acme"], "for Spectral rulesets, as before");
+    const code = { given: "$", check: () => undefined };
+    assert.equal(validateTier3Definition({ ...code, id: "protocol/a" }), undefined);
+    assert.match(validateTier3Definition({ ...code, id: "oas3.1/a" }) ?? "", /reserved/);
+    assert.match(tier3Warnings({ ...code, id: "kong/a" } as never).join(), /the prefix "kong\/"/);
   });
 
   it("rejects reserved namespaces, bad severities, bad regexes and Tier 2 fields", () => {

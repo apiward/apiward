@@ -4,7 +4,7 @@
  * A rule is either converted with the same meaning or listed with the reason it
  * wasn't; every converted rule has been compiled, so the pack always loads.
  */
-import { guide, compileRules, parseYaml, positionAt, resolveUri, toValue, type Document } from "@apiward/engine";
+import { guide, compileRules, parseYaml, positionAt, reservedPrefix, resolveUri, toValue, type Document } from "@apiward/engine";
 import { ALIASES, BUILT_IN, type Severity } from "./builtin.ts";
 import { translatePath, Unsupported } from "./jsonpath.ts";
 
@@ -27,10 +27,11 @@ export interface Conversion {
   readonly files: readonly string[];
 }
 
-/** Names that Apiward's own rules have, or that would look like it. */
-const RESERVED = /^(?:oas\d*|swagger2|asyncapi\d*|graphql|arazzo\d*|proto|apiward|kong|json|yaml|diff)$/;
-
-export const isNamespace = (name: string): boolean => /^[a-z][a-z0-9-]*$/.test(name) && !RESERVED.test(name);
+/**
+ * Not the name of our own rules, or one that would look like it. Names that are only reserved soon, such as "agents",
+ * stay possible: with another one, waivers and baselines wouldn't fit any more. The rules get a warning.
+ */
+export const isNamespace = (name: string): boolean => /^[a-z][a-z0-9-]*$/.test(name) && reservedPrefix(name) !== "error" && !/^(?:kong|(?:oas|asyncapi|arazzo)\d*)$/.test(name);
 
 /** What comes before the names of a ruleset's rules: "payments" for payments.spectral.yaml, "spectral" for .spectral.yaml. */
 export function namespaceOf(file: string): string {

@@ -1,5 +1,6 @@
 /** Custom rules (FR-RU, docs/rules.md): Tier 1 declarative rules, Tier 3 sandboxed modules, rule tests. */
 export { compileRules, isOverride } from "./compile.ts";
+export { reservedPrefix } from "./reserved.ts";
 export { RULE_FUNCTIONS, type RuleFunction } from "./functions.ts";
 export { runRuleTests, type RuleTestCase, type RuleTestOptions, type RuleTestResult } from "./tests.ts";
 export {
