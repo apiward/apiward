@@ -158,6 +158,10 @@ Kong makes a load balancer of all the entries in `servers`. With a production an
 
 Kong doesn't know the name, such as `x-kong-rate-limiting` instead of `x-kong-plugin-rate-limiting`, or it doesn't look in this place. It reads its extensions in the document itself, in a path and in an operation, and `x-kong-tags` only in the document.
 
+### kong/path-ref-alone
+
+A path has a `$ref` and something next to it, such as an operation, `parameters` or `servers`. decK takes only what the `$ref` leads to and says nothing about the rest, so an operation next to it gets no route. An extension there, such as a plugin for the login, is ignored too: [`kong/extension-ignored`](#kongextension-ignored) reports it.
+
 ### kong/plugin-file-unchecked
 
 Something in the file isn't checked:

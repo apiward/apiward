@@ -1578,5 +1578,10 @@
     "t": [
       "t_a_get"
     ]
+  },
+  "pathRefAlone": {
+    "t": [
+      "t_far"
+    ]
   }
 }
