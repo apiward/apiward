@@ -69,6 +69,14 @@ describe("apiward:kong", () => {
     assert.deepEqual((await run(misplaced)).map((i) => [i.ruleId, i.location.pointer, i.location.range.start.line]), [["kong/extension-ignored", "/info/x-kong-plugin-cors", 5]]);
   });
 
+  it("finds in the playground's sample what the guide shows", async () => {
+    const text = (path: string) => readFileSync(new URL(`../../../${path}`, import.meta.url), "utf8").replaceAll("\r\n", "\n");
+    const found = (await run(text("packages/web/samples/kong/gateway.yaml"), text("packages/web/samples/kong/kong/plugins.yaml"))).map(({ location: { range: { start } }, severity, message, ruleId }) => `gateway.yaml:${start.line}:${start.column}  ${severity.padEnd(5)}  ${message}  ${ruleId}`);
+    const shown = text("docs/kong.md").split("\n").filter((line) => line.startsWith("  gateway.yaml:")).map((line) => line.trim());
+    assert.equal(shown.length, 3);
+    assert.deepEqual(shown.filter((line) => !found.includes(line)), []);
+  });
+
   it("warns about what Kong accepts and ignores", async () => {
     const warned: Record<string, string[]> = {};
     for (const [name, spec] of Object.entries(specs)) {
