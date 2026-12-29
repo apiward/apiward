@@ -48,6 +48,27 @@ describe("apiward:kong", () => {
     assert.deepEqual(wrong, []);
   });
 
+  it("names a place that is there, and marks its key", async () => {
+    for (const [name, spec] of Object.entries(specs)) {
+      const text = JSON.stringify(spec);
+      for (const { ruleId, location } of await run(text)) {
+        let value: unknown = spec;
+        const keys = location.pointer.split("/").slice(1).map((k) => k.replaceAll("~1", "/").replaceAll("~0", "~"));
+        for (const key of keys) {
+          assert.ok(typeof value === "object" && value !== null && Object.hasOwn(value, key), `${name}, ${ruleId}: nothing at ${location.pointer}`);
+          value = (value as Record<string, unknown>)[key];
+        }
+      }
+    }
+    const item = { type: "object", required: ["x"], properties: { x: { $ref: "#/components/schemas/A/oneOf/0" } } };
+    const get = { responses: { 200: { description: "OK", content: { "application/json": { schema: { $ref: "#/components/schemas/A" } } } } } };
+    const circle = await run({ openapi: "3.0.3", info: { title: "A", version: "1" }, servers: [{ url: "https://a.io" }], paths: { "/a": { get } }, components: { schemas: { A: { oneOf: [item] } } } });
+    assert.deepEqual(circle.map((i) => [i.ruleId, i.location.pointer]), [["kong/circular-schemas", "/components/schemas/A/oneOf/0"]]);
+    // The key is on another line than what is in it
+    const misplaced = 'openapi: 3.0.3\ninfo:\n  title: A\n  version: "1"\n  x-kong-plugin-cors:\n    config: {}\nservers: [{ url: "https://a.io" }]\npaths: {}\n';
+    assert.deepEqual((await run(misplaced)).map((i) => [i.ruleId, i.location.pointer, i.location.range.start.line]), [["kong/extension-ignored", "/info/x-kong-plugin-cors", 5]]);
+  });
+
   it("warns about what Kong accepts and ignores", async () => {
     const warned: Record<string, string[]> = {};
     for (const [name, spec] of Object.entries(specs)) {
@@ -82,7 +103,7 @@ describe("apiward:kong", () => {
       ["kong/path-ref-alone", "/paths/~1a/get", "Kong ignores GET, `servers` next to the `$ref` of a path"],
       ["kong/path-ref-alone", "/components/x-items/one/put", "Kong ignores PUT next to the `$ref` of a path"],
     ]);
-    assert.ok(found.some(([id, at]) => id === "kong/extension-ignored" && at?.startsWith("/paths/~1d/x-kong-plugin-key-auth")), "a login there is ignored too");
+    assert.ok(found.some(([id, at]) => id === "kong/extension-ignored" && at === "/paths/~1d/x-kong-plugin-key-auth"), "a login there is ignored too");
   });
 
   const api = (root: string, operation = "", path = "") => `openapi: 3.0.3
