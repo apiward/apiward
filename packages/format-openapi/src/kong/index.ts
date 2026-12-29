@@ -1,5 +1,6 @@
 import { at as nodeAt, closest, decodePointer, get, getEntry, isArray, isClearTypo, isObject, isString, type Fix, type Node, type Rule, type RuleContext } from "@apiward/engine";
-import type { Family } from "../types.ts";
+import { unseenParts } from "../path-item.ts";
+import { HTTP_METHODS, type Family } from "../types.ts";
 import { child, entries, follow, label, nearest, loginOf, plural, routeName, routeSource, rule, say, scopes, text, type Api, type Operation, type Place } from "./api.ts";
 import { endlessCircles, type Circles } from "./circular.ts";
 import { DEFAULTS, FILE_PLUGIN_FIELDS, PLUGIN_FIELDS, PLUGINS, slug } from "./names.ts";
@@ -227,6 +228,31 @@ const EXTENSIONS = ["x-kong-name", "x-kong-tags", ...Object.keys(DEFAULTS)];
 const WHERE = "Kong reads it only in the document itself, in a path and in an operation";
 /** Where the names are up to the author, such as a header "X-Kong-Request-Id". */
 const FREE_NAMES = new Set(["headers", "properties", "patternProperties", "dependentRequired", "dependentSchemas", "$defs", "definitions", "variables", "scopes", "mapping", "encoding", "links", "callbacks", "webhooks", "schemas", "responses", "parameters", "examples", "requestBodies", "securitySchemes", "pathItems", "mediaTypes"]);
+/** What decK reads in a path, apart from extensions. */
+const PATH_FIELDS: ReadonlySet<string> = new Set([...HTTP_METHODS, "servers", "parameters"]);
+
+const besideRef = rule(
+  "path-ref-alone",
+  "design",
+  "warn",
+  "decK follows the `$ref` of a path and ignores all that is next to it, without a message. Operations there get no route, so Kong doesn't know them.",
+  "Move it to what the `$ref` leads to, or write the whole path here, without a `$ref`.",
+  ({ ctx, root }) => {
+    const seen = new Set<Node>();
+    for (const e of entries(get(root.node, "paths"))) {
+      if (!e.key.startsWith("/")) continue;
+      for (const part of unseenParts(ctx.graph, { doc: root.doc, pointer: ["paths", e.key], node: e.value }, seen)) {
+        if (get(part.node, "$ref") === undefined) continue;
+        const ignored = entries(part.node).filter((f) => PATH_FIELDS.has(f.key));
+        const [first] = ignored;
+        if (first === undefined) continue;
+        const names = ignored.map((f) => (HTTP_METHODS.includes(f.key as (typeof HTTP_METHODS)[number]) ? f.key.toUpperCase() : `\`${f.key}\``));
+        say(ctx, part, `Kong ignores ${names.join(", ")} next to the \`$ref\` of a path`, first.key);
+      }
+    }
+  },
+);
+
 const DATA = new Set(["example", "examples", "default", "enum", "const", "value"]);
 
 const extensions = rule(
@@ -447,7 +473,7 @@ const parameterNames = rule(
 
 const withFiles = (rules: readonly Rule[]) => rules.map((r): Rule => ({ ...r, readsCompanions: true }));
 
-const RULES: readonly Rule[] = [pathsRequired, bundled, circular, circularUnchecked, server, oneServer, ...withFiles([security]), extensions, ...withFiles([settings, pluginName]), tags, stripPath, routeNames, parameterNames, ...withFiles(fileRules)];
+const RULES: readonly Rule[] = [pathsRequired, bundled, circular, circularUnchecked, server, oneServer, ...withFiles([security]), extensions, ...withFiles([settings, pluginName]), tags, stripPath, besideRef, routeNames, parameterNames, ...withFiles(fileRules)];
 // It doesn't read them, but it says why no other rule does
 const SWAGGER_2 = withFiles([swagger2]);
 

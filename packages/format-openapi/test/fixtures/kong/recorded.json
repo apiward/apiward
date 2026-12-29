@@ -203,5 +203,6 @@
   "circleChoicesLast": "deck refuses it",
   "circleChoiceFirst": "deck refuses it",
   "circle100": "deck refuses it",
-  "circle101": "ok"
+  "circle101": "ok",
+  "pathRefAlone": "ok"
 }

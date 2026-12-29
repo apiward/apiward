@@ -1,6 +1,6 @@
 import { get, isArray, isObject, isString, type ApiGraph, type Node, type Rule, type RuleContext } from "@apiward/engine";
 import { follow, type Place } from "../kong/api.ts";
-import { nextOf, partsOf } from "../path-item.ts";
+import { unseenParts } from "../path-item.ts";
 import { operationsOf, type Family } from "../types.ts";
 import { hasAny } from "./keys.ts";
 import { recommendedMeta } from "./meta.ts";
@@ -274,19 +274,6 @@ function rootsOf(ctx: RuleContext, family: Family): Record<Side, Place[]> {
     }
   }
   return roots;
-}
-
-/** What is next to the `$ref` of a path item and what that leads to, up to the first part that was seen before. */
-function unseenParts(graph: ApiGraph, item: Place, seen: Set<Node>): Place[] {
-  const parts: Place[] = [];
-  for (let next: Place | undefined = item; next !== undefined; ) {
-    const [part] = partsOf(graph, next, 1) as [Place];
-    if (seen.has(part.node)) break;
-    seen.add(part.node);
-    parts.push(part);
-    next = nextOf(graph, part);
-  }
-  return parts;
 }
 
 /** What is in a map, without extensions. */
