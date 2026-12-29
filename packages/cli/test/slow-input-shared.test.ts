@@ -1,10 +1,25 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { check, diffApis, MemoryHost } from "@apiward/engine";
-import { openapiPack } from "@apiward/format-openapi";
+import { openapiPack, upgradeOpenApi } from "@apiward/format-openapi";
 import { cpuTime, quick, within } from "./slow-input.ts";
 
 describe("text made to be slow: what thousands of operations share", () => {
+  it("bodies of paths that thousands of operations get", async () => {
+    const each = <T>(n: number, make: (i: number) => T) => Array.from({ length: n }, (_, i) => make(i));
+    const responses = { 200: { description: "" } };
+    const fields = { x: { parameters: each(5000, (i) => ({ name: `f${i}`, in: "formData", type: "string" })) } };
+    const chain = Object.fromEntries(each(5000, (i) => [`c${i}`, { $ref: `#/x-items/c${i + 1}`, parameters: [{ name: `b${i}`, in: "body", schema: {} }] }]));
+    const wide = { x: { parameters: [...each(20_000, (i) => ({ name: `q${i}`, in: "query", type: "string" })), { name: "b", in: "body", schema: {} }] } };
+    for (const [items, to] of [[fields, "x"], [chain, "c0"], [wide, "x"]] as const) {
+      const paths = Object.fromEntries(each(5000, (i) => [`/p${i}`, { $ref: `#/x-items/${to}`, post: { responses } }]));
+      const text = JSON.stringify({ swagger: "2.0", info: { title: "A", version: "1" }, paths, "x-items": items });
+      const start = cpuTime();
+      await upgradeOpenApi("mem:///a.json", new MemoryHost({ "mem:///a.json": text }), "3.0");
+      within(cpuTime() - start, 8000);
+    }
+  });
+
   it("a path item with thousands of operations that thousands of paths share", async () => {
     const each = (make: (i: number) => [string, object]) => Object.fromEntries(Array.from({ length: 10_000 }, (_, i) => make(i)));
     const time = async (paths: object, most: number) => {

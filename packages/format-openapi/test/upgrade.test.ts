@@ -131,6 +131,45 @@ describe("upgrade from 2.0 to 3.0", () => {
     );
   });
 
+  it("gives the operations of a path its body, also over a $ref", async () => {
+    const OP = "post:\n  responses:\n    \"200\": { description: ok }\n";
+    const body = (name: string) => `    parameters:\n      - name: ${name}\n        in: body\n        schema: { type: ${name} }\n`;
+    const run = async (paths: string, item = OP) => {
+      const r = await upgrade({ "openapi.yaml": swagger(`consumes: [application/json]\npaths:\n${paths}`), "x.yaml": item }, "3.0").catch((err: Error) => err);
+      return r instanceof Error ? assert.fail(r) : { main: r.text("openapi.yaml") ?? "", item: r.text("x.yaml") ?? "", remarks: r.remarks.map(([t]) => t) };
+    };
+    const one = await run(`  /p:\n    $ref: x.yaml\n${body("string")}`);
+    assert.doesNotMatch(one.main, /in: body|parameters/);
+    assert.match(one.item, /requestBody:[^]*type: string/);
+    assert.deepEqual(one.remarks, []);
+    // What is next to the reference counts, and form fields come together
+    const near = await run(`  /p:\n    $ref: x.yaml\n${body("string")}`, `${OP}parameters:\n  - { name: n, in: body, schema: { type: number } }\n`);
+    assert.match(near.item, /type: string/);
+    assert.doesNotMatch(near.item, /number/);
+    const form = await run("  /p:\n    $ref: x.yaml\n    parameters:\n      - { name: a, in: formData, type: string }\n", `${OP}parameters:\n  - { name: a, in: formData, type: integer }\n  - { name: b, in: formData, type: boolean }\n`);
+    assert.match(form.item, /a:[^]*string[^]*b:[^]*boolean/);
+    assert.doesNotMatch(form.item, /integer/);
+  });
+
+  it("says where a body of a path can't go", async () => {
+    const remarks = async (paths: string, files: Record<string, string>) => {
+      const uris = Object.fromEntries(Object.entries({ "openapi.yaml": swagger(`paths:\n${paths}`), ...files }).map(([name, text]) => [`file:///p/${name}`, text]));
+      return (await upgradeOpenApi(URI, new MemoryHost(uris), "3.0")).remarks.map((r) => r.text);
+    };
+    const body = "    parameters: [{ name: b, in: body, schema: { type: string } }]\n";
+    const item = { "x.yaml": 'post: { responses: { "200": { description: ok } } }\n' };
+    assert.match((await remarks(`  /p:\n    $ref: x.yaml\n${body}  /q:\n    $ref: x.yaml\n`, item)).join(), /Paths that share this operation gave it different bodies/);
+    assert.match((await remarks(`  /p:\n    $ref: gone.yaml\n${body}`, {})).join(), /for operations that couldn't be read/);
+    // The same body, written twice or by reference, is no other one
+    assert.deepEqual(await remarks(`  /p:\n    $ref: x.yaml\n${body}  /q:\n    $ref: x.yaml\n${body}`, { "x.yaml": 'post: { consumes: [a/b], responses: { "200": { description: ok } } }\n' }), []);
+    const chain = Object.fromEntries(Array.from({ length: 150 }, (_, i) => [`c${i}.yaml`, i === 149 ? item["x.yaml"] : `$ref: c${i + 1}.yaml\nparameters: []\n`]));
+    assert.match((await remarks(`  /p:\n    $ref: c0.yaml\n${body}`, chain)).join(), /for operations that couldn't be read/);
+    const ms = await upgradeOpenApi(URI, new MemoryHost({ [URI]: swagger(`paths: {}\nx-ms-paths:\n  /a?op=x:\n${body}    post: { consumes: [a/b], responses: { "200": { description: ok } } }\n`) }), "3.0");
+    assert.match(ms.files[0]?.after ?? "", /requestBody/);
+    const own = { "x.yaml": 'post: { parameters: [{ name: b, in: body, schema: {} }], responses: { "200": { description: ok } } }\n' };
+    assert.doesNotMatch((await remarks(`  /p:\n    $ref: x.yaml\n${body}  /q:\n    $ref: x.yaml\n`, own)).join(), /Paths that share/);
+  });
+
   it("moves the body, also one that is shared by a path", async () => {
     await to30(
       'consumes: [application/json]\npaths:\n  /a:\n    parameters:\n      - name: b\n        in: body\n        required: true\n        description: B # b\n        schema:\n          type: object\n    put:\n      responses: { "204": { description: d } }\n    post:\n      consumes: [application/xml, text/xml]\n      responses: { "204": { description: d } }\n',
