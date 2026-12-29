@@ -160,6 +160,12 @@ describe("upgrade from 2.0 to 3.0", () => {
     const item = { "x.yaml": 'post: { responses: { "200": { description: ok } } }\n' };
     assert.match((await remarks(`  /p:\n    $ref: x.yaml\n${body}  /q:\n    $ref: x.yaml\n`, item)).join(), /Paths that share this operation gave it different bodies/);
     assert.match((await remarks(`  /p:\n    $ref: gone.yaml\n${body}`, {})).join(), /for operations that couldn't be read/);
+    // The same body, written twice or by reference, is no other one
+    assert.deepEqual(await remarks(`  /p:\n    $ref: x.yaml\n${body}  /q:\n    $ref: x.yaml\n${body}`, { "x.yaml": 'post: { consumes: [a/b], responses: { "200": { description: ok } } }\n' }), []);
+    const chain = Object.fromEntries(Array.from({ length: 150 }, (_, i) => [`c${i}.yaml`, i === 149 ? item["x.yaml"] : `$ref: c${i + 1}.yaml\nparameters: []\n`]));
+    assert.match((await remarks(`  /p:\n    $ref: c0.yaml\n${body}`, chain)).join(), /for operations that couldn't be read/);
+    const ms = await upgradeOpenApi(URI, new MemoryHost({ [URI]: swagger(`paths: {}\nx-ms-paths:\n  /a?op=x:\n${body}    post: { consumes: [a/b], responses: { "200": { description: ok } } }\n`) }), "3.0");
+    assert.match(ms.files[0]?.after ?? "", /requestBody/);
     const own = { "x.yaml": 'post: { parameters: [{ name: b, in: body, schema: {} }], responses: { "200": { description: ok } } }\n' };
     assert.doesNotMatch((await remarks(`  /p:\n    $ref: x.yaml\n${body}  /q:\n    $ref: x.yaml\n`, own)).join(), /Paths that share/);
   });

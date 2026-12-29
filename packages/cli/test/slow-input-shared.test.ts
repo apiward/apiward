@@ -10,7 +10,8 @@ describe("text made to be slow: what thousands of operations share", () => {
     const responses = { 200: { description: "" } };
     const fields = { x: { parameters: each(5000, (i) => ({ name: `f${i}`, in: "formData", type: "string" })) } };
     const chain = Object.fromEntries(each(5000, (i) => [`c${i}`, { $ref: `#/x-items/c${i + 1}`, parameters: [{ name: `b${i}`, in: "body", schema: {} }] }]));
-    for (const [items, to] of [[fields, "x"], [chain, "c0"]] as const) {
+    const wide = { x: { parameters: [...each(20_000, (i) => ({ name: `q${i}`, in: "query", type: "string" })), { name: "b", in: "body", schema: {} }] } };
+    for (const [items, to] of [[fields, "x"], [chain, "c0"], [wide, "x"]] as const) {
       const paths = Object.fromEntries(each(5000, (i) => [`/p${i}`, { $ref: `#/x-items/${to}`, post: { responses } }]));
       const text = JSON.stringify({ swagger: "2.0", info: { title: "A", version: "1" }, paths, "x-items": items });
       const start = cpuTime();

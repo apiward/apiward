@@ -1,5 +1,5 @@
-import { isCut, operationsOfParts, partsOf } from "../path-item.ts";
-import { get, getEntry, getString, isObject, isString, planValue, resolveUri, type ArrayNode, type Document, type Entry, type Node, type ObjectNode, type Plan, type PlanEntry, type PlanItem, type PointerSegment } from "@apiward/engine";
+import { nextOf, operationsOfParts, partsOf } from "../path-item.ts";
+import { get, getEntry, getString, isObject, isString, planValue, resolveUri, toValue, type ArrayNode, type Document, type Entry, type Node, type ObjectNode, type Plan, type PlanEntry, type PlanItem, type PointerSegment, type Target } from "@apiward/engine";
 import { splitRef } from "../assemble.ts";
 import { operationsOf, typesFor } from "../types.ts";
 import { made, objectOf, type Conversion, type Conversions } from "./convert.ts";
@@ -30,14 +30,14 @@ const isValueField = (key: string) => (key.startsWith("x-") ? VALUE_EXTENSION.te
 
 const isTrue = (node: Node | undefined) => node?.kind === "scalar" && node.value === true;
 const strings = (node: Node | undefined): string[] | undefined => (node?.kind === "array" ? node.items.flatMap((x) => (isString(x) ? [x.value] : [])) : undefined);
-const same = <T>(a: readonly T[], b: readonly T[]) => a.length === b.length && a.every((x) => b.includes(x));
+const same = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x) => b.includes(x));
 
 type Kind = "consumes" | "produces";
 
 const OTHER_BODIES = "Paths that share this operation gave it different bodies, which one operation can't have in OpenAPI 3.0. Give each path an operation of its own, with its `requestBody`";
 const UNREAD_PATH = "This path has a body for operations that couldn't be read, so the body is gone. Add it to them as `requestBody`";
-/** What several operations get from their paths is copied to each. Far more than this is no API that somebody wrote. */
-const MOST_COPIES = 100_000;
+/** Parameters that are compared or copied to operations. Far more than this is no API that somebody wrote. */
+const MOST_STEPS = 200_000;
 const MOST_PARTS = 100;
 
 interface Listed {
@@ -46,8 +46,8 @@ interface Listed {
 }
 
 interface State {
-  /** The path items whose body and form parameters an operation gets. The first ones count if several have the same. */
-  readonly shared: Map<Node, readonly Node[]>;
+  /** The body that an operation gets from its path, or the form fields. */
+  readonly shared: Map<Node, readonly Listed[]>;
   /** New names of the members of a map, if they change. */
   readonly names: Map<Node, ReadonlyMap<string, string>>;
   /** New names of security schemes, for the places that require them. */
@@ -108,10 +108,10 @@ export function planSwagger(c: Conversion): void {
   for (const h of c.all("Header")) c.moves.set(h, value);
   for (const r of c.all("Response")) moveResponse(c, r, defaults(c, "produces"));
 
-  const withBody = new Map<Node, number>();
+  const withBody = new Map<Node, readonly Listed[]>();
   for (const item of c.all("PathItem")) {
-    const count = listed(c, item).filter((p) => isBodyOrForm(p.target)).length;
-    if (count > 0) withBody.set(item, count);
+    const own = listed(c, item).filter((p) => isBodyOrForm(p.target));
+    if (own.length > 0) withBody.set(item, own);
   }
   planShared(c, state, withBody);
   for (const item of c.all("PathItem")) {
@@ -131,35 +131,66 @@ export function planSwagger(c: Conversion): void {
  * Which bodies an operation gets from its path. That is up to the path: the operation can be on the other
  * side of its `$ref`, where other paths use it too.
  */
-function planShared(c: Conversion, state: State, withBody: ReadonlyMap<Node, number>): void {
+function planShared(c: Conversion, state: State, withBody: ReadonlyMap<Node, readonly Listed[]>): void {
   if (withBody.size === 0) return;
   const differ = new Set<Node>();
-  let copies = 0;
-  const give = (op: Node, from: readonly Node[]) => {
+  const texts = new Map<Node, string>();
+  const textOf = (node: Node) => {
+    let text = texts.get(node);
+    if (text === undefined) texts.set(node, (text = JSON.stringify([c.documentOf(node)?.uri, toValue(node)])));
+    return text;
+  };
+  let steps = 0;
+  const isSame = (a: readonly Listed[], b: readonly Listed[]) =>
+    a === b || (a.length === b.length && (steps += a.length) <= MOST_STEPS && a.every(({ target }, i) => target === b[i]?.target || textOf(target) === textOf((b[i] as Listed).target)));
+  const give = (op: Node, body: readonly Listed[]) => {
     const before = state.shared.get(op);
-    if (before === undefined) {
-      copies += from.reduce((n, item) => n + (withBody.get(item) ?? 0), 0);
-      if (copies <= MOST_COPIES) state.shared.set(op, from);
-      else differ.add(op);
-    } else if (!same(before, from)) differ.add(op);
+    if (before !== undefined ? !isSame(before, body) : (steps += body.length) > MOST_STEPS) differ.add(op);
+    else if (before === undefined) state.shared.set(op, body);
   };
   for (const root of c.all("Root")) {
     const doc = c.documentOf(root);
-    const paths = isSwagger(root) ? get(root, "paths") : undefined;
-    if (doc === undefined || !isObject(paths)) continue;
-    for (const e of paths.entries) {
-      if (!e.key.startsWith("/")) continue;
-      const parts = partsOf(c.graph, { doc, pointer: ["paths", e.key], node: e.value }, MOST_PARTS);
-      const from = parts.map((p) => p.node).filter((node) => withBody.has(node));
-      const last = parts.at(-1);
-      if (from.length > 0 && last !== undefined && isCut(c.graph, last)) c.note(UNREAD_PATH, e.value, "$ref");
-      for (const { node: op } of operationsOfParts(parts, "2.0")) give(op, from);
+    if (doc === undefined || !isSwagger(root)) continue;
+    for (const section of ["paths", "x-ms-paths"]) {
+      const paths = get(root, section);
+      if (!isObject(paths)) continue;
+      for (const e of paths.entries) {
+        if (!e.key.startsWith("/")) continue;
+        const parts = partsOf(c.graph, { doc, pointer: [section, e.key], node: e.value }, MOST_PARTS);
+        const lists = parts.flatMap((p) => { const own = withBody.get(p.node); return own === undefined ? [] : [own]; });
+        steps += lists.length > 1 ? lists.reduce((n, l) => n + l.length, 0) : 0;
+        const body = steps > MOST_STEPS ? [] : together(lists);
+        // The last part still has a reference if that can't be followed, or if there are too many
+        if (lists.length > 0 && isString(get(parts.at(-1)?.node, "$ref")) && !leadsBack(c, parts)) c.note(UNREAD_PATH, e.value, "$ref");
+        for (const { node: op } of operationsOfParts(parts, "2.0")) give(op, body);
+      }
     }
   }
   for (const op of differ) {
     state.shared.delete(op);
     if (!listed(c, op).some((p) => placeOf(p.target) === "body")) c.note(OTHER_BODIES, op, "requestBody");
   }
+}
+
+/** A circle of references: all of it was read. */
+function leadsBack(c: Conversion, parts: readonly Target[]): boolean {
+  const next = nextOf(c.graph, parts.at(-1) as Target);
+  return next !== undefined && parts.some((p) => p.node === next.node);
+}
+
+/** What counts of the lists of a path's parts: the first body, or else each form field once. */
+function together(lists: readonly (readonly Listed[])[]): readonly Listed[] {
+  for (const list of lists) {
+    const body = list.find((p) => placeOf(p.target) === "body");
+    if (body !== undefined) return list.length === 1 ? list : [body];
+  }
+  if (lists.length < 2) return lists[0] ?? [];
+  const fields = new Map<string, Listed>();
+  for (const p of lists.flat()) {
+    const name = getString(p.target, "name") ?? "";
+    if (!fields.has(name)) fields.set(name, p);
+  }
+  return [...fields.values()];
 }
 
 function memberOf(c: Conversion, map: ObjectNode, key: string): Node | undefined {
@@ -334,13 +365,7 @@ function relativeRef(here: Document, there: Document, ref: string): string {
 
 function requestBody(op: ObjectNode, c: Conversion): Plan | undefined {
   const own = listed(c, op);
-  const from = stateOf(c).shared.get(op) ?? [];
-  const names = new Set<string>();
-  const shared = from.flatMap((item) => listed(c, item)).filter((p) => {
-    if (placeOf(p.target) !== "formData") return placeOf(p.target) === "body";
-    const field = getString(p.target, "name") ?? "";
-    return !names.has(field) && names.add(field) !== undefined;
-  });
+  const shared = stateOf(c).shared.get(op) ?? [];
   const consumes = typesOf(c, op, "consumes");
   const isIn = (where: string) => (p: Listed) => placeOf(p.target) === where;
   const body = own.find(isIn("body")) ?? shared.find(isIn("body"));
