@@ -514,9 +514,15 @@ function renderTree() {
   renderMode();
 }
 
+let shownNotes = "";
 function renderNotes() {
   const notes = state.output?.notes ?? [];
+  if (notes.join("\n") === shownNotes) return;
+  shownNotes = notes.join("\n");
+  // On a phone they are above the editor, and would push it away
+  const wasShown = isEditorShown();
   el.notes.replaceChildren(...notes.map((n) => h("div", { class: "note" }, n)));
+  if (wasShown) showEditor();
 }
 
 function select(path: string, line?: number) {
@@ -601,6 +607,11 @@ function offsetOfLine(text: string, line: number): number {
   return offset;
 }
 
+/** Whether all of the editor is in view. */
+const isEditorShown = () => {
+  const [main, editor] = [".main", ".editor-pane"].map((s) => document.querySelector(s)?.getBoundingClientRect());
+  return main !== undefined && editor !== undefined && editor.height > 0 && editor.top >= main.top - 1 && editor.bottom <= main.bottom + 1;
+};
 /** On a narrow screen the editor can be far above the list that was clicked. */
 const showEditor = () => document.querySelector(".editor-pane")?.scrollIntoView({ block: "nearest" });
 

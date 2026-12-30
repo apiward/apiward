@@ -363,15 +363,23 @@ paths:
     const files = new DataTransfer();
     for (let i = 0; i < 300; i++) files.items.add(new File(["type: string\\n"], "schema-" + i + ".yaml"));
     const input = document.getElementById('file-input');
+    // As soon as the files are there, while they are checked: what the check adds above the editor must not push it away
+    new MutationObserver((_, seen) => {
+      const li = document.querySelectorAll('#tree li')[200];
+      if (li === undefined) return;
+      seen.disconnect();
+      window.tappedAt = document.getElementById('status').textContent;
+      li.scrollIntoView();
+      li.click();
+    }).observe(document.getElementById('tree'), { childList: true });
     input.files = files.files;
     input.dispatchEvent(new Event('change'));
   })()`);
-  await waitFor("document.querySelectorAll('#tree li').length === 300", "300 files");
+  await waitFor("document.getElementById('status').textContent.startsWith('Checked 300 files')", "300 files");
   const tall = await evaluate<number>("document.querySelector('.main > .pane').getBoundingClientRect().height");
   expect(tall < 1100, "many files don't push the editor away on a phone", String(tall));
-  await evaluate("(() => { const li = document.querySelectorAll('#tree li')[200]; li.scrollIntoView(); li.click(); })()");
-  await waitFor(`${inView} && document.getElementById('tree').scrollTop > 1000`, "the editor after a tap on a file, with the list where it was");
-  expect(true, "a tap on a file shows the editor, and the list stays where it is");
+  const tapped = await evaluate<object>(`({ editor: ${inView}, list: document.getElementById('tree').scrollTop > 1000, early: !window.tappedAt.startsWith('Checked 300') })`);
+  expect(Object.values(tapped).every(Boolean), "a tap on a file shows the editor, also while the files are checked, and the list stays where it is", JSON.stringify(tapped));
   await evaluate("document.querySelector('[data-sample=petstore]').click()");
   await waitFor(`document.getElementById('editor-title').textContent === 'petstore-3.0.yaml' && ${checked} && document.querySelector('.issue')`, "the pet store sample after the phone");
   await s("Emulation.clearDeviceMetricsOverride");
