@@ -35,6 +35,8 @@ Rules: ce92f72f5a1c (the files with the rules weren't looked at; --policy does t
 
 This runs no rules, and needs no config, git or network. The exit code is 0 if the files are the same, 1 if not, and 3 if the manifest can't be used.
 
+Apiward does this for its own services: each [release](https://github.com/apiward/apiward/releases) from 0.67.0 on has their descriptions, and a manifest of what passed since the release before.
+
 ## Sign it
 
 The manifest isn't signed: who can change the files could change it too. Sign it where you make it, and check the signature **before** `attest verify`. Apiward has no keys. For example, with [cosign](https://docs.sigstore.dev/) in GitHub Actions, where the job needs `permissions: { id-token: write }`:
