@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { junitXml } from "../src/report/junit.ts";
+import { cpuTime, within } from "./cpu-time.ts";
 import { describe, it } from "node:test";
 import { formatJson, formatJunit, formatSarif, formatText, type CheckResult, type Issue } from "../src/index.ts";
 
@@ -157,4 +159,13 @@ describe("advice of a rule for several formats", () => {
     const [rule, ...others] = JSON.parse(formatSarif(both, { toolVersion: "1" })).runs[0].tool.driver.rules;
     assert.deepEqual([others, rule.help.text, rule.shortDescription.text], [[], "How to fix: Use a string\nUse a scalar", "`number` isn't exact.\n`Float` isn't exact."]);
   });
+});
+
+it("junit: many long names of the same length", () => {
+  const long = "a".repeat(50_000);
+  const cases = Array.from({ length: 2000 }, (_, i) => ({ name: `${long}${1000 + (i % 1999)}` }));
+  const start = cpuTime();
+  const xml = junitXml("test", [{ name: "s", cases }]);
+  within(cpuTime() - start, 6000);
+  assert.equal(xml.split(" (2)").length, 2, "only the one that is there twice gets a number");
 });

@@ -1,5 +1,5 @@
 import type { CheckResult } from "../engine.ts";
-import type { Issue } from "../issue.ts";
+import { fingerprint, type Issue } from "../issue.ts";
 
 /** One line in a CI system's list of tests. */
 export interface JunitCase {
@@ -72,8 +72,10 @@ export function junitXml(name: string, suites: readonly JunitSuite[]): string {
     out.push(`  <testsuite${attributes({ name: s.name })}${counts(s.cases)}>`);
     const seen = new Map<string, number>(); // GitLab shows only one of the cases that share a name
     for (const c of s.cases) {
-      const times = (seen.get(c.name) ?? 0) + 1;
-      seen.set(c.name, times);
+      // Above 16,383 characters a map only goes by the length, and compares all that have the same
+      const key = c.name.length > 10_000 ? fingerprint([c.name]) : c.name;
+      const times = (seen.get(key) ?? 0) + 1;
+      seen.set(key, times);
       const open = `    <testcase${attributes({ classname: s.name, name: times === 1 ? c.name : `${c.name} (${times})`, file: c.file, line: c.line?.toString() })}`;
       if (c.outcome === undefined) out.push(`${open}/>`);
       else {
