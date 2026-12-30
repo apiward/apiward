@@ -1,5 +1,6 @@
+import { LongKeys } from "../long-keys.ts";
 import type { CheckResult } from "../engine.ts";
-import { fingerprint, type Issue } from "../issue.ts";
+import type { Issue } from "../issue.ts";
 
 /** One line in a CI system's list of tests. */
 export interface JunitCase {
@@ -70,10 +71,10 @@ export function junitXml(name: string, suites: readonly JunitSuite[]): string {
   const out = ['<?xml version="1.0" encoding="UTF-8"?>', `<testsuites${attributes({ name })}${counts(all.flatMap((s) => s.cases))}>`];
   for (const s of all) {
     out.push(`  <testsuite${attributes({ name: s.name })}${counts(s.cases)}>`);
-    const seen = new Map<string, number>(); // GitLab shows only one of the cases that share a name
+    const keys = new LongKeys();
+    const seen = new Map<string | number, number>(); // GitLab shows only one of the cases that share a name
     for (const c of s.cases) {
-      // Above 16,383 characters a map only goes by the length, and compares all that have the same
-      const key = c.name.length > 10_000 ? fingerprint([c.name]) : c.name;
+      const key = keys.of(c.name);
       const times = (seen.get(key) ?? 0) + 1;
       seen.set(key, times);
       const open = `    <testcase${attributes({ classname: s.name, name: times === 1 ? c.name : `${c.name} (${times})`, file: c.file, line: c.line?.toString() })}`;

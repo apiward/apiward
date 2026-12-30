@@ -1,3 +1,4 @@
+import { LongKeys } from "./long-keys.ts";
 import type { CheckResult } from "./engine.ts";
 import { applyChanges, fixesFor, type Fix, type FixChange } from "./fix.ts";
 import type { Host } from "./host.ts";
@@ -63,7 +64,8 @@ export async function fixAll(disk: Host, run: (host: Host) => Promise<CheckResul
     });
     // Corrections first: what else is missing is clear only after them, also in other files
     const correcting = picked.some(({ fix }) => !adds(fix.change) && mayChange(fix.doc.uri));
-    const byDoc = new Map<string, { doc: Document; fixes: Map<string, { fix: Fix; ruleId: string }> }>();
+    const keys = new LongKeys();
+    const byDoc = new Map<string, { doc: Document; fixes: Map<string | number, { fix: Fix; ruleId: string }> }>();
     for (const { issue, fix } of picked) {
       if (correcting && adds(fix.change)) continue;
       if (!mayChange(fix.doc.uri)) {
@@ -73,7 +75,7 @@ export async function fixAll(disk: Host, run: (host: Host) => Promise<CheckResul
       let entry = byDoc.get(fix.doc.uri);
       if (entry === undefined) byDoc.set(fix.doc.uri, (entry = { doc: fix.doc, fixes: new Map() }));
       // APIs that share a file find the same things in it. One change per place and round.
-      const place = encodePointer(fix.change.at);
+      const place = keys.of(encodePointer(fix.change.at));
       if (!entry.fixes.has(place)) entry.fixes.set(place, { fix, ruleId: issue.ruleId });
     }
     let changed = false;

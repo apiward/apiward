@@ -1,3 +1,4 @@
+import { LongKeys } from "../long-keys.ts";
 import type { ToolsChange } from "../tools.ts";
 import type { ApiGraph, Diagnostic, FormatPack } from "../format.ts";
 import { encodePointer, positionAt, type Document, type Position } from "../model.ts";
@@ -192,7 +193,8 @@ export function diffApis(before: ApiGraph, after: ApiGraph, pack: FormatPack, op
  */
 function mergeShared(raw: readonly RawChange[], options: DiffOptions): (RawChange & { usedBy?: readonly string[]; expired?: Change["expired"] })[] {
   const out: RawChange[] = [];
-  const edits = new Map<string, RawChange[]>();
+  const keys = new LongKeys();
+  const edits = new Map<string | number, RawChange[]>();
   for (const r of raw) {
     if (r.shared === undefined || (r.subject !== r.shared.subject && findAck(r, options) !== undefined)) {
       out.push(r);
@@ -200,7 +202,7 @@ function mergeShared(raw: readonly RawChange[], options: DiffOptions): (RawChang
     }
     // Locations too: two files can have the same name
     const at = (s: ChangeSide | undefined) => (s === undefined ? "" : `${s.doc.uri}#${encodePointer(s.pointer)}`);
-    const key = JSON.stringify([r.kind, r.direction, r.shared.subject, r.shared.message, at(r.before), at(r.after)]);
+    const key = keys.of(JSON.stringify([r.kind, r.direction, r.shared.subject, r.shared.message, at(r.before), at(r.after)]));
     const list = edits.get(key);
     if (list === undefined) edits.set(key, [r]);
     else list.push(r);
