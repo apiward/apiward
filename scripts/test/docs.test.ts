@@ -31,6 +31,15 @@ function anchors(text: string): Set<string> {
   return new Set([...text.replace(/^```[\s\S]*?^```/gm, "").matchAll(/^#+ +(.+)$/gm)].map((m) => (m[1] as string).toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, "").trim().replace(/ /g, "-")));
 }
 
+it("the map of the code names files and folders that are there", () => {
+  const map = /^## 2\. The code today$([\s\S]*?)^## /m.exec(read("docs/architecture.md").replace(/\r\n/g, "\n"))?.[1] ?? "";
+  const named = [...map.matchAll(/`([\w.-]+\/[\w./-]*)`/g)].map((m) => m[1] as string);
+  assert.ok(named.length > 25, String(named.length));
+  assert.deepEqual(named.filter((path) => !existsSync(join(ROOT, path))), []);
+  const packages = readdirSync(join(ROOT, "packages")).filter((name) => existsSync(join(ROOT, "packages", name, "src")));
+  assert.deepEqual(packages.filter((name) => !named.includes(`packages/${name}/`)), []);
+});
+
 describe("docs: links", () => {
   for (const file of ALL_DOCS) {
     it(file, () => {
