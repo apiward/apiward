@@ -95,6 +95,8 @@ async function main(argv: string[]): Promise<number> {
       return runDrift(rest, values);
     case "access":
       return runAccess(rest, values);
+    case "names":
+      return runNames(rest, values);
     case "cases":
       return runCases(rest, values);
     case "verify":
@@ -689,6 +691,21 @@ async function runAccess(files: string[], opts: CheckFlags): Promise<number> {
   const out = format === "json" ? `${JSON.stringify({ version: 1, apis: reports }, null, 2)}\n` : accessText(reports, opts.base);
   await give(out, opts);
   return reports.some((r) => r.failed) ? 3 : 0;
+}
+
+/** Names that mean something else in another API. */
+async function runNames(files: string[], opts: CheckFlags): Promise<number> {
+  const format = formatOf(opts, "names", ["text", "json"]);
+  if (files.length > 0 && opts.api !== undefined) throw new UsageError("--api selects APIs from .apiward.yaml; don't combine it with file arguments");
+  const apis = await namedApis(files, opts);
+  const config = files.length > 0 ? undefined : await loadProject(opts);
+  const { namesText, readNames } = await import("./names.ts");
+  const report = await readNames(apis, packs, host, config?.mayDiffer);
+  // Without all APIs, nobody can tell whether a name still differs
+  const whole = opts.api === undefined ? report : { ...report, unused: [] };
+  const cwd = process.cwd();
+  await give(format === "json" ? `${JSON.stringify({ version: 1, ...whole }, null, 2)}\n` : namesText(whole, (uri) => displayPath(uri, cwd)), opts);
+  return report.apis.some((a) => a.failed) ? 3 : report.differences.some((d) => d.reason === undefined) ? 1 : 0;
 }
 
 /** Requests at the limits of a contract. They go to stdout alone, so that they can be piped. */

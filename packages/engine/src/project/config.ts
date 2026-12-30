@@ -82,6 +82,8 @@ export interface ProjectConfig {
   readonly gate?: Gate;
   /** The access policy, in the order in which the classes are tried. */
   readonly access?: readonly AccessClass[];
+  /** For `apiward names`: names that may differ between APIs, with the reasons. */
+  readonly mayDiffer?: Readonly<Record<string, string>>;
   readonly rulesets: Readonly<Record<string, RuleSet>>;
   /** Settings of `apiward serve`. */
   readonly service: { readonly oauth2?: OAuth2Settings };
@@ -193,6 +195,7 @@ export function loadConfig(text: string, uri: string, options: { readonly settin
       shared: raw.shared ?? [],
       rules: raw.rules ?? {},
       ...(raw.gate !== undefined ? { gate: gateFrom(raw.gate) } : {}),
+      ...(raw.names?.mayDiffer !== undefined ? { mayDiffer: raw.names.mayDiffer } : {}),
       ...(raw.access !== undefined ? { access: classes.map(([name, c]) => ({ name, ...c })) } : {}),
       rulesets: Object.fromEntries(
         Object.entries(raw.rulesets ?? {}).map(([name, s]) => [name, { extends: s.extends ?? [], rules: s.rules ?? {}, ...(s.gate !== undefined ? { gate: gateFrom(s.gate) } : {}), ...(s.onlyFor !== undefined ? { onlyFor: s.onlyFor } : {}) }]),
@@ -300,6 +303,7 @@ interface RawConfig {
   rules?: Record<string, unknown>;
   gate?: RawGate;
   access?: Record<string, Omit<AccessClass, "name">>;
+  names?: { mayDiffer?: Record<string, string> };
   rulesets?: Record<string, RawRuleSet>;
   service?: { oauth2?: { issuer: string; audience: string; scopes?: string[] } };
   waivers?: string;

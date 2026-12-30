@@ -19,6 +19,7 @@ Apiward checks API descriptions, OpenAPI and GraphQL: whether they are correct, 
 ## Security
 
 - [Who can call what](access.md): which operations are public, and which credentials the others need
+- [Shared names](names.md): properties and parameters that have another type or spelling in another API
 - [Leaked credentials](secrets.md): finding API keys, passwords and private keys in descriptions
 
 ## Mock, test and show
