@@ -116,8 +116,11 @@ class Operation implements TrafficOperation {
     const deviations: Deviation[] = [];
     const unchecked: string[] = [];
     const { status } = exchange;
-    const wrong = this.places.schemas.together(() => this.wrongIn(exchange, request, path, unchecked));
-    const names = wrong.length > 0 || unchecked.length > 0 ? undefined : this.namesIn(status, request);
+    const excused: MockIssue[] = [];
+    const wrong = this.places.schemas.together(() => this.wrongIn(exchange, request, path, unchecked, excused));
+    // An error can be for a mistake that isn't reported
+    const isClean = wrong.length === 0 && unchecked.length === 0 && (status < 400 || excused.length === 0);
+    const names = isClean ? this.namesIn(status, request) : undefined;
     const base = { operations: [this], values: path, ...(names !== undefined ? { names } : {}) };
     if (status >= 200 && status < 300) for (const i of wrong) deviations.push({ rule: "wrong-request-refused", place: this.place, message: `${this.label} accepts a wrong request: ${steady(i.message)}`, detail: `; it answered ${status}` });
     const name = [String(status), `${Math.floor(status / 100)}XX`, "default"].find((k) => this.all.has(k) || this.lost.has(k));
@@ -139,10 +142,10 @@ class Operation implements TrafficOperation {
     // Where the query has no names, such as at /health, there is none to misspell
     const hasNames = this.check.parameters.some((p) => p.in === "query" || p.in === "querystring");
     const unknown = (["query", "body"] as const).filter((where) => found.has(where) && (where === "body" || !accepted || hasNames));
-    return accepted || unknown.length === 1 ? { unknown, accepted } : undefined;
+    return accepted || found.size < 2 ? { unknown, accepted } : undefined;
   }
 
-  private wrongIn(exchange: Exchange, request: MockRequest, path: ReadonlyMap<string, string>, unchecked: string[]): readonly MockIssue[] {
+  private wrongIn(exchange: Exchange, request: MockRequest, path: ReadonlyMap<string, string>, unchecked: string[], excused: MockIssue[]): readonly MockIssue[] {
     const type = mediaType(request.headers["content-type"]);
     const media = this.check.body?.media ?? [];
     const takesForm = this.check.parameters.some((p) => p.in === "formData");
@@ -151,11 +154,15 @@ class Operation implements TrafficOperation {
       if (exchange.body === undefined) unchecked.push("request bodies that the recording leaves out");
       else if (request.body !== "" && !readable) unchecked.push(`request bodies in ${type}`);
     }
-    const found = this.check.all(exchange.body === undefined ? { ...request, body: "" } : request, path, (i) =>
+    const found = this.check.all(exchange.body === undefined ? { ...request, body: "" } : request, path, (i) => {
+      const counts =
       // Browsers leave cookies out when they export what they recorded. A server may ignore what is read-only
       !(i.in === "cookie" && request.headers["cookie"] === undefined) && !((i.in === "formData" || i.in === "body") && exchange.body === undefined) && !i.message.endsWith(": is read-only and must not be sent in requests")
       // Swagger 2.0 can leave out what an operation takes
-      && !(i.ruleId === "mock/body-type" && this.undeclared("consumes")));
+      && !(i.ruleId === "mock/body-type" && this.undeclared("consumes"));
+      if (!counts) excused.push(i);
+      return counts;
+    });
     if (found.unchecked.length > 0) unchecked.push("requests whose schema takes too long to check");
     const chosen = this.check.mediaFor(type);
     const schema = chosen && step(chosen.place, "schema");

@@ -185,6 +185,8 @@ export class TrafficCheck {
   private words: ReadonlySet<string> | undefined;
   /** Operations that took a request without mistakes. */
   private readonly working = new Set<string>();
+  /** Those that refused one too: then an error shows nothing about unknown names. */
+  private readonly picky = new Set<string>();
   /** Those that took unknown names, and those that refused them. */
   private readonly names = { query: { took: new Set<string>(), refused: new Set<string>() }, body: { took: new Set<string>(), refused: new Set<string>() } };
   private notListed = 0;
@@ -221,6 +223,7 @@ export class TrafficCheck {
       this.covered.set(label, answers);
       if (result.answer !== undefined) answers.add(result.answer);
       if (result.names?.accepted === true) this.working.add(label);
+      else if (result.names?.unknown.length === 0) this.picky.add(label);
       for (const where of result.names?.unknown ?? []) this.names[where][result.names?.accepted === true ? "took" : "refused"].add(label);
     }
     for (const what of result.unchecked.map(visible)) this.unchecked.set(what, (this.unchecked.get(what) ?? 0) + 1);
@@ -277,8 +280,8 @@ export class TrafficCheck {
     const labels = this.traffic.operations.map((o) => o.label);
     for (const where of ["query", "body"] as const) {
       const took = labels.filter((l) => this.names[where].took.has(l));
-      // An operation that never worked can have refused it for any reason
-      const refused = labels.filter((l) => this.names[where].refused.has(l) && !this.names[where].took.has(l) && this.working.has(l));
+      // An operation that never worked, or also refuses what is right, can have refused it for any reason
+      const refused = labels.filter((l) => this.names[where].refused.has(l) && !this.names[where].took.has(l) && this.working.has(l) && !this.picky.has(l));
       if (took.length === 0 || refused.length === 0) continue;
       const list = (all: readonly string[]) => `${all.length.toLocaleString("en-US")} (${all.slice(0, 3).join(", ")}${all.length > 3 ? ", …" : ""})`;
       yield { d: { rule: "unknown-names-alike", place: this.traffic.paths, message: `Some operations accept ${UNKNOWN_IN[where]} that the contract doesn't have, and others refuse them` }, more: `: accepted by ${list(took)}, refused by ${list(refused)}, of ${labels.length.toLocaleString("en-US")} operations` };

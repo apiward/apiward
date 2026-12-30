@@ -7,7 +7,7 @@ import { trafficRulesFor } from "../src/gate.ts";
 
 const operation = (more: object = {}) => ({ responses: { "200": { description: "OK" }, "4XX": { description: "Wrong" } }, ...more });
 const limit = { name: "limit", in: "query", schema: { type: "integer" } };
-const body = (more: object = {}) => ({ requestBody: { content: { "application/json": { schema: { type: "object", properties: { count: { type: "integer" } }, ...more } } } } });
+const body = (more: object = {}) => ({ requestBody: { content: { "application/json": { schema: { type: "object", properties: { count: { type: "integer" }, id: { type: "integer", readOnly: true } }, ...more } } } } });
 const API = {
   openapi: "3.1.0",
   info: { title: "A", version: "1" },
@@ -62,8 +62,11 @@ it("doesn't take another error for a refusal", async () => {
     ["the server failed", ["GET /b", 200], ["GET /b?x=1", 500]],
     ["something else was wrong too", ["GET /b", 200], ["GET /b?x=1&limit=many", 400]],
     ["it took another one", ["GET /b?y=1", 200], ["GET /b?x=1", 400]],
+    ["it refuses right ones too", ["GET /b", 200], ["GET /b?limit=3", 422], ["GET /b?limit=3&x=1", 422]],
     ["both have one", ["POST /b", 200, { count: 1 }], ["POST /b?x=1", 400, { cuont: 1 }]],
   ] as [string, ...Sent[]][]) assert.deepEqual(await messages(took, ...sent), [], why);
+  // What is read-only isn't reported, and can be why
+  assert.deepEqual(await messages(["POST /a", 200, { cuont: 1 }], ["POST /b", 200, { count: 1 }], ["POST /b", 400, { id: 1, cuont: 1 }]), []);
   assert.deepEqual(await messages(["GET /c?x=1", 200], ["GET /b", 200], ["GET /b?x=1", 400]), [], "only one without names took it");
 });
 
