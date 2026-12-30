@@ -37,6 +37,24 @@ This runs no rules, and needs no config, git or network. The exit code is 0 if t
 
 Apiward does this for its own services: each [release](https://github.com/apiward/apiward/releases) from 0.67.0 on has their descriptions, and a manifest of what passed since the release before.
 
+## In GitHub Actions
+
+The [GitHub Action](ci.md#github-actions) writes the manifest in the same step that checks the APIs, with its input `attest`. In the workflow of a release:
+
+```yaml
+- uses: apiward/apiward/action@v0.66
+  id: apiward
+  with:
+    base: v1.4.0   # the last release
+    attest: apiward-manifest.json
+- uses: actions/upload-artifact@v7
+  with:
+    name: apiward-manifest
+    path: ${{ steps.apiward.outputs.manifest-file }}
+```
+
+If something fails, there is no manifest and the step fails.
+
 ## Sign it
 
 The manifest isn't signed: who can change the files could change it too. Sign it where you make it, and check the signature **before** `attest verify`. Apiward has no keys. For example, with [cosign](https://docs.sigstore.dev/) in GitHub Actions, where the job needs `permissions: { id-token: write }`:

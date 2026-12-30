@@ -61,7 +61,7 @@ function main(args: readonly string[]): void {
 
   const current = (JSON.parse(read("packages/cli/package.json")) as { version: string }).version;
   const version = nextVersion(current, step);
-  const files = [...readdirSync(`${ROOT}packages`, { withFileTypes: true }).filter((p) => p.isDirectory()).map((p) => `packages/${p.name}/package.json`), "server.json", "action/action.yml", "action/README.md", "README.md", "docs/getting-started.md", "docs/gateways.md", "docs/ci.md", "docs/embed.md", "gitlab/apiward.yml"];
+  const files = [...readdirSync(`${ROOT}packages`, { withFileTypes: true }).filter((p) => p.isDirectory()).map((p) => `packages/${p.name}/package.json`), "server.json", "action/action.yml", "action/README.md", "README.md", "docs/getting-started.md", "docs/gateways.md", "docs/ci.md", "docs/attest.md", "docs/embed.md", "gitlab/apiward.yml"];
   const changed = files.map((path) => ({ path, before: read(path) })).map((f) => ({ ...f, after: setVersion(f.path, f.before, current, version) })).filter((f) => f.after !== f.before);
 
   console.log(`Release ${current} → ${version}\n${changed.map((f) => `  ${f.path}`).join("\n")}\n  package-lock.json`);

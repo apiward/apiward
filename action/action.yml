@@ -30,6 +30,9 @@ inputs:
   strict-config:
     description: Fail if something in the config does nothing, such as a misspelled rule. Needs Apiward 0.48 or later.
     default: "false"
+  attest:
+    description: Write a manifest of what passed to this file, relative to working-directory, if nothing fails. Needs Apiward 0.57 or later.
+    default: ""
   node-version:
     description: Node version to set up for this and later steps (24 or later; TypeScript custom rules need 26). Empty uses the Node already on the PATH.
     default: "26"
@@ -56,6 +59,9 @@ outputs:
   sarif-file:
     description: Path of the SARIF file, when sarif is true.
     value: ${{ steps.apiward.outputs.sarif-file }}
+  manifest-file:
+    description: Path of the manifest, when attest is set and everything passed.
+    value: ${{ steps.apiward.outputs.manifest-file }}
 
 runs:
   using: composite
@@ -77,6 +83,7 @@ runs:
         APIWARD_BASE: ${{ inputs.base }}
         APIWARD_COMMENT: ${{ inputs.comment }}
         APIWARD_STRICT_CONFIG: ${{ inputs.strict-config }}
+        APIWARD_ATTEST: ${{ inputs.attest }}
         APIWARD_ANNOTATIONS: ${{ inputs.annotations }}
         APIWARD_SARIF: ${{ inputs.sarif }}
         APIWARD_TOKEN: ${{ inputs.github-token }}

@@ -1,7 +1,7 @@
 /** Entry point of the GitHub Action (action.yml). Node runs this file directly. */
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { resolveBase, type PullEvent } from "./base.ts";
@@ -118,7 +118,20 @@ async function main(): Promise<number> {
   if (check.failure !== undefined) failures.push(check.failure);
   if (diff?.failure !== undefined && diff.failure.replace("diff", "check") !== check.failure) failures.push(diff.failure);
 
-  const exitCode = Math.max(check.code, diff?.code ?? 0, baseFailed ? 3 : 0);
+  let exitCode = Math.max(check.code, diff?.code ?? 0, baseFailed ? 3 : 0);
+  let manifestFile: string | undefined;
+  if (env("APIWARD_ATTEST") !== "" && exitCode === 0) {
+    // Written elsewhere first: a file that is there already isn't what this run made
+    const made = join(temp, "manifest.json");
+    const attest = runCli<object>(cli, cwd, ["attest", "--context", env("APIWARD_CONTEXT") || "ci", ...(base !== undefined ? ["--base", base] : []), ...shared], made);
+    exitCode = attest.code;
+    if (attest.failure !== undefined) failures.push(attest.failure);
+    else {
+      manifestFile = resolve(cwd, env("APIWARD_ATTEST"));
+      mkdirSync(dirname(manifestFile), { recursive: true });
+      copyFileSync(made, manifestFile);
+    }
+  }
   const pr = event.pull_request;
   const input: ReportInput = {
     ...(check.report && { check: check.report }),
@@ -141,7 +154,7 @@ async function main(): Promise<number> {
   // Projects in one repository each get their own comment and code scanning category.
   const project = [path(cwd), config].filter(Boolean).join("/");
   const t = totals(input);
-  const outputs: Record<string, string | number> = { "exit-code": exitCode, errors: t.errors, warnings: t.warnings, breaking: t.breaking, "report-file": reportFile };
+  const outputs: Record<string, string | number> = { "exit-code": exitCode, errors: t.errors, warnings: t.warnings, breaking: t.breaking, "report-file": reportFile, ...(manifestFile !== undefined && { "manifest-file": manifestFile }) };
 
   if (wants.sarif && check.report !== undefined) {
     const file = join(temp, "apiward.sarif");
