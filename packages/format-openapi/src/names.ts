@@ -1,7 +1,8 @@
 /** The properties and parameters of an API with their types, for `apiward names`. */
 import { encodePointer, get, isArray, isObject, isString, keysTo, type ApiGraph, type ApiNames, type Document, type NamedValue, type Node, type PointerSegment, type Step, type Target } from "@apiward/engine";
-import { mappingTarget } from "./assemble.ts";
-import { typesFor, type Family } from "./types.ts";
+import { isMappedFile, isUnchecked, splitRef } from "./assemble.ts";
+import type { Family } from "./types.ts";
+import { walkParts } from "./walk.ts";
 
 /** Variants in variants. Deeper ones count as anything. */
 const DEEPEST = 50;
@@ -9,9 +10,7 @@ const DEEPEST = 50;
 const MOST_TYPES = 20;
 const LONGEST_FORMAT = 50;
 
-export function namesOf(graph: ApiGraph, family: Family): ApiNames {
-  if (graph.entry === undefined) return { names: [] };
-  const { types, root } = typesFor(family);
+export function namesOf(graph: ApiGraph, family: Family, version: string): ApiNames {
   const known = new Map<Node, readonly string[] | undefined>();
 
   /** Undefined: anything. */
@@ -61,55 +60,27 @@ export function namesOf(graph: ApiGraph, family: Family): ApiNames {
   };
 
   let lost: string | undefined;
-  const seen = new Map<Node, Set<string>>();
-  const starts: { readonly start: Target; readonly type: string }[] = [{ start: { doc: graph.entry, node: graph.entry.root, pointer: [] }, type: root }];
-  // The list grows: what a reference leads to comes after the document that has it
-  for (const { start, type: first } of starts) {
-    const left: { readonly step: Step; readonly type: string }[] = [{ step: { node: start.node, key: "" }, type: first }];
-    for (let next = left.pop(); next !== undefined; next = left.pop()) {
-      const { step, type } = next;
+  let remote = 0;
+  walkParts(graph, family, version, {
+    refer: (start, step, path, ref, to) => {
+      if (to !== undefined) return;
+      if (isUnchecked(graph, start.doc, splitRef(ref).uriPart, step.node)) remote++;
+      // A mapping can have only the name of a schema
+      else if (path[0] !== "discriminator" || isMappedFile(ref)) lost ??= ref;
+    },
+    part: (start, step, type) => {
       const { node } = step;
-      const def = types[type];
-      const before = seen.get(node) ?? new Set();
-      if (def === undefined || before.has(type)) continue;
-      seen.set(node, before.add(type));
-      if (isArray(node) && def.items !== undefined) {
-        for (let i = node.items.length - 1; i >= 0; i--) left.push({ step: { node: node.items[i] as Node, key: i, up: step }, type: def.items });
-      }
-      if (!isObject(node)) continue;
-      // A property can have the name `$ref`
-      const refer = (to: Target | undefined) => void (to !== undefined && starts.push({ start: to, type }));
-      const ref = get(node, "$ref");
-      if (isString(ref) && type !== "PropertyMap") {
-        const target = graph.resolve(start.doc, ref.value, node);
-        if (target === undefined) lost ??= ref.value;
-        refer(target);
-      }
-      if (type === "Schema") {
-        const dynamic = get(node, "$dynamicRef");
-        if (isString(dynamic)) refer(graph.resolve(start.doc, dynamic.value, node));
-        const discriminator = get(node, "discriminator");
-        const mapping = get(discriminator, "mapping");
-        for (const value of [...(isObject(mapping) ? mapping.entries.map((e) => e.value) : []), get(discriminator, "defaultMapping")]) refer(mappingTarget(graph, start.doc, value));
-      }
-      const name = get(node, "name");
-      const place = get(node, "in");
-      if (type === "Parameter" && isString(name) && isString(place) && (place.value === "query" || place.value === "path" || place.value === "formData")) {
-        const content = get(node, "content");
-        // 2.0 has the type in the parameter itself
-        add(name.value, "parameter", start, step, family === "2.0" ? node : (get(node, "schema") ?? (isObject(content) ? get(content.entries[0]?.value, "schema") : undefined)));
-      }
-      for (let i = node.entries.length - 1; i >= 0; i--) {
-        const e = node.entries[i] as (typeof node.entries)[number];
-        const below: Step = { node: e.value, key: e.key, up: step };
-        // Those of `patternProperties` are patterns
-        if (type === "PropertyMap" && step.key === "properties") add(e.key, "property", start, below, e.value);
-        const child = def.properties?.[e.key] ?? (def.keyPattern === undefined || def.keyPattern.test(e.key) ? def.additionalProperties : undefined);
-        if (child !== undefined) left.push({ step: below, type: child });
-      }
-    }
-  }
-  return { names: [...out.values()], ...(lost !== undefined ? { lost } : {}) };
+      if (!isObject(node)) return;
+      // Those of `patternProperties` are patterns
+      if (type === "PropertyMap" && step.key === "properties") for (const e of node.entries) add(e.key, "property", start, { node: e.value, key: e.key, up: step }, e.value);
+      const [name, place] = [get(node, "name"), get(node, "in")];
+      if (type !== "Parameter" || !isString(name) || !isString(place) || !["query", "path", "formData"].includes(place.value)) return;
+      const content = get(node, "content");
+      // 2.0 has the type in the parameter itself
+      add(name.value, "parameter", start, step, family === "2.0" ? node : (get(node, "schema") ?? (isObject(content) ? get(content.entries[0]?.value, "schema") : undefined)));
+    },
+  });
+  return { names: [...out.values()], ...(lost !== undefined ? { lost } : {}), ...(remote > 0 ? { remote } : {}) };
 }
 
 const typeOf = (node: Node): string => (node.kind !== "scalar" ? node.kind : node.value === null ? "null" : typeof node.value === "number" ? (Number.isInteger(node.value) ? "integer" : "number") : typeof node.value);

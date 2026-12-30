@@ -58,6 +58,11 @@ describe("names of several APIs", () => {
     assert.deepEqual(await found(api({ line_1: {} }), api({ line1: {} })), ["spelling line1 | line_1"]);
   });
 
+  it("are in the content of a text, too", async () => {
+    const inside = api({ data: { type: "string", contentMediaType: "application/json", contentSchema: { properties: { x: { type: "integer" } } } } });
+    assert.deepEqual(await found(inside, api({ x: { type: "string" } })), ["type integer | string"]);
+  });
+
   it("aren't compared inside one API", async () => {
     const both = api({ x: { type: "string" } }, { schemas: { U: { type: "object", properties: { x: { type: "integer" }, y_z: {}, yZ: {} } } } });
     assert.deepEqual(await found(both, api({ other: {} })), []);
@@ -90,7 +95,7 @@ describe("names of several APIs", () => {
   it("can be of uploads in both", async () => {
     const old = { swagger: "2.0", info: { title: "A", version: "1" }, paths: { "/t": { post: { consumes: ["multipart/form-data"], parameters: [{ name: "file", in: "formData", type: "file" }], responses: { 200: { description: "OK" } } } } } };
     assert.deepEqual(await found(old, api({ file: { type: "string", format: "binary" } })), []);
-    assert.deepEqual(await found(old, api({ file: { type: "integer" } })), ["type integer | string (binary)"]);
+    assert.deepEqual(await found(old, api({ file: { type: "integer" } })), ["type integer | string"]);
   });
 
   it("are in files that only a discriminator leads to, and a missing file is no silence", async () => {
@@ -105,6 +110,12 @@ describe("names of several APIs", () => {
     const lost = await of("b", "c");
     assert.match(lost.apis[1]?.note ?? "", /only a part of it could be read: .*missing\.json/);
     assert.deepEqual([lost.apis[1]?.failed, lost.unused], [true, []]);
+    // Also in a mapping, but the name of a schema is none
+    const mapped = (to: string) => compare({ a: api({}, { schemas: { Pet: { discriminator: { propertyName: "kind", mapping: { dog: to } } } } }), b: api({}) });
+    assert.deepEqual([(await mapped("./missing.json")).apis[0]?.failed, (await mapped("Dog")).apis[0]?.failed], [true, undefined]);
+    // Other servers are never asked, which is no mistake
+    const remote = await compare({ a: api({ x: { $ref: "https://schemas.example.com/money.json" } }), b: api({ x: { type: "string" } }) });
+    assert.deepEqual([remote.apis[0]?.failed, remote.apis[0]?.note], [undefined, "1 reference to other servers not compared, as Apiward doesn't fetch them"]);
   });
 
   it("can change in the next version of an API", async () => {
@@ -136,7 +147,7 @@ describe("names of several APIs", () => {
     assert.ok(names.names.length > 3000);
     const { compareNames } = await import("../src/names.ts");
     const { differences } = quick("compare", () => compareNames(Array.from({ length: 300 }, (_, i) => ({ api: `a${i}`, names: i < 3 ? names.names : names.names.slice(0, 100) }))));
-    assert.deepEqual(differences.map((d) => [d.name, d.kind, d.variants.length]), [["x", "type", 50]]);
+    assert.deepEqual(differences.map((d) => [d.name, d.kind, d.variants.length]), [["x", "type", 2]]);
     // Many names below a long one
     const long = JSON.stringify(api({}, { schemas: { ["k".repeat(300_000)]: { properties: Object.fromEntries(Array.from({ length: 20_000 }, (_, i) => [`p${i}`, { type: "string" }])) } } }));
     const below = await openapiPack.assemble("mem:///l.json", new MemoryHost({ "mem:///l.json": long }));
@@ -164,6 +175,8 @@ describe("apiward names", () => {
     assert.match(project.out, /· customerId may differ: until version 2\n· status may differ: each has its own\n/);
     assert.match(project.out, /other doesn't differ/);
     assert.doesNotMatch(run("--api", "a").out, /doesn't differ/);
+    const named = run("a.json", "b.json", "--config", ".apiward.yaml");
+    assert.deepEqual([named.status, /doesn't differ/.test(named.out)], [0, false]);
     run("--format", "json", "--output", "names.json");
     assert.deepEqual(JSON.parse(readFileSync(join(dir, "names.json"), "utf8")).unused, ["other"]);
   });

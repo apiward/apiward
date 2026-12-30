@@ -698,11 +698,12 @@ async function runNames(files: string[], opts: CheckFlags): Promise<number> {
   const format = formatOf(opts, "names", ["text", "json"]);
   if (files.length > 0 && opts.api !== undefined) throw new UsageError("--api selects APIs from .apiward.yaml; don't combine it with file arguments");
   const apis = await namedApis(files, opts);
-  const config = files.length > 0 ? undefined : await loadProject(opts);
+  // As in `check`, files only use a config that is named too
+  const config = files.length > 0 && opts.config === undefined ? undefined : await loadProject(opts);
   const { namesText, readNames } = await import("./names.ts");
   const report = await readNames(apis, packs, host, config?.mayDiffer);
   // As in readNames: it takes all APIs to tell
-  const whole = opts.api === undefined ? report : { ...report, unused: [] };
+  const whole = opts.api === undefined && files.length === 0 ? report : { ...report, unused: [] };
   const cwd = process.cwd();
   await give(format === "json" ? `${JSON.stringify({ version: 1, ...whole }, null, 2)}\n` : namesText(whole, (uri) => displayPath(uri, cwd)), opts);
   return report.apis.some((a) => a.failed) ? 3 : report.differences.some((d) => d.reason === undefined) ? 1 : 0;

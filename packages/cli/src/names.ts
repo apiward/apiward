@@ -27,9 +27,7 @@ export interface NamesReport {
   readonly unused: readonly string[];
 }
 
-/** Of one name that are listed. */
-const MOST_VARIANTS = 50;
-/** Of one name that are compared. Without the formats that don't count, there are far fewer in a real project. */
+/** Types together, of one name. With more of them, it differs anyway. */
 const MOST_GROUPS = 1000;
 const NOT_READ = "not an API description that Apiward can read; apiward check says more";
 
@@ -38,10 +36,11 @@ const plainly = (name: string) => name.replace(/(?<!\d)[_\-. ]|[_\-. ](?!\d)/g, 
 
 /** Formats of texts that exclude each other. Others can overlap, such as `uri` and `url`, or are known only to the team. */
 const EXCLUSIVE: ReadonlySet<string> = new Set(["date", "date-time", "time", "duration", "uuid", "ipv4", "ipv6", "email", "uri"].map((format) => `string (${format})`));
-/** A type as far as it can contradict another one. */
-const plainType = (type: string) => (type === "integer" ? "number" : type.startsWith("string (") && !EXCLUSIVE.has(type) ? "string" : type);
+/** Without a format that can't contradict another one. */
+const plainType = (type: string) => (type.startsWith("string (") && !EXCLUSIVE.has(type) ? "string" : type);
+const plainTypes = ({ types = [] }: Use) => [...new Set(types.map(plainType))].sort();
 /** Whether a value can be right for both. Without a format, a text can have any. */
-const fits = (a: readonly string[], b: readonly string[]) => a.some((x) => b.some((y) => x === y || (x === "string" && y.startsWith("string")) || (y === "string" && x.startsWith("string"))));
+const fits = (a: readonly string[], b: readonly string[]) => a.some((x) => b.some((y) => x === y || (/^(?:integer|number)$/.test(x) && /^(?:integer|number)$/.test(y)) || (x === "string" && y.startsWith("string")) || (y === "string" && x.startsWith("string"))));
 
 /** `family`: the first version of the API. */
 type Use = NamedValue & { readonly api: string; readonly family: string };
@@ -55,19 +54,19 @@ function variantsOf(uses: readonly Use[], is: (use: Use) => string): Variant[] {
     if (known !== undefined) known.count += use.count;
     else apis.set(use.api, { api: use.api, count: use.count, use });
   }
-  const all = [...found].sort(([a, x], [b, y]) => y.size - x.size || (a < b ? -1 : 1)).slice(0, MOST_VARIANTS);
+  const all = [...found].sort(([a, x], [b, y]) => y.size - x.size || (a < b ? -1 : 1));
   return all.map(([text, apis]) => ({ is: text, apis: [...apis.values()].map(({ api, count, use }) => ({ api, count, ...use.place() })) }));
 }
 
 /** Whether the types in two APIs contradict each other. What one API does by itself is its own matter. */
 function contradicts(uses: readonly Use[]): boolean {
   const groups = new Map<string, { readonly types: readonly string[]; readonly families: Set<string> }>();
-  for (const { types = [], family } of uses) {
-    const plain = [...new Set(types.map(plainType))].sort();
-    const key = plain.join(" ");
-    const group = groups.get(key);
-    if (group !== undefined) group.families.add(family);
-    else if (groups.size < MOST_GROUPS) groups.set(key, { types: plain, families: new Set([family]) });
+  for (const use of uses) {
+    const types = plainTypes(use);
+    const group = groups.get(types.join(" "));
+    if (group !== undefined) group.families.add(use.family);
+    else if (groups.size === MOST_GROUPS) return true;
+    else groups.set(types.join(" "), { types, families: new Set([use.family]) });
   }
   const all = [...groups.values()];
   return all.some((a, i) => all.slice(i + 1).some((b) => !fits(a.types, b.types) && new Set([...a.families, ...b.families]).size > 1));
@@ -94,7 +93,7 @@ export function compareNames(all: readonly { readonly api: string; readonly fami
       differences.push({ name: (kind === "spelling" ? variants[0]?.is : mostly(uses)) ?? key, kind, variants, ...(reason !== undefined ? { reason } : {}) });
     };
     const typed = uses.filter((u) => u.types !== undefined);
-    if (contradicts(typed)) found("type", variantsOf(typed, (u) => (u.types ?? []).join(" or ")));
+    if (contradicts(typed)) found("type", variantsOf(typed, (u) => plainTypes(u).join(" or ")));
     // A team can write parameters in another way than properties
     for (const where of ["property", "parameter"] as const) {
       const own = uses.filter((u) => u.in === where);
@@ -154,7 +153,7 @@ export async function readNames(apis: readonly Named[], packs: readonly FormatPa
     }
     const wrong = graph?.diagnostics.find((d) => (d.severity ?? "error") === "error")?.message;
     const lost = wrong ?? (found.lost === undefined ? undefined : `${JSON.stringify(found.lost.slice(0, 200))} leads nowhere`);
-    about.push({ api, names: new Set(found.names.map((n) => n.name)).size, ...(lost !== undefined ? { note: `only a part of it could be read: ${lost}`, failed: true as const } : {}) });
+    about.push({ api, names: new Set(found.names.map((n) => n.name)).size, ...(lost !== undefined ? { note: `only a part of it could be read: ${lost}`, failed: true as const } : found.remote !== undefined ? { note: `${found.remote} reference${found.remote === 1 ? "" : "s"} to other servers not compared, as Apiward doesn't fetch them` } : {}) });
     all.push({ api, family: familyOf(api), names: found.names });
   }
   const compared = compareNames(all, mayDiffer);

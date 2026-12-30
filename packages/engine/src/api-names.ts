@@ -15,4 +15,6 @@ export interface ApiNames {
   readonly names: readonly NamedValue[];
   /** A reference that leads nowhere, so names can be missing. */
   readonly lost?: string;
+  /** How many references lead to other servers, which are not asked. */
+  readonly remote?: number;
 }
