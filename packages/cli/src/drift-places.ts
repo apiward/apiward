@@ -69,18 +69,22 @@ export function differentPlaces(before: ApiGraph, after: ApiGraph, follow: boole
 
   // `R` is a value of an enum there, and `"R"` isn't
   const isGraphql = before.roots !== undefined;
-  /** Variants with another name, if the name is what clients send: a discriminator without a mapping for them. */
+  let steps = 0;
+  const step = () => {
+    if (++steps > MOST_STEPS) throw new PlacesProblem(CIRCLES);
+  };
+  const [namesBefore, namesAfter] = [namesOf(followBefore, step), namesOf(followAfter, step)];
+  /** Variants with another name, if the name is what clients send. */
   const renamed = (a: ObjectNode, b: ObjectNode): PointerSegment[][] => {
     if (get(a, "discriminator") === undefined) return [];
     return ["oneOf", "anyOf"].flatMap((key) => {
-      const [x, y] = [impliedNames(a, key, followBefore), impliedNames(b, key, followAfter)];
+      const [x, y] = [namesBefore.ofVariants(a, key), namesAfter.ofVariants(b, key)];
       return x.length !== y.length ? [] : x.flatMap((name, i) => (name === y[i] ? [] : [[key, i]]));
     });
   };
 
-  let steps = 0;
   for (let next = left.pop(); next !== undefined; next = left.pop()) {
-    if (++steps > MOST_STEPS) throw new PlacesProblem(CIRCLES);
+    step();
     const { a, b, at, hops } = next;
     if (a === undefined || b === undefined) {
       const path = follow && a === undefined && (at?.depth ?? 0) <= 3 ? pathOf(at) : [];
@@ -94,6 +98,8 @@ export function differentPlaces(before: ApiGraph, after: ApiGraph, follow: boole
       const [x, y] = [followBefore(a, isMapped), followAfter(b, isMapped)];
       if (x !== undefined && y !== undefined && a.kind === b.kind) {
         use(y.target);
+        // The same node as for a variant, which can extend its parent too
+        if (nameOf(x.target) !== nameOf(y.target) && (namesBefore.isSent(x.target) || namesAfter.isSent(y.target))) differs(stepsOf(y.target.pointer), y.target.node);
         // What is beside a reference can also be beside another one that it leads to
         const isBare = !x.isMixed && !y.isMixed;
         goOn(x.whole, y.whole, isBare ? stepsOf(y.target.pointer) : at, hops + 1);
@@ -120,7 +126,10 @@ export function differentPlaces(before: ApiGraph, after: ApiGraph, follow: boole
       }
     }
     if (a.kind === "object" && b.kind === "object") {
-      if (follow) for (const place of renamed(a, b)) differs(stepsOf([...pathOf(at), ...place]), nodeAt(b, place));
+      if (follow) for (const place of renamed(a, b)) {
+        const variant = nodeAt(b, place);
+        differs(stepsOf([...pathOf(at), ...place]), variant && (followAfter(variant)?.target.node ?? variant));
+      }
       const [x, y] = [entriesOf(before, a), entriesOf(after, b)];
       const keys = [...new Set([...x.keys(), ...y.keys()])].reverse();
       for (const key of keys) left.push({ a: x.get(key), b: y.get(key), at: below(at, key), hops: 0 });
@@ -181,20 +190,58 @@ const otherFile = (node: Node): string | undefined => {
   return file === undefined || file === "" || /^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(file) ? undefined : file;
 };
 
-/** What a discriminator takes for each variant: the name of the schema, unless a mapping has it. */
-function impliedNames(schema: ObjectNode, key: string, follow: Follow): (string | undefined)[] {
-  const variants = get(schema, key);
-  if (variants?.kind !== "array") return [];
-  const mapping = get(get(schema, "discriminator"), "mapping");
-  const values = mapping?.kind === "object" ? mapping.entries.map((e) => e.value) : [];
-  const mapped = new Set(values.map((v) => follow(v, true)?.target.node));
-  const names = new Set(values.map((v) => (v.kind === "scalar" ? v.value : undefined)));
-  return variants.items.map((variant) => {
-    const target = follow(variant)?.target;
-    if (target === undefined) return undefined;
-    const name = String(target.pointer.at(-1) ?? target.doc.uri.split("/").pop()?.replace(/\.\w+$/, ""));
-    return mapped.has(target.node) || names.has(name) ? undefined : name;
-  });
+/** What a discriminator takes for a schema, if clients send its name: without a mapping for it. */
+interface Names {
+  /** For each variant. */
+  readonly ofVariants: (schema: ObjectNode, key: string) => (string | undefined)[];
+  /** Whether a schema extends one with a discriminator, also through others, and has no mapping there. */
+  readonly isSent: (target: Target) => boolean;
+}
+
+const nameOf = ({ pointer, doc }: Target) => String(pointer.at(-1) ?? doc.uri.split("/").pop()?.replace(/\.\w+$/, ""));
+
+function namesOf(follow: Follow, step: () => void): Names {
+  /** What each schema with a discriminator has in its mapping: schemas, and names of them. */
+  const mappings = new Map<Node, { readonly nodes: ReadonlySet<Node | undefined>; readonly names: ReadonlySet<unknown> }>();
+  const isMapped = (parent: Node, target: Target): boolean => {
+    let known = mappings.get(parent);
+    if (known === undefined) {
+      const mapping = get(get(parent, "discriminator"), "mapping");
+      const values = mapping?.kind === "object" ? mapping.entries.map((e) => e.value) : [];
+      known = { nodes: new Set(values.map((v) => follow(v, true)?.target.node)), names: new Set(values.map((v) => (v.kind === "scalar" ? v.value : undefined))) };
+      mappings.set(parent, known);
+    }
+    return known.nodes.has(target.node) || known.names.has(nameOf(target));
+  };
+  const sent = new Map<Node, boolean>();
+  const find = (target: Target): boolean => {
+    const met = new Set<Node>([target.node]);
+    // A set also goes through what is added meanwhile
+    for (const node of met) {
+      step();
+      if (node !== target.node && get(node, "discriminator") !== undefined && !isMapped(node, target)) return true;
+      const ref = follow(node)?.target.node;
+      if (ref !== undefined) met.add(ref);
+      const all = get(node, "allOf");
+      if (all?.kind === "array") for (const item of all.items) met.add(item);
+    }
+    return false;
+  };
+  return {
+    ofVariants: (schema, key) => {
+      const variants = get(schema, key);
+      if (variants?.kind !== "array") return [];
+      return variants.items.map((variant) => {
+        const target = follow(variant)?.target;
+        return target === undefined || isMapped(schema, target) ? undefined : nameOf(target);
+      });
+    },
+    isSent: (target) => {
+      let known = sent.get(target.node);
+      if (known === undefined) sent.set(target.node, (known = find(target)));
+      return known;
+    },
+  };
 }
 
 /** What counts beside a reference instead of what is at its target. Of anything else, both count. */
