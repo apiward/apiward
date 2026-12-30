@@ -1,4 +1,5 @@
 import type { AccessVisitor, ApiAccess } from "./access.ts";
+import type { ApiNames } from "./api-names.ts";
 import type { Fix } from "./fix.ts";
 import type { Host } from "./host.ts";
 import type { ApiDocs } from "./docs.ts";
@@ -175,6 +176,8 @@ export interface FormatPack {
   cases?(graph: ApiGraph, version: string, seed: number): ApiCases;
   /** The credentials that each operation asks for. */
   access?(graph: ApiGraph, version: string, visitor?: AccessVisitor): ApiAccess;
+  /** Its properties and parameters with their types, to compare them with those of other APIs. */
+  names?(graph: ApiGraph, version: string): ApiNames;
   /** Compares recorded requests and answers with the API (FR-MOCK-9). */
   traffic?(graph: ApiGraph, version: string, options?: TrafficOptions): ApiTraffic;
   /** The rules that `traffic` can break. */

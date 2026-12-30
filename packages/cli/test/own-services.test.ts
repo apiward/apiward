@@ -2,10 +2,11 @@
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { describe, it } from "node:test";
-import { check, MemoryHost, parseWaivers } from "@apiward/engine";
+import { check, loadConfig, MemoryHost, parseWaivers } from "@apiward/engine";
 import { openapiPack } from "@apiward/format-openapi";
 import { describeUploads } from "../src/mock/description.ts";
 import { describeSessions } from "../src/mock/sessions.ts";
+import { readNames } from "../src/names.ts";
 import { OPTIONAL_PACKS } from "../src/packs.ts";
 import { describeService } from "../src/serve/description.ts";
 
@@ -38,6 +39,17 @@ for (const [service, forms] of Object.entries(SERVICES)) {
     for (const [form, doc] of Object.entries(forms)) it(form, async () => assert.deepEqual(await problems(doc), []));
   });
 }
+
+describe("the names of our own services", () => {
+  it("mean the same in each of them, or the config says why not", async () => {
+    const text = readFileSync(new URL("../../../contracts/.apiward.yaml", import.meta.url), "utf8");
+    const { config } = loadConfig(text, "mem:///.apiward.yaml");
+    assert.ok(config !== undefined);
+    const docs = Object.entries(SERVICES).map(([id, forms]) => ({ id, entry: `mem:///${id.replaceAll(/\W/g, "")}.json`, doc: Object.values(forms).at(-1) }));
+    const report = await readNames(docs, [openapiPack], new MemoryHost(Object.fromEntries(docs.map((d) => [d.entry, JSON.stringify(d.doc)]))), config);
+    assert.deepEqual([report.differences.filter((d) => d.reason === undefined), report.unused, report.apis.map((a) => a.note)], [[], [], docs.map(() => undefined)]);
+  });
+});
 
 describe("the rules for our own services", () => {
   it("really run", async () => {

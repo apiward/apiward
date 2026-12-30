@@ -21,6 +21,18 @@
       "propertyNames": { "pattern": "^[A-Za-z][A-Za-z0-9._-]*$" },
       "additionalProperties": { "$ref": "#/$defs/accessClass" }
     },
+    "names": {
+      "type": "object",
+      "description": "Names that all APIs of the project share, for apiward names",
+      "additionalProperties": false,
+      "properties": {
+        "mayDiffer": {
+          "type": "object",
+          "description": "Names that may mean something else in another API, each with the reason",
+          "additionalProperties": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
     "rulesets": {
       "type": "object",
       "description": "Named sets of rules, which an API or a request to the service can ask for instead of the rules above",

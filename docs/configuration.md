@@ -57,6 +57,7 @@ The line with `$schema` gives you completion and checking in editors that suppor
 | `context` | `dev` | Which severity applies when a rule has one per context. `--context ci` overrides it |
 | `gate` | none | What is [mandatory](service.md#decide-what-is-mandatory), for `serve` and for the exit codes of `check` and `diff`. An API can have its own |
 | `access` | none | [Which operations may be public](access.md#say-what-is-intended), and what the others have to ask for |
+| `names.mayDiffer` | none | [Names that may mean something else in another API](names.md#names-that-may-differ), each with the reason |
 | `rulesets` | none | Other rules by name: see [Rule sets](#rule-sets) |
 | `service` | | For `apiward serve`: [OAuth 2](service.md#oauth-2) |
 | `waivers` | `.apiward/waivers.yaml` | Where [waivers](#waivers) are |

@@ -1,6 +1,6 @@
-import { get, isArray, isObject, isString, keysTo, MOST_HOPS, type ApiGraph, type ApiReferences, type ApiUse, type Node, type PointerSegment, type Reference, type Step, type Target, type TraceHopSource } from "@apiward/engine";
-import { hasAnchors, mappingTarget } from "./assemble.ts";
-import { operationsOf, typesFor, type Family } from "./types.ts";
+import { get, isObject, isString, keysTo, MOST_HOPS, type ApiGraph, type ApiReferences, type ApiUse, type Node, type PointerSegment, type Reference, type Target, type TraceHopSource } from "@apiward/engine";
+import { operationsOf, type Family } from "./types.ts";
+import { walkParts } from "./walk.ts";
 
 /** Uses that are listed: thousands of paths can share a path item with thousands of operations. */
 const MOST_OPERATIONS = 100_000;
@@ -12,63 +12,11 @@ const MOST_OPERATIONS = 100_000;
 export function referencesOf(graph: ApiGraph, family: Family, version: string): ApiReferences {
   const references: Reference[] = [];
   if (graph.entry === undefined) return { uses: [], references };
-  const { types, root } = typesFor(family);
-  /** The first place of each node, by its type. */
-  const seen = new Map<Node, Map<string, { readonly start: Target; readonly step: Step }>>();
-  const entry = graph.entry;
-
-  const starts: { readonly start: Target; readonly type: string }[] = [{ start: { doc: entry, node: entry.root, pointer: [] }, type: root }];
-  // The list grows: what a reference leads to comes after the document that has it
-  for (const { start, type: first } of starts) {
-    const stack: { readonly step: Step; readonly type: string }[] = [{ step: { node: start.node, key: "" }, type: first }];
-    for (let next = stack.pop(); next !== undefined; next = stack.pop()) {
-      const { step, type } = next;
-      const { node } = step;
-      let places = seen.get(node);
-      if (places === undefined) seen.set(node, (places = new Map()));
-      const known = places.get(type);
-      if (known !== undefined) {
-        // Here again, but not through a reference: an alias
-        if (step.up !== undefined) references.push({ start, at: step.up, path: undefined, to: { doc: known.start.doc, node, pointer: [...known.start.pointer, ...keysTo(known.step)] } });
-        continue;
-      }
-      places.set(type, { start, step });
-      const refer = (path: readonly PointerSegment[], to: Target | undefined) => {
-        if (to === undefined) return;
-        references.push({ start, at: step, path, to });
-        starts.push({ start: to, type });
-      };
-      const def = types[type];
-      if (def === undefined) continue;
-      if (node.kind === "object") {
-        const ref = get(node, "$ref");
-        if (isString(ref)) {
-          refer(["$ref"], graph.resolve(start.doc, ref.value, node));
-          // Beside a reference, only these can have more
-          if (type !== "PathItem" && (type !== "Schema" || !hasAnchors(version))) continue;
-        }
-        if (type === "Schema") {
-          const dynamic = hasAnchors(version) ? get(node, "$dynamicRef") : undefined;
-          if (isString(dynamic)) refer(["$dynamicRef"], graph.resolve(start.doc, dynamic.value, node));
-          const discriminator = get(node, "discriminator");
-          const mapping = get(discriminator, "mapping");
-          if (isObject(mapping)) for (const e of mapping.entries) if (isString(e.value)) refer(["discriminator", "mapping", e.key], mappingTarget(graph, start.doc, e.value));
-          const fallback = family === "3.2" ? get(discriminator, "defaultMapping") : undefined;
-          if (isString(fallback)) refer(["discriminator", "defaultMapping"], mappingTarget(graph, start.doc, fallback));
-        }
-        for (let i = node.entries.length - 1; i >= 0; i--) {
-          const e = node.entries[i] as (typeof node.entries)[number];
-          // The rules don't look into it, but `diff` compares it
-          const content = type === "Schema" && e.key === "contentSchema" && hasAnchors(version) ? type : undefined;
-          const child = content ?? def.properties?.[e.key] ?? (def.keyPattern === undefined || def.keyPattern.test(e.key) ? def.additionalProperties : undefined);
-          if (child !== undefined) stack.push({ step: { node: e.value, key: e.key, up: step }, type: child });
-        }
-      } else if (isArray(node) && def.items !== undefined) {
-        for (let i = node.items.length - 1; i >= 0; i--) stack.push({ step: { node: node.items[i] as Node, key: i, up: step }, type: def.items });
-      }
-    }
-  }
-  return { ...usesOf(graph, entry, family), references };
+  walkParts(graph, family, version, {
+    again: (start, at, known) => void references.push({ start, at, path: undefined, to: { doc: known.start.doc, node: known.step.node, pointer: [...known.start.pointer, ...keysTo(known.step)] } }),
+    refer: (start, at, path, _, to) => void (to !== undefined && references.push({ start, at, path, to })),
+  });
+  return { ...usesOf(graph, graph.entry, family), references };
 }
 
 function usesOf(graph: ApiGraph, entry: Target["doc"], family: Family): Pick<ApiReferences, "uses" | "incomplete"> {
