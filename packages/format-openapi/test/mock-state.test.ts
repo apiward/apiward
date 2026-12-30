@@ -185,7 +185,7 @@ describe("mock with state: other requests", () => {
   it("leaves a resource as it was if it can't use the change, and says when there is no room", async () => {
     const { call } = await mockOf();
     const { json: made } = call("POST", "/orders", { product: "lamp" });
-    const patched = call("PATCH", `/orders/${made.id}`, [{ op: "remove", path: "/note" }], { "content-type": "application/json-patch+json" });
+    const patched = call("PATCH", `/orders/${made.id}`, JSON.parse(`${'{"address":'.repeat(50)}1${"}".repeat(50)}`), { "content-type": "application/merge-patch+json" });
     assert.deepEqual(told(patched), ["The mock can't use this body to change the resource, so it stays as it was"]);
     assert.deepEqual(patched.json, made);
     assert.equal((await mockOf(PATHS, { full: true })).call("POST", "/orders", { product: "lamp" }).status, 507);
@@ -620,7 +620,7 @@ describe("mock with state: what is made", () => {
   });
 
   it("isn't remembered if nothing says where it is, and the log says so", async () => {
-    const paths = { "/t": { post: post({ description: "Made", headers: { Location: { schema: { type: "string" } } } }) }, "/t/{id}": item() };
+    const paths = { "/t": { post: post({ description: "Made" }) }, "/t/{id}": item() };
     const { mock, call } = await mockOf(paths, { schemas: { T } });
     assert.deepEqual(mock.remembers, [{ by: "PUT /t/{id}", at: "/t/{id}" }]);
     assert.match(told(call("POST", "/t", {})).join(), /says where the new resource is/);
@@ -1038,5 +1038,105 @@ describe("mock with state: requests that are sent again", () => {
       assert.deepEqual([again.body, again.headers["content-type"], again.headers["idempotent-replayed"]], [first.body, accept, "true"]);
     }
     assert.deepEqual([5, 9].map((amount) => call("POST", "/payments?idempotent=true", { amount }).status), [200, 200]);
+  });
+});
+
+describe("mock with state: JSON Patch", () => {
+  const patch = { "content-type": "application/json-patch+json" };
+
+  it("changes the resource, or nothing of it", async () => {
+    const { call } = await mockOf();
+    const { json: made } = call("POST", "/orders", { product: "lamp", count: 7, note: "n", address: { city: "Bonn", zip: "1" } });
+    const at = `/orders/${made.id}`;
+    const ok = call("PATCH", at, [{ op: "test", path: "/count", value: 7 }, { op: "replace", path: "/address/zip", value: "2" }, { op: "remove", path: "/note" }], patch);
+    const { note: _, ...rest } = made;
+    assert.deepEqual([ok.status, ok.json, told(ok)], [200, { ...rest, address: { city: "Bonn", zip: "2" } }, []]);
+    assert.deepEqual(call("GET", at).json, ok.json);
+
+    const refused: [number, object, RegExp][] = [
+      [409, { op: "test", path: "/count", value: 8 }, /operation 2: "\/count" has another value/],
+      [409, { op: "remove", path: "/none" }, /operation 2: there is nothing at "\/none"/],
+      [422, { op: "turn", path: "/count" }, /operation 2: "op" has to be/],
+      [422, { op: "replace", path: "/count", value: "many" }, /wouldn't fit the contract: "\/count": /],
+      [422, { op: "remove", path: "/product" }, /wouldn't fit the contract: .*"product"/],
+      [422, { op: "replace", path: "", value: 5 }, /wouldn't fit the contract/],
+    ];
+    for (const [status, operation, reason] of refused) {
+      const r = call("PATCH", at, [{ op: "replace", path: "/address/city", value: "Kiel" }, operation], patch);
+      assert.equal(r.status, status, JSON.stringify(operation));
+      assert.match(r.reason ?? "", reason);
+      assert.deepEqual(call("GET", at).json, ok.json);
+    }
+    // It stays at its address
+    const moved = call("PATCH", at, [{ op: "replace", path: "/id", value: "2b0d1c52-3c2f-4a51-9b1e-1f3a5a0c7d11" }], patch);
+    assert.deepEqual([moved.json, told(moved).length], [ok.json, 1]);
+    // What is hidden stays, and is no mistake
+    const many = call("PATCH", at, Array.from({ length: 1001 }, () => ({ op: "test", path: "/count", value: 7 })), patch);
+    assert.match(told(many).join(), /stays as it was: the mock takes at most 1000 operations/);
+  });
+
+  it("is about what a wrapper has, with or without its name", async () => {
+    const T = { type: "object", required: ["id"], properties: { id: { type: "string" }, name: { type: "string" } } };
+    const wrapped = json({ type: "object", required: ["data"], properties: { data: ref("T") } });
+    const ok = (status: number) => ({ responses: { [status]: { description: "OK", ...wrapped } } });
+    const { call } = await mockOf({ "/t": { post: { requestBody: json({ type: "object" }), ...ok(201) } }, "/t/{id}": { parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }], get: ok(200), patch: { requestBody: { content: { "application/json-patch+json": { schema: { type: "array" } } } }, ...ok(200) } } }, { schemas: { T } });
+    const { id } = call("POST", "/t", { name: "a" }).json.data;
+    assert.deepEqual(call("PATCH", `/t/${id}`, [{ op: "replace", path: "/data/name", value: "b" }], patch).json, { data: { id, name: "b" } });
+    assert.deepEqual(call("PATCH", `/t/${id}`, [{ op: "replace", path: "/name", value: "c" }], patch).json, { data: { id, name: "c" } });
+    assert.deepEqual(call("GET", `/t/${id}`).json, { data: { id, name: "c" } });
+  });
+});
+
+describe("mock with state: an id only in Location", () => {
+  const T = (id: object = { type: "string", format: "uuid" }, more: object = {}) => ({ type: "object", required: ["id", "name"], properties: { id: { ...id, ...more }, name: { type: "string" } } });
+  const paths = (location: object = { type: "string" }, { status = "201", schema = ref("T") as object, id = { type: "string" } as object, ...more }: Json = {}) => ({
+    "/t": { get: { responses: { 200: { description: "OK", ...json({ type: "array", items: ref("T") }) } } }, post: { requestBody: json({ type: "object" }), responses: { [status]: { description: "Made", headers: { location: { schema: location } }, ...more } } } },
+    "/t/{id}": { parameters: [{ name: "id", in: "path", required: true, schema: id }], get: { responses: { 200: { description: "OK", ...json(schema) } } } },
+  });
+
+  it("is made as the resource has it, and leads to what was sent", async () => {
+    const { mock, call } = await mockOf(paths(), { schemas: { T: T() } });
+    assert.deepEqual(mock.remembers, [{ by: "POST /t", at: "/t/{id}", lists: "GET /t" }]);
+    const made = ["a", "b"].map((name) => ({ name, at: call("POST", "/t", { name }) }));
+    for (const { name, at } of made) {
+      const where = at.headers["location"] ?? "";
+      assert.match(where, /^\/t\/[\da-f]{8}-[\da-f-]{27}$/);
+      assert.deepEqual([at.status, told(at), call("GET", where).json], [201, [], { id: where.slice(3), name }]);
+    }
+    assert.notEqual(made[0]?.at.headers["location"], made[1]?.at.headers["location"]);
+    assert.deepEqual(call("GET", "/t").json.map((t: Json) => t.name), ["a", "b"]);
+  });
+
+  it("is another one each time, whatever its type is", async () => {
+    for (const id of [{ type: "integer", minimum: 1, maximum: 3 }, { type: "string", enum: ["x", "y", "z"] }, { type: "string", pattern: "^A-\\d{4}$" }]) {
+      const { call } = await mockOf(paths(undefined, { id }), { schemas: { T: T(id) } });
+      const made = [1, 2].map(() => call("POST", "/t", { name: "a" }).headers["location"] ?? "");
+      assert.equal(new Set(made).size, 2, made.join());
+      for (const where of made) assert.equal(String(call("GET", where).json.id), where.slice(3));
+    }
+    // The resource can have no id of its own, or say nothing about it
+    const bare = await mockOf(paths(undefined, { schema: { type: "object", properties: { name: { type: "string" } } }, id: { type: "integer" } }), { schemas: { T: T() } });
+    const where = bare.call("POST", "/t", { name: "a" }).headers["location"] ?? "";
+    assert.match(where, /^\/t\/-?\d+$/);
+    assert.deepEqual(bare.call("GET", where).json, { name: "a" });
+  });
+
+  it("can be the client's, unless it can't send one", async () => {
+    const own = await mockOf(paths(), { schemas: { T: T({ type: "string" }) } });
+    assert.equal(own.call("POST", "/t", { id: "mine", name: "a" }).headers["location"], "/t/mine");
+    assert.match(told(own.call("POST", "/t", { id: "mine", name: "b" })).join(), /had this resource already/);
+    assert.equal(own.call("GET", "/t/mine").json.name, "b");
+    const made = await mockOf(paths(), { schemas: { T: T({ type: "string" }, { readOnly: true }) } });
+    const where = made.call("POST", "/t", { id: "mine", name: "a" }).headers["location"] ?? "";
+    assert.notEqual(where, "/t/mine");
+    assert.equal(made.call("GET", where).json.id, where.slice(3));
+  });
+
+  it("isn't made for another address, or for what is still to be done", async () => {
+    const other = await mockOf(paths({ type: "string", pattern: "^https:" }), { schemas: { T: T() } });
+    assert.match(told(other.call("POST", "/t", { name: "a" })).join(), /doesn't allow the address of the new resource as Location/);
+    assert.deepEqual(other.call("GET", "/t").json, []);
+    const later = await mockOf(paths(undefined, { status: "202" }), { schemas: { T: T() } });
+    assert.deepEqual(later.mock.remembers, []);
   });
 });

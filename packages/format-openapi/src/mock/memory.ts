@@ -1,6 +1,7 @@
 /** Answers one request with what its session remembers, and remembers what the request changes. */
 import { fingerprint, type Like, type MockAnswer, type MockRequest, type MockSession, type PointerSegment } from "@apiward/engine";
-import { at, leaveOut, mend, mergePatch, nameIn, withAt } from "./json.ts";
+import { jsonPatch } from "./json-patch.ts";
+import { at, isDeep, leaveOut, mend, mergePatch, nameIn, pathOf, withAt } from "./json.ts";
 import { flag, isObj, text, type Obj, type Place, type Places } from "./place.ts";
 import { pairsOf } from "./read.ts";
 import { isKeyItself } from "../repeat-key.ts";
@@ -112,6 +113,7 @@ export class Memory {
 
   private made(request: MockRequest, path: ReadonlyMap<string, string>, like: Like | undefined): MockAnswer {
     const { creates, makesUnknown } = this.s.role;
+    if (creates?.inLocation !== undefined) return this.createAt(creates, creates.inLocation(), request, path, like);
     if (creates !== undefined) return this.create(creates, request, path, like);
     if (makesUnknown !== true) return this.usual(request, like);
     return warned(this.usual(request, like), `Nothing in the answer of ${this.s.label} says where the new resource is, so the mock doesn't remember it. A link in the contract can say it`);
@@ -231,33 +233,65 @@ export class Memory {
       if ("header" in slot) probe.headers[slot.header] = String(id);
       else (at(probe.value, slot.path.slice(0, -1)) as Record<string, unknown>)[slot.path.at(-1) as string] = id;
     };
-    let taken = 0;
-    for (const { make, most } of countedFrom(get(last, slot), "path" in slot ? this.stepAt(status, slot.path) : 1)) {
-      let wrong = 0;
-      const first = Math.max(1, number);
-      for (let n = first; n < first + most && taken < MOST_TAKEN && wrong < MOST_TRIES; n++) {
-        const id = make(n);
-        write(id);
-        if (!isFree(probe)) {
-          taken++;
-          continue;
-        }
-        const next = put(last, slot, id);
-        if (isValid(next)) yield next;
-        else wrong++;
-      }
+    const isFreeId = (id: unknown) => {
+      write(id);
+      return isFree(probe);
+    };
+    for (const id of counted(get(last, slot), "path" in slot ? this.stepAt(status, slot.path) : 1, number, isFreeId, (id) => isValid(put(last, slot, id)))) yield put(last, slot, id);
+  }
+
+  /** Where the answer has no id, only its `Location` can say where the resource is. */
+  private createAt(creation: Creation, inPath: Place | undefined, request: MockRequest, path: ReadonlyMap<string, string>, like: Like | undefined): MockAnswer {
+    const { session, responses, places, label, method, wanted } = this.s;
+    const number = session.next(label);
+    const seed = (n: number) => (wanted.seed + number + n * 1_000_003) % 4294967296;
+    let answer = this.usual(request, like, { seed: seed(0) });
+    if (!isGood(answer)) return answer;
+    const sent = like?.value;
+    const { names } = this.described(this.coreSchemas);
+    const name = idAmong(creation.at, [...names.keys()]);
+    const schemas = (name === undefined ? undefined : names.get(name)) ?? (inPath === undefined ? [] : [inPath]);
+    const query = pairsOf(request.query);
+    const valuesOf = (id: unknown) => valuesFor(creation, { request, method, path, answer, value: { [namesIn(creation.at).at(-1) as string]: id }, sent, query });
+    const isFree = (id: unknown) => {
+      const values = valuesOf(id);
+      return !("lost" in values) && session.get(keyOf(creation.at, values)) === undefined;
+    };
+    const isValid = (id: unknown) => schemas.every((s) => places.schemas.validateExample(s, id, "output").every((e) => e.unchecked === true));
+
+    // The client can choose it, or else it is made
+    const core = isObj(sent) ? this.partsOf(sent)?.core : undefined;
+    const own = name !== undefined && core !== undefined && Object.hasOwn(core, name) && this.sendable(mediaType(request.headers["content-type"]) ?? "")(name) ? core[name] : undefined;
+    const isChosen = own !== undefined && !("lost" in valuesOf(own));
+    const [schema] = schemas;
+    const make = (n: number) => (schema === undefined ? String(number) : places.schemas.generate(schema, { seed: seed(n), direction: "output", prefer: "generated" }).value);
+    const tries = Array.from({ length: MOST_TRIES }, (_, n) => n);
+    const id = isChosen ? own : (tries.map(make).find((v) => isValid(v) && isFree(v)) ?? counted(make(0), stepIn(schemas, places), number, isFree, isValid).next().value);
+    const values = valuesOf(id);
+    if ("lost" in values) return warned(answer, `The mock can't make an id for what ${label} made, so it doesn't remember it`);
+    if (isChosen && !isFree(id)) {
+      if (responses.has(409)) return responses.error(request, 409, "There is one already", "the session has this resource already");
+      answer = warned(answer, "The session had this resource already, and now has the new one");
     }
+    const located = this.located(answer, request, `${this.base(request)}${creation.address(values)}`);
+    // The contract wants something else there, so nobody would find it
+    if (located.headers === answer.headers) return located;
+    const { value, lost } = this.completed(creation.at, values, this.addressed(creation.at, values, this.resourceOf(answer.status, sent, parsed(answer.body))));
+    if (!session.set(keyOf(creation.at, values), JSON.stringify(value))) return full();
+    return this.told(request.body !== "" && sent === undefined ? warned(located, UNREAD, "body") : located, lost, sent);
+  }
+
+  /** With the values of its address, whatever it says itself. */
+  private addressed(where: string, values: readonly string[], said: unknown): unknown {
+    const core = this.core(said);
+    return isObj(said) && isObj(core) ? this.wrapped(said, this.placedAt(where, values, core, true)) : said;
   }
 
   /** By how much a number has to grow to be right again. */
   private stepAt(status: number, path: readonly string[]): number {
     const schema = this.s.responses.schemaOf(status);
     const found = path.reduce<readonly Place[]>((all, name) => this.described(all).names.get(name) ?? [], schema === undefined ? [] : [schema]);
-    const steps = found.flatMap((p) => {
-      const step = isObj(p.value) ? this.s.places.at(p)?.value : undefined;
-      return isObj(step) && typeof step["multipleOf"] === "number" && step["multipleOf"] > 0 ? [step["multipleOf"]] : [];
-    });
-    return steps[0] ?? 1;
+    return stepIn(found, this.s.places);
   }
 
   private validFor(status: number): (draft: Draft) => boolean {
@@ -308,7 +342,7 @@ export class Memory {
     if (request.body !== "" && like?.value === undefined) return warned(usual, UNREAD, "body");
     const said = isObj(like?.value) ? this.placed({}, like.value) : (like?.value ?? {});
     const core = this.core(said);
-    const { value, lost } = this.completed(where, values, isObj(said) && isObj(core) ? this.wrapped(said, this.placedAt(where, values, core, true)) : said);
+    const { value, lost } = this.completed(where, values, this.addressed(where, values, said));
     const shown = this.show(request, like, value, code);
     if (!isGood(shown)) return shown;
     const now = this.core(value);
@@ -320,14 +354,42 @@ export class Memory {
   }
 
   private change(key: string, where: string, values: readonly string[], before: unknown, request: MockRequest, like: Like | undefined): MockAnswer {
-    const { session, method, responses } = this.s;
+    const { method, responses } = this.s;
     const type = mediaType(request.headers["content-type"]) ?? "";
     const old = this.core(before);
+    if (method === "PATCH" && Array.isArray(like?.value) && isObj(before) && isObj(old) && /json-patch/.test(type)) {
+      const patched = this.operated(before, old, like.value, request, like);
+      return "answer" in patched ? patched.answer : this.keep(key, where, values, old, patched.whole, undefined, request, like);
+    }
     const sent = isObj(like?.value) ? this.partsOf(like.value) : undefined;
     if (sent === undefined || !isObj(before) || !isObj(old) || /json-patch/.test(type)) {
       return warned(this.show(request, like, before, responses.notNew()), "The mock can't use this body to change the resource, so it stays as it was", "body");
     }
-    const whole = method === "PATCH" ? this.patched(before, this.wrapped(sent.around, sent.core)) : this.replaced(before, old, sent, type);
+    return this.keep(key, where, values, old, method === "PATCH" ? this.patched(before, this.wrapped(sent.around, sent.core)) : this.replaced(before, old, sent, type), sent.core, request, like);
+  }
+
+  /** The resource after a JSON Patch. The contract can't say which values it may have, so what comes out has to fit. */
+  private operated(before: Obj, old: Obj, patch: readonly unknown[], request: MockRequest, like: Like | undefined): { readonly whole: unknown } | { readonly answer: MockAnswer } {
+    const { responses, role } = this.s;
+    // Without what is around the resource, unless the paths have it
+    const isInner = role.wrapper !== undefined && !patch.some((o) => isObj(o) && [o["path"], o["from"]].some((p) => typeof p === "string" && Object.hasOwn(before, pathOf(p)[0] ?? "")));
+    const patched = jsonPatch(isInner ? old : before, patch);
+    if ("wrong" in patched) {
+      if (patched.wrong === "size") return { answer: warned(this.show(request, like, before, responses.notNew()), `The resource stays as it was: ${patched.reason}`, "body") };
+      return { answer: responses.error(request, patched.wrong === "state" ? 409 : 422, "The patch can't be applied", patched.reason) };
+    }
+    const whole = isInner ? this.wrapped(before, patched.value) : patched.value;
+    const wrong = (value: unknown) => this.errors(value).filter((e) => e.unchecked !== true && e.keyword !== "writeOnly");
+    const [errors, isObject] = isDeep(whole) ? [[], false] : [wrong(whole), isObj(whole) && isObj(this.core(whole))];
+    const [first] = errors;
+    if (isObject && (first === undefined || errors.length <= wrong(before).length)) return { whole };
+    const why = first === undefined ? "it is no object any more, or too deep" : `${first.instancePointer.length === 0 ? "" : `${JSON.stringify(first.instancePointer.map((k) => `/${k}`).join(""))}: `}${first.message}`;
+    return { answer: responses.error(request, 422, "The patch can't be applied", `the resource wouldn't fit the contract: ${why}`) };
+  }
+
+  /** Remembers the changed resource. `sent`: what the client said about it. */
+  private keep(key: string, where: string, values: readonly string[], old: Obj, whole: unknown, sent: Obj | undefined, request: MockRequest, like: Like | undefined): MockAnswer {
+    const { session, responses } = this.s;
     // It stays at its address
     const id = idAmong(where, Object.keys(old));
     const changed = this.core(whole);
@@ -338,7 +400,7 @@ export class Memory {
     if (!isGood(shown)) return shown;
     const answer = this.told(shown, lost, like?.value);
     if (!session.set(key, JSON.stringify(next))) return full();
-    const told = moved.filter((name) => Object.hasOwn(sent.core, name));
+    const told = moved.filter((name) => sent === undefined || Object.hasOwn(sent, name));
     return told.length > 0 ? warned(answer, `The mock keeps ${quoted(told)} as before, as the resource stays at its address`, "body") : answer;
   }
 
@@ -553,6 +615,31 @@ function isWithin(value: unknown, other: unknown): boolean {
   if (typeof value !== "object" || value === null) return value === other;
   if (typeof other !== "object" || other === null) return false;
   return Object.entries(value).every(([key, v]) => Object.hasOwn(other, key) && isWithin(v, (other as Obj)[key]));
+}
+
+/** By how much a number has to grow to be right again. */
+function stepIn(schemas: readonly Place[], places: Places): number {
+  const steps = schemas.flatMap((p) => {
+    const step = isObj(p.value) ? places.at(p)?.value : undefined;
+    return isObj(step) && typeof step["multipleOf"] === "number" && step["multipleOf"] > 0 ? [step["multipleOf"]] : [];
+  });
+  return steps[0] ?? 1;
+}
+
+/** Other ids that are free and right, made from one by counting. */
+function* counted(from: unknown, step: number, number: number, isFree: (id: unknown) => boolean, isValid: (id: unknown) => boolean): Generator<unknown, undefined> {
+  let taken = 0;
+  for (const { make, most } of countedFrom(from, step)) {
+    let wrong = 0;
+    const first = Math.max(1, number);
+    for (let n = first; n < first + most && taken < MOST_TAKEN && wrong < MOST_TRIES; n++) {
+      const id = make(n);
+      if (!isFree(id)) taken++;
+      else if (isValid(id)) yield id;
+      else wrong++;
+    }
+  }
+  return undefined;
 }
 
 /** Ways to make other ids from one, as its schema can have a limit or a pattern. */

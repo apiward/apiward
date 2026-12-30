@@ -2,7 +2,19 @@
 import { decodePointer, type PointerSegment, type SchemaError } from "@apiward/engine";
 import { isObj, type Obj } from "./place.ts";
 
-const has = (value: unknown, key: PointerSegment): value is Obj => typeof value === "object" && value !== null && Object.hasOwn(value, key);
+export const has = (value: unknown, key: PointerSegment): value is Obj => typeof value === "object" && value !== null && Object.hasOwn(value, key);
+
+/** As deep as a body can be for an answer to take something over from it, and as what a session remembers. */
+const DEEPEST = 40;
+
+export function isDeep(value: unknown): boolean {
+  let level = [value];
+  for (let depth = 0; depth <= DEEPEST; depth++) {
+    level = level.flatMap((v) => (typeof v === "object" && v !== null ? Object.values(v) : []));
+    if (level.length === 0) return false;
+  }
+  return true;
+}
 
 /** Undefined if there is nothing. */
 export function at(value: unknown, path: readonly PointerSegment[]): unknown {
@@ -102,4 +114,4 @@ export function nameIn(message: string): string | undefined {
 }
 
 /** Not with `=`, which would do something else for `__proto__`. */
-const put = (to: Obj, key: PointerSegment, value: unknown) => void Object.defineProperty(to, key, { value, writable: true, enumerable: true, configurable: true });
+export const put = (to: Obj, key: PointerSegment, value: unknown) => void Object.defineProperty(to, key, { value, writable: true, enumerable: true, configurable: true });

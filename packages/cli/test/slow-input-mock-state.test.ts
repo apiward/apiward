@@ -57,6 +57,36 @@ describe("contracts made to be slow: mocks that remember", () => {
     assert.equal(quick("PUT", () => call("PUT", "/a1/x", { id: "x" })).status, 200);
   });
 
+  it("a JSON Patch with many operations on a large resource", async () => {
+    const paths = {
+      "/t": { post: { requestBody: json({ type: "object" }), responses: { 201: { description: "Made", headers: { Location: { schema: { type: "string" } } } } } } },
+      "/t/{id}": { parameters, get: { responses: { 200: { description: "OK", ...json({ type: "object" }) } } }, patch: { requestBody: { content: { "application/json-patch+json": { schema: { type: "array" } } } }, responses: { 200: { description: "OK", ...json({ type: "object" }) } } } },
+    };
+    const graph = await openapiPack.assemble("mem:///a.json", new MemoryHost({ "mem:///a.json": JSON.stringify({ openapi: "3.1.0", info: { title: "A", version: "1" }, paths }) }));
+    const large = JSON.stringify({ list: each(100_000, (i) => i), names: Object.fromEntries(each(50_000, (i) => [`p${i}`, i])) });
+    const kept = new Map([['["/t/{id}","x"]', large]]);
+    const session: MockSession = { get: (k) => kept.get(k), set: (k, v) => (kept.set(k, v), true), delete: (k) => void kept.delete(k), list: () => [], next: () => 1, answered: () => undefined, remember: () => undefined };
+    const mock = openapiPack.mock!(graph, "3.1.0", { seed: 1, invalidStatus: 422, sessions: () => session });
+    const found = mock.find("PATCH", "/t/x");
+    assert.ok(found !== undefined && "answer" in found);
+    const patch = (operation: (i: number) => object) => found.answer({ path: "/t/x", query: "", headers: { "content-type": "application/json-patch+json" }, body: JSON.stringify(each(1000, operation)) });
+    for (const operation of [
+      () => ({ op: "add", path: "/list/0", value: 1 }),
+      () => ({ op: "remove", path: "/list/0" }),
+      () => ({ op: "move", from: "/list/0", path: "/list/-" }),
+      () => ({ op: "test", path: "/names", value: {} }),
+      () => ({ op: "copy", from: "/names", path: "/list/-" }),
+      (i: number) => ({ op: "copy", from: "", path: `/c${i}` }),
+    ]) {
+      quick(JSON.stringify(operation(1)), () => patch(operation));
+      kept.set('["/t/{id}","x"]', large);
+    }
+    kept.set('["/t/{id}","x"]', "{}");
+    // Each is one level deeper
+    quick("deep", () => patch((i) => ({ op: "add", path: "/a".repeat(i + 1), value: {} })));
+    assert.equal(kept.get('["/t/{id}","x"]'), "{}");
+  });
+
   it("lists of large resources, with much around them", async () => {
     const wide = { type: "object", required: ["id"], properties: { id: { type: "string" }, ...Object.fromEntries(each(2000, (i) => [`p${i}`, { type: "integer" }])) } };
     const list = { type: "array", items: { $ref: "#/components/schemas/wide" } };

@@ -200,14 +200,16 @@ It finds them in the contract:
 
 1. **[Links](https://spec.openapis.org/oas/v3.1.1.html#link-object)** of a `POST` to an operation at the path of what it made, such as `parameters: { orderId: "$response.body#/id" }`.
 2. **Paths**, if there is no such link: `POST /orders` makes what `GET /orders/{orderId}` shows. The answer has to have `orderId`, `order_id` or `id`, also in a wrapper such as `data`.
-3. **`PUT`** makes a resource if the operation has a `201`, or if no `POST` makes one at this path.
+3. **`Location`**, if the answer has no id, but the contract has this header for it: the mock makes an id that fits the schema of the resource, or takes that of the client, and puts the address into the header. That doesn't go for a `202`, whose `Location` is about the work to be done.
+4. **`PUT`** makes a resource if the operation has a `201`, or if no `POST` makes one at this path.
 
 If a value of a link isn't in the request or the answer, the resource isn't remembered, and the log says which value.
 
 ### What each request does
 
 - **What isn't there** gets the contract's own `404`, or a problem if it has none. That goes for every id that the session didn't make.
-- **`PUT`** replaces a resource. What it leaves out is gone, except what the client can't send (`readOnly`) and what the resource needs. **`PATCH`** changes what it has, and `null` removes something (JSON Merge Patch). JSON Patch isn't supported, and the log says so. If the contract wraps the resource, such as in `{ "data": { … } }`, the mock changes the part that the body is about.
+- **`PUT`** replaces a resource. What it leaves out is gone, except what the client can't send (`readOnly`) and what the resource needs. **`PATCH`** changes what it has, and `null` removes something (JSON Merge Patch). If the contract wraps the resource, such as in `{ "data": { … } }`, the mock changes the part that the body is about.
+- **`PATCH` with `application/json-patch+json`** ([RFC 6902](https://www.rfc-editor.org/rfc/rfc6902)) does all of its operations, or none. If one can't be done, such as a `test` that fails, the answer is `409`. If the patch is wrong itself, or the resource wouldn't fit the contract any more, it is `422`. The paths can start at the resource or at its wrapper. The mock takes at most 1,000 operations.
 - **The same `POST` again** makes another resource with an id of its own, also if the contract has an example. What the client sent takes the place of what the example has. If the client chose the id, it gets the contract's `409`, or the new resource replaces the old one.
 - **The same `POST` with the same `Idempotency-Key`** gets the first answer again, with the header `Idempotent-Replayed: true`, and makes nothing. The contract has to describe the key: as a header or a query parameter, or in the body, such as `clientToken`. A request with a key that was used, but with another address or body, gets `422`. This goes for every `POST`, also if the mock doesn't remember what it makes. Together with `--drop`, this [tests retries](#test-retries): there must be one order, and not two.
 - **These errors say why**, in the `detail` or `message` of the contract's own answer if its schema has one. An example that the contract has for its `404` or `409` is sent as it is. If the contract describes the error without a body, the reason comes as `application/problem+json`.
