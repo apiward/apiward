@@ -1,4 +1,5 @@
 /** Every reason for an answer that isn't a result. Programs decide by these, so a name never changes its meaning. */
+import { isTooLong } from "../too-long.ts";
 export const CODES = {
   INVALID_REQUEST: "The request isn't valid JSON or UTF-8, or isn't an object",
   UNKNOWN_FIELD: "The request has a field that this operation doesn't take",
@@ -71,6 +72,7 @@ export function problemBody(status: number, code: Code, detail: string): string 
 /** What a client is told about an error while it was checked. The log has the ones that shouldn't happen. */
 export function problemOf(err: unknown): Problem {
   if (err instanceof RequestProblem) return { status: err.status, code: err.code, detail: err.message };
+  if (isTooLong(err)) return { status: 413, code: "TOO_LARGE", detail: "the result is too large to send: split the description, or send fewer at a time" };
   process.stderr.write(`apiward: internal error: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}\n`);
   if (err instanceof RangeError) return { status: 422, code: "DESCRIPTION_UNREADABLE", detail: "the description is nested too deeply" };
   return { status: 500, code: "INTERNAL_ERROR", detail: "internal error; the log of the service has the details" };
