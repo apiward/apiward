@@ -54,7 +54,7 @@ describe("JSON Patch", () => {
 
   it("has limits: a few copies would double the data each time", () => {
     const copies = Array.from({ length: 60 }, (_, i) => ({ op: "copy", from: "", path: `/c${i}` }));
-    assert.match(String(after({ a: "text" }, ...copies)), /^size: operation \d+: the mock copies at most 100000 characters$/);
-    assert.match(String(after({}, ...Array.from({ length: 1001 }, () => ({ op: "test", path: "", value: {} })))), /^size: the mock takes at most 1000 operations$/);
+    assert.match(String(after({ a: "text" }, ...copies)), /^patch: operation \d+: the mock copies at most 100000 characters$/);
+    assert.match(String(after({}, ...Array.from({ length: 1001 }, () => ({ op: "test", path: "", value: {} })))), /^patch: the mock takes at most 1000 operations$/);
   });
 });

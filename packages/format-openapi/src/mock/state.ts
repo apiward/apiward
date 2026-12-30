@@ -234,7 +234,9 @@ export function rolesOf(operations: readonly Stateful[], places: Places): Map<St
     const put = methods.get("PUT");
     const documented = put !== undefined && step(places.at(put.place, "responses") ?? put.place, "201") !== undefined;
     // "/settings" is always there, but "/mocks/{name}" is only there once someone has put it
-    const puts = put !== undefined && methods.has("GET") && bare(path).endsWith("}") && (documented || !made.has(path));
+    // The contract can want another address in a Location, so that may make none
+    const isMade = made.has(path) && made.get(path)?.inLocation === undefined;
+    const puts = put !== undefined && methods.has("GET") && bare(path).endsWith("}") && (documented || !isMade);
     if (!made.has(path) && !puts) continue;
     const shown = shownAt(path);
     for (const method of ["GET", "HEAD", "PUT", "PATCH", "DELETE"]) for (const o of all.get(`${method} ${path}`) ?? []) roles.set(o, { at: path, ...shown, ...(method === "PUT" && puts ? { puts } : {}) });

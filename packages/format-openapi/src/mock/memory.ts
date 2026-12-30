@@ -1,6 +1,6 @@
 /** Answers one request with what its session remembers, and remembers what the request changes. */
 import { fingerprint, type Like, type MockAnswer, type MockRequest, type MockSession, type PointerSegment } from "@apiward/engine";
-import { jsonPatch } from "./json-patch.ts";
+import { isEqual, jsonPatch } from "./json-patch.ts";
 import { at, isDeep, leaveOut, mend, mergePatch, nameIn, pathOf, withAt } from "./json.ts";
 import { flag, isObj, text, type Obj, type Place, type Places } from "./place.ts";
 import { pairsOf } from "./read.ts";
@@ -250,23 +250,21 @@ export class Memory {
     const sent = like?.value;
     const { names } = this.described(this.coreSchemas);
     const name = idAmong(creation.at, [...names.keys()]);
-    const schemas = (name === undefined ? undefined : names.get(name)) ?? (inPath === undefined ? [] : [inPath]);
+    const own = (name === undefined ? undefined : names.get(name)) ?? [];
     const query = pairsOf(request.query);
     const valuesOf = (id: unknown) => valuesFor(creation, { request, method, path, answer, value: { [namesIn(creation.at).at(-1) as string]: id }, sent, query });
     const isFree = (id: unknown) => {
       const values = valuesOf(id);
       return !("lost" in values) && session.get(keyOf(creation.at, values)) === undefined;
     };
-    const isValid = (id: unknown) => schemas.every((s) => places.schemas.validateExample(s, id, "output").every((e) => e.unchecked === true));
+    // The resource can have a text where the path has a number
+    const isValid = (id: unknown) => own.every((s) => places.schemas.validate(s, id, "output").every((e) => e.unchecked === true)) && (inPath === undefined || this.asIn([inPath], String(id)) !== undefined);
 
     // The client can choose it, or else it is made
     const core = isObj(sent) ? this.partsOf(sent)?.core : undefined;
-    const own = name !== undefined && core !== undefined && Object.hasOwn(core, name) && this.sendable(mediaType(request.headers["content-type"]) ?? "")(name) ? core[name] : undefined;
-    const isChosen = own !== undefined && !("lost" in valuesOf(own));
-    const [schema] = schemas;
-    const make = (n: number) => (schema === undefined ? String(number) : places.schemas.generate(schema, { seed: seed(n), direction: "output", prefer: "generated" }).value);
-    const tries = Array.from({ length: MOST_TRIES }, (_, n) => n);
-    const id = isChosen ? own : (tries.map(make).find((v) => isValid(v) && isFree(v)) ?? counted(make(0), stepIn(schemas, places), number, isFree, isValid).next().value);
+    const theirs = name !== undefined && core !== undefined && Object.hasOwn(core, name) && this.sendable(mediaType(request.headers["content-type"]) ?? "")(name) ? core[name] : undefined;
+    const isChosen = theirs !== undefined && isValid(theirs) && !("lost" in valuesOf(theirs));
+    const id = isChosen ? theirs : this.newId([...own, ...(inPath === undefined ? [] : [inPath])], number, seed, isFree, isValid);
     const values = valuesOf(id);
     if ("lost" in values) return warned(answer, `The mock can't make an id for what ${label} made, so it doesn't remember it`);
     if (isChosen && !isFree(id)) {
@@ -276,9 +274,26 @@ export class Memory {
     const located = this.located(answer, request, `${this.base(request)}${creation.address(values)}`);
     // The contract wants something else there, so nobody would find it
     if (located.headers === answer.headers) return located;
-    const { value, lost } = this.completed(creation.at, values, this.addressed(creation.at, values, this.resourceOf(answer.status, sent, parsed(answer.body))));
+    const { draft, lost: unfit } = this.overlaid({ value: parsed(answer.body), headers: located.headers }, [], answer.status, sent);
+    const said = this.addressed(creation.at, values, this.resourceOf(answer.status, sent, draft.value));
+    const inner = this.core(said);
+    const { value, lost } = this.completed(creation.at, values, name !== undefined && isObj(said) && isObj(inner) ? this.wrapped(said, { ...inner, [name]: id }) : said);
     if (!session.set(keyOf(creation.at, values), JSON.stringify(value))) return full();
-    return this.told(request.body !== "" && sent === undefined ? warned(located, UNREAD, "body") : located, lost, sent);
+    const shown = draft.value === undefined ? located : { ...located, body: `${JSON.stringify(draft.value, null, 2)}\n` };
+    return this.told(request.body !== "" && sent === undefined ? warned(shown, UNREAD, "body") : shown, [...new Set([...unfit, ...lost])].filter((key) => key !== name), sent);
+  }
+
+  /** An id that is free, and right for the resource and its path. Undefined if none is found. */
+  private newId(schemas: readonly Place[], number: number, seed: (n: number) => number, isFree: (id: unknown) => boolean, isValid: (id: unknown) => boolean): unknown {
+    const { schemas: all } = this.s.places;
+    const step = stepIn(schemas, this.s.places);
+    const starts = schemas.length === 0 ? [String(number)] : schemas.flatMap((s) => Array.from({ length: MOST_TRIES }, (_, n) => all.generate(s, { seed: seed(n), direction: "output", prefer: "generated" }).value));
+    // One of the two can have a number, and the other its text
+    const both = starts.flatMap((v) => [v, ...(typeof v === "number" ? [String(v)] : typeof v === "string" && /^-?(?:0|[1-9]\d{0,14})$/.test(v) ? [Number(v)] : [])]);
+    const found = both.find((v) => isValid(v) && isFree(v));
+    if (found !== undefined) return found;
+    for (const start of both.filter(isValid)) for (const id of counted(start, step, number, isFree, isValid)) return id;
+    return undefined;
   }
 
   /** With the values of its address, whatever it says itself. */
@@ -358,7 +373,7 @@ export class Memory {
     const type = mediaType(request.headers["content-type"]) ?? "";
     const old = this.core(before);
     if (method === "PATCH" && Array.isArray(like?.value) && isObj(before) && isObj(old) && /json-patch/.test(type)) {
-      const patched = this.operated(before, old, like.value, request, like);
+      const patched = this.operated(before, old, like.value, request);
       return "answer" in patched ? patched.answer : this.keep(key, where, values, old, patched.whole, undefined, request, like);
     }
     const sent = isObj(like?.value) ? this.partsOf(like.value) : undefined;
@@ -369,22 +384,54 @@ export class Memory {
   }
 
   /** The resource after a JSON Patch. The contract can't say which values it may have, so what comes out has to fit. */
-  private operated(before: Obj, old: Obj, patch: readonly unknown[], request: MockRequest, like: Like | undefined): { readonly whole: unknown } | { readonly answer: MockAnswer } {
+  private operated(before: Obj, old: Obj, patch: readonly unknown[], request: MockRequest): { readonly whole: unknown } | { readonly answer: MockAnswer } {
     const { responses, role } = this.s;
-    // Without what is around the resource, unless the paths have it
-    const isInner = role.wrapper !== undefined && !patch.some((o) => isObj(o) && [o["path"], o["from"]].some((p) => typeof p === "string" && Object.hasOwn(before, pathOf(p)[0] ?? "")));
+    const { wrapper } = role;
+    const { names } = this.described(this.coreSchemas);
+    /** Whether a path starts at what is around the resource, and not at the resource itself. */
+    const isOuter = (o: Obj, pointer: unknown) => {
+      const first = typeof pointer === "string" ? pathOf(pointer)[0] : undefined;
+      if (first === undefined) return pointer === "" && isObj(o["value"]) && Object.hasOwn(o["value"], wrapper as string);
+      return first === wrapper || (Object.hasOwn(before, first) && !names.has(first) && !Object.hasOwn(old, first));
+    };
+    const isInner = wrapper !== undefined && !patch.some((o) => isObj(o) && (isOuter(o, o["path"]) || isOuter(o, o["from"])));
+    const refused = (status: 409 | 422, reason: string) => ({ answer: responses.error(request, status, "The patch can't be applied", reason) });
     const patched = jsonPatch(isInner ? old : before, patch);
-    if ("wrong" in patched) {
-      if (patched.wrong === "size") return { answer: warned(this.show(request, like, before, responses.notNew()), `The resource stays as it was: ${patched.reason}`, "body") };
-      return { answer: responses.error(request, patched.wrong === "state" ? 409 : 422, "The patch can't be applied", patched.reason) };
-    }
+    if ("wrong" in patched) return refused(patched.wrong === "state" ? 409 : 422, patched.reason);
     const whole = isInner ? this.wrapped(before, patched.value) : patched.value;
+    const core = this.core(whole);
+    if (!isObj(whole) || !isObj(core)) return refused(422, "the resource has to stay an object");
+    if (isDeep(whole)) return refused(422, "the resource would be too deep for the mock");
+    const fixed = this.readOnlyIn(this.coreSchemas, old, core);
+    if (fixed !== undefined) return refused(422, `${shownAt(fixed)} is read-only and must not be changed`);
+    // Something can have been wrong before
     const wrong = (value: unknown) => this.errors(value).filter((e) => e.unchecked !== true && e.keyword !== "writeOnly");
-    const [errors, isObject] = isDeep(whole) ? [[], false] : [wrong(whole), isObj(whole) && isObj(this.core(whole))];
-    const [first] = errors;
-    if (isObject && (first === undefined || errors.length <= wrong(before).length)) return { whole };
-    const why = first === undefined ? "it is no object any more, or too deep" : `${first.instancePointer.length === 0 ? "" : `${JSON.stringify(first.instancePointer.map((k) => `/${k}`).join(""))}: `}${first.message}`;
-    return { answer: responses.error(request, 422, "The patch can't be applied", `the resource wouldn't fit the contract: ${why}`) };
+    const errors = wrong(whole);
+    const known = new Set(errors.length === 0 ? [] : wrong(before).map((e) => `${e.keyword} ${nameAt(e.instancePointer)} ${e.message}`));
+    const first = errors.find((e) => !known.has(`${e.keyword} ${nameAt(e.instancePointer)} ${e.message}`));
+    return first === undefined ? { whole } : refused(422, `the resource wouldn't fit the contract: ${first.instancePointer.length === 0 ? "" : `${shownAt(first.instancePointer)}: `}${first.message}`);
+  }
+
+  /** The first read-only property that isn't as before. Those in lists don't count, as items can move. */
+  private readOnlyIn(schemas: readonly Place[], was: Obj, is: Obj, above: readonly string[] = []): readonly string[] | undefined {
+    const { names } = this.described(schemas);
+    for (const name of new Set([...Object.keys(was), ...Object.keys(is)])) {
+      const own = names.get(name);
+      const [a, b] = [at(was, [name]), at(is, [name])];
+      if (own === undefined || isEqual(a, b)) continue;
+      if (this.isReadOnly(own)) return [...above, name];
+      if (!isObj(a) || !isObj(b)) continue;
+      // Parts of an `allOf` can lead to the same schema, at each depth again
+      const inner = [...new Map(own.map((p) => this.s.places.at(p) ?? p).map((p) => [p.value, p])).values()];
+      const found = this.readOnlyIn(inner, a, b, [...above, name]);
+      if (found !== undefined) return found;
+    }
+    return undefined;
+  }
+
+  /** Also next to a `$ref`. */
+  private isReadOnly(all: readonly Place[] | undefined): boolean {
+    return (all ?? []).some((p) => flag(p, "readOnly") || flag(this.s.places.at(p), "readOnly"));
   }
 
   /** Remembers the changed resource. `sent`: what the client said about it. */
@@ -531,9 +578,7 @@ export class Memory {
     const inner = role.wrapper === undefined ? undefined : this.described(whole).names.get(role.wrapper);
     const { names, open } = this.described(inner ?? whole);
     const { names: shown } = this.described(this.coreSchemas);
-    // Also next to a `$ref`
-    const isReadOnly = (all: readonly Place[] | undefined) => (all ?? []).some((p) => flag(p, "readOnly") || flag(places.at(p), "readOnly"));
-    return (name) => fields.has(name) || (names.has(name) ? !isReadOnly(names.get(name)) : schema !== undefined && open && !isReadOnly(shown.get(name)));
+    return (name) => fields.has(name) || (names.has(name) ? !this.isReadOnly(names.get(name)) : schema !== undefined && open && !this.isReadOnly(shown.get(name)));
   }
 
   /** How much of a value isn't as the resource has to be. */
@@ -608,6 +653,7 @@ export class Memory {
 }
 
 const quoted = (names: readonly string[]) => names.map((name) => JSON.stringify(name)).join(" and ");
+const shownAt = (path: readonly PointerSegment[]) => JSON.stringify(path.map((key) => `/${key}`).join(""));
 const nameAt = (path: readonly PointerSegment[]) => JSON.stringify(path.map(String));
 
 /** Whether something is still there: more can have been added to it. */

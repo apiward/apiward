@@ -10,13 +10,13 @@ const MOST_COPIED = 100_000;
 
 export type Patched =
   | { readonly value: unknown }
-  /** Whether the patch is wrong itself, doesn't fit what is there, or is more than the mock takes. */
-  | { readonly wrong: "patch" | "state" | "size"; readonly reason: string };
+  /** Whether the patch is wrong itself, or more than the mock takes, or doesn't fit what is there. */
+  | { readonly wrong: "patch" | "state"; readonly reason: string };
 
 class Refusal extends Error {
-  readonly wrong: "patch" | "state" | "size";
+  readonly wrong: "patch" | "state";
 
-  constructor(wrong: "patch" | "state" | "size", reason: string) {
+  constructor(wrong: "patch" | "state", reason: string) {
     super(reason);
     this.wrong = wrong;
   }
@@ -24,7 +24,7 @@ class Refusal extends Error {
 
 /** All of the operations, or none. `value` stays as it is. */
 export function jsonPatch(value: unknown, patch: readonly unknown[]): Patched {
-  if (patch.length > MOST_OPERATIONS) return { wrong: "size", reason: `the mock takes at most ${MOST_OPERATIONS} operations` };
+  if (patch.length > MOST_OPERATIONS) return { wrong: "patch", reason: `the mock takes at most ${MOST_OPERATIONS} operations` };
   // Above it, so that the whole can be replaced like any other part
   const root: Obj = { "": JSON.parse(JSON.stringify(value)) };
   let copied = 0;
@@ -67,7 +67,7 @@ function apply(root: Obj, operation: unknown, room: number): number {
     }
     case "copy": {
       const text = JSON.stringify(get(root, pathIn(operation, "from")));
-      if (text.length > room) throw new Refusal("size", `the mock copies at most ${MOST_COPIED} characters`);
+      if (text.length > room) throw new Refusal("patch", `the mock copies at most ${MOST_COPIED} characters`);
       add(root, path, JSON.parse(text));
       return text.length;
     }
@@ -129,7 +129,7 @@ function remove(root: Obj, path: readonly string[]): void {
 }
 
 /** Whatever the order of the names is. */
-function isEqual(a: unknown, b: unknown): boolean {
+export function isEqual(a: unknown, b: unknown): boolean {
   if (typeof a !== "object" || a === null || typeof b !== "object" || b === null) return a === b;
   if (Array.isArray(a) !== Array.isArray(b)) return false;
   return Object.entries(a).every(([key, value]) => has(b, key) && isEqual(value, b[key])) && Object.keys(a).length === Object.keys(b).length;
