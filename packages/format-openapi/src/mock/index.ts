@@ -3,6 +3,7 @@ import { Effort, type Like, type MockIssue, type Schemas, type ApiGraph, type Ap
 import type { Family } from "../types.ts";
 import { HTTP_METHODS } from "../types.ts";
 import { FormOf } from "./form.ts";
+import { isDeep } from "./json.ts";
 import { isObj, Places, serverUrl, step, text, type Place } from "./place.ts";
 import { PREFERENCES, RequestCheck, type Found, WITH_SESSION } from "./request.ts";
 import { problem, Responses, wantedBy } from "./response.ts";
@@ -67,16 +68,6 @@ interface Checked {
 
 /** Of larger or deeper bodies, an answer takes nothing over. With its indentation, it would be many times as large. */
 const LONGEST_LIKE = 100_000;
-const DEEPEST_LIKE = 40;
-
-function isDeep(value: unknown): boolean {
-  let level = [value];
-  for (let depth = 0; depth <= DEEPEST_LIKE; depth++) {
-    level = level.flatMap((v) => (typeof v === "object" && v !== null ? Object.values(v) : []));
-    if (level.length === 0) return false;
-  }
-  return true;
-}
 const MOST_ISSUES = 20;
 
 /** For the form of one operation. */

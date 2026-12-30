@@ -274,7 +274,7 @@ export class RequestCheck {
     };
   }
 
-  private schemaOf(p: Parameter): Place | undefined {
+  schemaOf(p: Parameter): Place | undefined {
     return this.family === "2.0" ? p.place : step(p.place, "schema");
   }
 

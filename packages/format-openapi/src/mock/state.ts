@@ -32,6 +32,8 @@ export interface Creation {
   readonly isBelow: boolean;
   /** The path with values for its names: "/orders/5", or "/orders/;id=5" if the parameter is written like that. */
   readonly address: (values: readonly string[]) => string;
+  /** Only if the answer says where the resource is in its `Location`, and nowhere else: what the path has for the id. */
+  readonly inLocation?: () => Place | undefined;
 }
 
 /** An answer with all that was made at a path. */
@@ -70,6 +72,8 @@ const shape = (path: string) => bare(path).replace(/\{[^{}]*\}/g, "{}");
 export const namesIn = (path: string): string[] => [...path.matchAll(/\{([^{}]*)\}/g)].map((m) => m[1] as string);
 const isAt = (a: Place, b: Place | undefined) => b !== undefined && a.uri === b.uri && a.pointer.length === b.pointer.length && a.pointer.every((s, i) => String(s) === String(b.pointer[i]));
 
+const goodOf = (responses: readonly (readonly [string, Place])[]) => responses.filter(([status]) => /^2/.test(status)).sort(([a], [b]) => (a < b ? -1 : 1))[0];
+
 /** Links and responses of all operations together. One of them can stand in many places. */
 const MOST_PARTS = 200_000;
 /** Lists in one answer that are looked at, and properties of all answers together. */
@@ -104,7 +108,7 @@ export function rolesOf(operations: readonly Stateful[], places: Places): Map<St
     if (o === undefined || known.has(o) || parts > MOST_PARTS) return o && known.get(o);
     const responses = places.entries(o.place, "responses");
     parts += responses.length;
-    const good = responses.filter(([status]) => /^2/.test(status)).sort(([a], [b]) => (a < b ? -1 : 1))[0]?.[1];
+    const good = goodOf(responses)?.[1];
     // 2.0 has the schema in the response itself
     const media = good && (places.entries(good, "content").find(([type]) => isJsonType(type))?.[1] ?? good);
     const schema = media && places.at(media, "schema");
@@ -121,6 +125,17 @@ export function rolesOf(operations: readonly Stateful[], places: Places): Map<St
       const style = text(target?.check.parameters.find((p) => p.in === "path" && p.name === name)?.place, "style");
       return `${style === "matrix" ? `;${encodeURIComponent(name)}=` : style === "label" ? "." : ""}${encodeURIComponent((values[i++] ?? "").toWellFormed())}`;
     });
+  };
+  /** What the last name of a path can be. */
+  const idSchemaAt = (path: string) => () => {
+    const [target] = byPath.get(path)?.values() ?? [];
+    const parameter = target?.check.parameters.find((p) => p.in === "path" && p.name === namesIn(path).at(-1));
+    return parameter && target?.check.schemaOf(parameter);
+  };
+  /** Whether the answer has one. That of a 202 leads to what is still to be done. */
+  const hasLocation = (responses: readonly (readonly [string, Place])[]) => {
+    const [status, good] = goodOf(responses) ?? [];
+    return good !== undefined && status !== "202" && places.entries(good, "headers").some(([name]) => name.toLowerCase() === "location");
   };
 
   const creationOf = (post: Stateful): Creation | undefined => {
@@ -155,7 +170,10 @@ export function rolesOf(operations: readonly Stateful[], places: Places): Map<St
       if (own !== undefined && isAt(own, theirs)) other ??= creation;
     }
     const at = below.get(shape(from));
-    return at !== undefined && hasId(at, own) ? { at, isBelow: true, address: addressAt(at) } : (first ?? other);
+    if (at === undefined) return first ?? other;
+    const creation = { at, isBelow: true, address: addressAt(at) };
+    if (hasId(at, own)) return creation;
+    return first ?? other ?? (hasLocation(responses) ? { ...creation, inLocation: idSchemaAt(at) } : undefined);
   };
 
   /** The properties of a schema, and whether each is an object with properties itself. */
@@ -216,7 +234,9 @@ export function rolesOf(operations: readonly Stateful[], places: Places): Map<St
     const put = methods.get("PUT");
     const documented = put !== undefined && step(places.at(put.place, "responses") ?? put.place, "201") !== undefined;
     // "/settings" is always there, but "/mocks/{name}" is only there once someone has put it
-    const puts = put !== undefined && methods.has("GET") && bare(path).endsWith("}") && (documented || !made.has(path));
+    // The contract can want another address in a Location, so that may make none
+    const isMade = made.has(path) && made.get(path)?.inLocation === undefined;
+    const puts = put !== undefined && methods.has("GET") && bare(path).endsWith("}") && (documented || !isMade);
     if (!made.has(path) && !puts) continue;
     const shown = shownAt(path);
     for (const method of ["GET", "HEAD", "PUT", "PATCH", "DELETE"]) for (const o of all.get(`${method} ${path}`) ?? []) roles.set(o, { at: path, ...shown, ...(method === "PUT" && puts ? { puts } : {}) });
