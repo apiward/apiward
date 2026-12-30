@@ -203,6 +203,13 @@ describe("what is published is what was reviewed", () => {
       }
       const behind = api({ $ref: c("Hound") }, { components: { schemas: { Hound: { $ref: c("dog_file") }, dog_file: extend(c("Pet")), Pet: pet() } } });
       assert.equal((await compare(behind, named({ $ref: c("Hound") }))).same, true);
+      // The names are those of the whole description, also for what is left out of the comparison
+      for (const [dog, differs] of [["Hound", false], ["Dog", true]] as const) assert.deepEqual((await compare(published(dog), named({ $ref: "Dog.json" }), ["/paths/~1a"])).ignored, [{ pointer: "/paths/~1a", differs }]);
+      // In Swagger 2.0, clients can send the name of the parent too
+      const two = (ref: string, definitions?: object) => ({ swagger: "2.0", info: { title: "A", version: "1" }, paths: { "/a": { get: { responses: { "200": { description: "OK", schema: { $ref: ref } } } } } }, ...(definitions !== undefined ? { definitions } : {}) });
+      const animal = { type: "object", required: ["kind"], properties: { kind: { type: "string" } }, discriminator: "kind" };
+      for (const [name, same] of [["Pet", true], ["Animal", false]] as const)
+        assert.equal((await compare(two(`#/definitions/${name}`, { [name]: animal }), { "a.json": two("Pet.json"), "Pet.json": animal })).same, same, name);
       // Written in place, it has no name
       const inPlace = api(extend(c("Pet")), { components: { schemas: { Pet: pet() } } });
       assert.equal((await compare(inPlace, split())).places?.count, 1);

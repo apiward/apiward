@@ -70,10 +70,11 @@ export function differentPlaces(before: ApiGraph, after: ApiGraph, follow: boole
   // `R` is a value of an enum there, and `"R"` isn't
   const isGraphql = before.roots !== undefined;
   let steps = 0;
-  const step = () => {
-    if (++steps > MOST_STEPS) throw new PlacesProblem(CIRCLES);
+  const step = (count = 1) => {
+    if ((steps += count) > MOST_STEPS) throw new PlacesProblem(CIRCLES);
   };
   const [namesBefore, namesAfter] = [namesOf(before, followBefore, step), namesOf(after, followAfter, step)];
+  const isSameName = (a: ReadonlySet<string> = new Set(), b: ReadonlySet<string> = new Set()) => a.size + b.size === 0 || share(a, b, step);
   /** Variants with another name, if the name is what clients send. */
   const renamed = (a: ObjectNode, b: ObjectNode): PointerSegment[][] => {
     if (get(a, "discriminator") === undefined) return [];
@@ -194,16 +195,16 @@ const otherFile = (node: Node): string | undefined => {
 /** What schemas are called, as clients send these names where a discriminator has no mapping for them. */
 interface Names {
   /** Undefined for a variant with a mapping. */
-  readonly ofVariants: (schema: ObjectNode, key: string) => (readonly string[] | undefined)[];
+  readonly ofVariants: (schema: ObjectNode, key: string) => (ReadonlySet<string> | undefined)[];
   /** None for a schema that is written in place. */
-  readonly of: (node: Node) => readonly string[];
+  readonly of: (node: Node) => ReadonlySet<string>;
   /** Whether a schema extends one with a discriminator, also through others, and has no mapping there. */
   readonly isSent: (node: Node) => boolean;
   /** Where references lead in the end. */
   readonly endOf: (node: Node) => Node;
 }
 
-function namesOf(graph: ApiGraph, follow: Follow, step: () => void): Names {
+function namesOf(graph: ApiGraph, follow: Follow, step: (count?: number) => void): Names {
   const endOf = (node: Node, isMapped = false): Node => {
     let end = follow(node, isMapped)?.target.node ?? node;
     for (let hops = 0; hops < MOST_HOPS; hops++) {
@@ -214,22 +215,23 @@ function namesOf(graph: ApiGraph, follow: Follow, step: () => void): Names {
     return end;
   };
   /** The components of the description itself: one can only refer to a file, or to another one. */
-  const components = new Map<Node, string[]>();
-  const root = graph.entry?.root;
+  const components = new Map<Node, Set<string>>();
+  // Not the root of the entry: that can be only a part
+  const root = graph.entry && (graph.documents.get(graph.entry.uri)?.root ?? graph.entry.root);
   for (const group of [get(get(root, "components"), "schemas"), get(root, "definitions")]) {
     if (group?.kind !== "object") continue;
     for (const { key, value } of group.entries) {
       const end = endOf(value);
       const known = components.get(end);
-      if (known === undefined) components.set(end, [key]);
-      else known.push(key);
+      if (known === undefined) components.set(end, new Set([key]));
+      else known.add(key);
     }
   }
-  const of = (node: Node): readonly string[] => {
+  const of = (node: Node): ReadonlySet<string> => {
     const known = components.get(endOf(node));
     if (known !== undefined) return known;
     const target = follow(node)?.target;
-    return target === undefined ? [] : [String(target.pointer.at(-1) ?? target.doc.uri.split("/").pop()?.replace(/\.\w+$/, ""))];
+    return new Set(target === undefined ? [] : [String(target.pointer.at(-1) ?? target.doc.uri.split("/").pop()?.replace(/\.\w+$/, ""))]);
   };
   /** What each schema with a discriminator has in its mapping: schemas, and names of them. */
   const mappings = new Map<Node, { readonly nodes: ReadonlySet<Node>; readonly names: ReadonlySet<unknown> }>();
@@ -242,7 +244,7 @@ function namesOf(graph: ApiGraph, follow: Follow, step: () => void): Names {
       mappings.set(parent, known);
     }
     const { nodes, names } = known;
-    return nodes.has(endOf(node)) || of(node).some((name) => names.has(name));
+    return nodes.has(endOf(node)) || share(of(node), names, step);
   };
   const sent = new Map<Node, boolean>();
   const find = (schema: Node): boolean => {
@@ -250,10 +252,13 @@ function namesOf(graph: ApiGraph, follow: Follow, step: () => void): Names {
     const met = new Set<Node>([own]);
     // A set also goes through what is added meanwhile
     for (const node of met) {
-      step();
-      if (node !== own && get(node, "discriminator") !== undefined && !isMapped(node, schema)) return true;
+      const discriminator = get(node, "discriminator");
+      // In Swagger 2.0, where it is a text, clients can send the name of the parent too
+      if (discriminator !== undefined && (node !== own || discriminator.kind === "scalar") && !isMapped(node, schema)) return true;
       const all = get(node, "allOf");
-      if (all?.kind === "array") for (const item of all.items) met.add(endOf(item));
+      if (all?.kind !== "array") continue;
+      step(all.items.length);
+      for (const item of all.items) met.add(endOf(item));
     }
     return false;
   };
@@ -273,8 +278,13 @@ function namesOf(graph: ApiGraph, follow: Follow, step: () => void): Names {
   };
 }
 
-/** Whether one of the names is the same, or neither has any. */
-const isSameName = (a: readonly string[] | undefined, b: readonly string[] | undefined) => (a ?? []).length + (b ?? []).length === 0 || (a ?? []).some((name) => b?.includes(name));
+/** Whether something is in both. A schema can have thousands of names. */
+function share(a: ReadonlySet<unknown>, b: ReadonlySet<unknown>, step: (count: number) => void): boolean {
+  const [few, many] = a.size < b.size ? [a, b] : [b, a];
+  step(few.size);
+  for (const x of few) if (many.has(x)) return true;
+  return false;
+}
 
 /** What counts beside a reference instead of what is at its target. Of anything else, both count. */
 const REPLACING = new Set(["$comment", "default", "deprecated", "description", "example", "examples", "summary", "title"]);
