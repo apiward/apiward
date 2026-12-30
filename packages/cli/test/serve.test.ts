@@ -250,6 +250,9 @@ describe("apiward serve: without a config", () => {
     }
     assert.deepEqual(pages, all);
     assert.deepEqual((await s.call("/v1/rules?after=zzz")).body.rules, []);
+    // Not the rules of another rule set, as if it had worked
+    const typo = await s.call("/v1/rules?rulset=partner");
+    assert.deepEqual([typo.status, typo.body.code, typo.body.detail], [400, "UNKNOWN_FIELD", 'unknown parameter "rulset"; /v1/rules takes ruleset, limit and after']);
     for (const wrong of ["limit=0", "limit=1001", "limit=x", "limit=", "after="]) assert.deepEqual([(await s.call(`/v1/rules?${wrong}`)).status, (await s.call(`/v1/rules?${wrong}`)).body.code], [400, "INVALID_FIELD"], wrong);
     assert.ok(r.body.rules.some((x: Json) => x.source === "recommended") && r.body.rules.some((x: Json) => x.source === "built-in"));
     follows("Health", (await s.call("/health")).body);

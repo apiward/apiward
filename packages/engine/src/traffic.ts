@@ -37,7 +37,7 @@ export interface TrafficPlace {
   readonly name?: true;
 }
 
-export type TrafficRule = "operation-documented" | "status-documented" | "media-type-documented" | "header-documented" | "header-valid" | "body-valid" | "wrong-request-refused" | "not-covered";
+export type TrafficRule = "operation-documented" | "status-documented" | "media-type-documented" | "header-documented" | "header-valid" | "body-valid" | "wrong-request-refused" | "unknown-names-alike" | "not-covered";
 
 /** Messages have no text from the values that were sent, as that can be secret. */
 export interface Deviation {
@@ -56,6 +56,8 @@ export interface TrafficOperation {
   readonly answers: readonly { readonly name: string; readonly place: TrafficPlace }[];
 }
 
+export type UnknownIn = "query" | "body";
+
 export interface Compared {
   /** What the request asked for. A GraphQL query can ask for several, or for none that can be told. */
   readonly operations: readonly TrafficOperation[];
@@ -63,6 +65,8 @@ export interface Compared {
   readonly answer?: string;
   /** What the path has for its parameters, as it was sent. */
   readonly values?: ReadonlyMap<string, string>;
+  /** Only for a request without mistakes: where it has names that the contract doesn't have, which is no mistake, and whether the API took it. */
+  readonly names?: { readonly unknown: readonly UnknownIn[]; readonly accepted: boolean };
   /** The request was wrong, and the API said so. */
   readonly refused: boolean;
   readonly deviations: readonly Deviation[];
@@ -134,6 +138,7 @@ export const TRAFFIC_RULES: Readonly<Record<TrafficRule, RuleMeta>> = {
   "header-valid": rule("header-valid", "error", "Clients rely on the headers in the contract, such as the one for the next page.", EITHER),
   "body-valid": rule("body-valid", "error", "Generated clients and agents take the answer to be as the schema says. They fail, or go on with wrong data.", EITHER),
   "wrong-request-refused": rule("wrong-request-refused", "error", "A client gets no sign that what it sent was wrong or was ignored. When the API becomes strict one day, that client breaks.", "Let the API refuse such requests, or correct the contract if they are fine."),
+  "unknown-names-alike": rule("unknown-names-alike", "warn", "A client or an agent that misspells a filter gets an error from one operation, and everything from the next one, as if it had worked.", "Let all operations refuse names that they don't know, or describe the names that they take."),
   "not-covered": rule("not-covered", "info", "Nothing is known about what no request asked for.", "Add a test that calls it, if it matters."),
 };
 
@@ -152,6 +157,8 @@ export interface TrafficSummary {
   /** What wasn't looked into, and how often. */
   readonly unchecked: Readonly<Record<string, number>>;
 }
+
+const UNKNOWN_IN: Readonly<Record<UnknownIn, string>> = { query: "query parameters", body: "body fields" };
 
 interface Collected {
   readonly deviation: Deviation;
@@ -176,6 +183,12 @@ export class TrafficCheck {
   usage: ApiUsage | undefined;
   /** Parts of the paths in the contract. */
   private words: ReadonlySet<string> | undefined;
+  /** Operations that took a request without mistakes. */
+  private readonly working = new Set<string>();
+  /** Those that refused one too: then an error shows nothing about unknown names. */
+  private readonly picky = new Set<string>();
+  /** Those that took unknown names, and those that refused them. */
+  private readonly names = { query: { took: new Set<string>(), refused: new Set<string>() }, body: { took: new Set<string>(), refused: new Set<string>() } };
   private notListed = 0;
   private requests = 0;
   private refused = 0;
@@ -209,6 +222,9 @@ export class TrafficCheck {
       const answers = this.covered.get(label) ?? new Set();
       this.covered.set(label, answers);
       if (result.answer !== undefined) answers.add(result.answer);
+      if (result.names?.accepted === true) this.working.add(label);
+      else if (result.names?.unknown.length === 0) this.picky.add(label);
+      for (const where of result.names?.unknown ?? []) this.names[where][result.names?.accepted === true ? "took" : "refused"].add(label);
     }
     for (const what of result.unchecked.map(visible)) this.unchecked.set(what, (this.unchecked.get(what) ?? 0) + 1);
     for (const d of result.deviations) this.collect(d, exchange);
@@ -259,8 +275,22 @@ export class TrafficCheck {
     };
   }
 
+  /** Operations that don't agree about names that the contract doesn't have. One that took some and refused others takes them. */
+  private *disagreeing(): Generator<{ readonly d: Deviation; readonly more: string }> {
+    const labels = this.traffic.operations.map((o) => o.label);
+    for (const where of ["query", "body"] as const) {
+      const took = labels.filter((l) => this.names[where].took.has(l));
+      // An operation that never worked, or also refuses what is right, can have refused it for any reason
+      const refused = labels.filter((l) => this.names[where].refused.has(l) && !this.names[where].took.has(l) && this.working.has(l) && !this.picky.has(l));
+      if (took.length === 0 || refused.length === 0) continue;
+      const list = (all: readonly string[]) => `${all.length.toLocaleString("en-US")} (${all.slice(0, 3).join(", ")}${all.length > 3 ? ", …" : ""})`;
+      yield { d: { rule: "unknown-names-alike", place: this.traffic.paths, message: `Some operations accept ${UNKNOWN_IN[where]} that the contract doesn't have, and others refuse them` }, more: `: accepted by ${list(took)}, refused by ${list(refused)}, of ${labels.length.toLocaleString("en-US")} operations` };
+    }
+  }
+
   issues(options: { readonly api: string; readonly format: string; readonly root?: string; readonly context: string; readonly overrides?: ReadonlyMap<string, SeveritySetting> }): Issue[] {
     const all: { readonly d: Deviation; readonly more: string }[] = [...this.found.values()].map(({ deviation: d, first, count }) => ({ d, more: `${d.detail ?? ""} (${count === 1 ? first : `${count.toLocaleString("en-US")} times, first in ${first}`})` }));
+    all.push(...this.disagreeing());
     for (const o of this.traffic.operations) {
       const seen = this.covered.get(o.label);
       // With errors in answers, there can have been requests for it

@@ -184,6 +184,8 @@ export async function serve(options: ServeOptions): Promise<number> {
     if (path === "/v1/rules") {
       allow("GET");
       const { snapshot, ready } = current;
+      const unknown = [...url.searchParams.keys()].find((key) => !["ruleset", "limit", "after"].includes(key));
+      if (unknown !== undefined) throw new RequestProblem(400, "UNKNOWN_FIELD", `unknown parameter ${JSON.stringify(unknown.slice(0, 100))}; ${path} takes ruleset, limit and after`);
       const ruleset = url.searchParams.get("ruleset");
       const names = Object.keys(ready.rules).filter((n) => n !== "");
       if (ruleset !== null && !names.includes(ruleset)) throw new RequestProblem(404, "UNKNOWN_RULESET", `there is no rule set "${ruleset}"; ${names.length === 0 ? "this service has none" : `this service has ${names.join(", ")}`}`);
