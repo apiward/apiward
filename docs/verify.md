@@ -91,6 +91,7 @@ Then the contract's paths start right after that address, and only requests to i
 | `traffic/header-valid` | error | A header that breaks its schema, or a required one that is missing |
 | `traffic/wrong-request-refused` | error | A request that breaks the contract and got a `2xx`, such as an unknown field with `additionalProperties: false`, or a missing required parameter |
 | `traffic/operation-documented` | warn | A request that got a `2xx`, for an operation that the contract doesn't have. Any other status can come from a gateway |
+| `traffic/unknown-names-alike` | warn | Some operations accept query parameters or body fields that the contract doesn't have, and others refuse them with `400` or `422`. After a typo, a client gets an error from one and everything from the other. Operations without query parameters, such as `/health`, may accept any |
 | `traffic/header-documented` | info | A header that the contract doesn't have there. Usual headers of HTTP and gateways aren't reported, such as `Date` or `ETag` |
 | `traffic/not-covered` | info | Operations and documented answers that no request got. `default` isn't one of them |
 
@@ -112,10 +113,10 @@ rules:
 
 With a [gate](service.md#decide-what-is-mandatory), a rule has to be in `mandatory` to fail, such as `traffic/*`.
 
-- `traffic/*` leaves out the two `info` rules, as no recording has every documented answer. Name them if they have to pass, too.
+- `traffic/*` leaves out the two `info` rules, as no recording has every documented answer, and `traffic/unknown-names-alike`, which doesn't break the contract. Name them if they have to pass, too.
 - If one of several APIs has such a gate and got no request, the exit code is 3.
 - `apiward check` can't look at these rules, and says so.
-- GraphQL has nothing for `traffic/status-documented`, `traffic/header-valid` and `traffic/header-documented`. The exit code is 3 if an API's own gate names one of them, and with a gate for all APIs there is a note. `traffic/*` means those that the format has.
+- GraphQL has nothing for `traffic/status-documented`, `traffic/header-valid`, `traffic/header-documented` and `traffic/unknown-names-alike`. The exit code is 3 if an API's own gate names one of them, and with a gate for all APIs there is a note. `traffic/*` means those that the format has.
 
 ## Old APIs
 

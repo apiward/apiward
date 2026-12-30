@@ -32,8 +32,8 @@ export function comparesMandatory(gate: Gate | undefined): boolean {
   return gate === undefined || gate.mandatory.includes(BREAKING_CHANGES);
 }
 
-/** What `traffic/*` leaves out: no recording has every documented answer. */
-const ONLY_BY_NAME: ReadonlySet<string> = new Set(Object.values(TRAFFIC_RULES).flatMap((r) => (r.severity === "info" ? [r.id] : [])));
+/** What `traffic/*` leaves out: no recording has every documented answer, and operations that don't agree about unknown names don't break the contract. */
+const ONLY_BY_NAME: ReadonlySet<string> = new Set(Object.values(TRAFFIC_RULES).flatMap((r) => (r.severity === "info" || r === TRAFFIC_RULES["unknown-names-alike"] ? [r.id] : [])));
 const covers = (entry: string, rule: string) => entry === rule || (entry.endsWith("/*") && rule.startsWith(entry.slice(0, -1)) && !ONLY_BY_NAME.has(rule));
 
 /** The mandatory rules that only `apiward verify` looks at. */

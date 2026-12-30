@@ -1027,6 +1027,7 @@ For `apiward verify`, which compares recorded requests and answers with the cont
 | [`traffic/not-covered`](#trafficnot-covered) | info | compliance |
 | [`traffic/operation-documented`](#trafficoperation-documented) | warn | compliance |
 | [`traffic/status-documented`](#trafficstatus-documented) | error | compliance |
+| [`traffic/unknown-names-alike`](#trafficunknown-names-alike) | warn | compliance |
 | [`traffic/wrong-request-refused`](#trafficwrong-request-refused) | error | compliance |
 
 ### `traffic/body-valid`
@@ -1084,6 +1085,14 @@ Error · compliance · [more about it](https://apiward.github.io/apiward/guides/
 A client that is made from the contract has no case for this answer.
 
 **Fix:** Correct the API, or the contract if the API is right.
+
+### `traffic/unknown-names-alike`
+
+Warn · compliance · [more about it](https://apiward.github.io/apiward/guides/verify.html#what-it-reports)
+
+A client or an agent that misspells a filter gets an error from one operation, and everything from the next one, as if it had worked.
+
+**Fix:** Let all operations refuse names that they don't know, or describe the names that they take.
 
 ### `traffic/wrong-request-refused`
 

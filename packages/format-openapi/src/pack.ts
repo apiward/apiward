@@ -67,6 +67,6 @@ export const openapiPack: FormatPack = {
   cases: (graph, version, seed) => casesOpenApi(graph, family(version), seed),
   access: (graph, version, visitor) => accessOf(graph, family(version), visitor),
   traffic: (graph, version) => trafficOpenApi(graph, family(version)),
-  trafficRules: ["operation-documented", "status-documented", "media-type-documented", "header-documented", "header-valid", "body-valid", "wrong-request-refused", "not-covered"],
+  trafficRules: ["operation-documented", "status-documented", "media-type-documented", "header-documented", "header-valid", "body-valid", "wrong-request-refused", "unknown-names-alike", "not-covered"],
   resolveName,
 };

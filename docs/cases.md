@@ -72,7 +72,7 @@ An API can also refuse an `accepted` request for a reason that isn't in the cont
 
 Each case changes one thing in a valid request, and is checked with the contract before it is written. There is no case if something else in the contract contradicts it, or allows what the case should break. The command lists the first 10 of these with the reason, and `--all` lists all of them.
 
-**Unknown names** are worth a look. OpenAPI can't say whether a misspelled query parameter is refused, so these cases are `undefined`. But a search with `?stauts=open` that returns everything looks as if it worked, to people and to AI agents. Decide it once, so that all operations of your API do the same.
+**Unknown names** are worth a look. OpenAPI can't say whether a misspelled query parameter is refused, so these cases are `undefined`. But a search with `?stauts=open` that returns everything looks as if it worked, to people and to AI agents. Decide it once, so that all operations of your API do the same. If they don't, [`apiward verify`](verify.md#what-it-reports) says which ones differ.
 
 The same description and `--seed` always give the same cases. An operation has at most 200.
 

@@ -116,8 +116,9 @@ class Operation implements TrafficOperation {
     const deviations: Deviation[] = [];
     const unchecked: string[] = [];
     const { status } = exchange;
-    const base = { operations: [this], values: path };
     const wrong = this.places.schemas.together(() => this.wrongIn(exchange, request, path, unchecked));
+    const names = wrong.length > 0 || unchecked.length > 0 ? undefined : this.namesIn(status, request);
+    const base = { operations: [this], values: path, ...(names !== undefined ? { names } : {}) };
     if (status >= 200 && status < 300) for (const i of wrong) deviations.push({ rule: "wrong-request-refused", place: this.place, message: `${this.label} accepts a wrong request: ${steady(i.message)}`, detail: `; it answered ${status}` });
     const name = [String(status), `${Math.floor(status / 100)}XX`, "default"].find((k) => this.all.has(k) || this.lost.has(k));
     // 304 is an answer to what the client asked of HTTP, and not of this API
@@ -128,6 +129,17 @@ class Operation implements TrafficOperation {
     } else if (this.lost.has(name)) unchecked.push("answers whose description is a reference that leads nowhere");
     else this.places.schemas.together(() => this.answer(exchange, this.all.get(name) as Place, deviations, unchecked));
     return { ...base, ...(name !== undefined ? { answer: name } : {}), refused: wrong.length > 0 && status >= 400 && status < 500, deviations, unchecked };
+  }
+
+  /** What an answer shows about names that the contract doesn't have. An error shows it only if they are all in one place. */
+  private namesIn(status: number, request: MockRequest): Compared["names"] {
+    const accepted = status >= 200 && status < 300;
+    if (!accepted && status !== 400 && status !== 422) return undefined;
+    const found = new Set(this.check.unknown(request, this.path).map((i) => i.in));
+    // Where the query has no names, such as at /health, there is none to misspell
+    const hasNames = this.check.parameters.some((p) => p.in === "query" || p.in === "querystring");
+    const unknown = (["query", "body"] as const).filter((where) => found.has(where) && (where === "body" || !accepted || hasNames));
+    return accepted || unknown.length === 1 ? { unknown, accepted } : undefined;
   }
 
   private wrongIn(exchange: Exchange, request: MockRequest, path: ReadonlyMap<string, string>, unchecked: string[]): readonly MockIssue[] {
