@@ -195,6 +195,18 @@ describe("what is published is what was reviewed", () => {
       // A variant that extends its parent too is one difference
       const both = (parent: string, dog: string) => ({ oneOf: [{ $ref: dog }], discriminator: { propertyName: "kind" }, properties: { x: { $ref: parent } } });
       assert.equal((await compare(published("Hound", pet(), both(c("Pet"), c("Hound"))), split(pet(), both("Pet.json", "Dog.json")))).places?.count, 1);
+      // The description itself can have a name for the file, and a bundle one for what is behind that
+      const named = (schema: object) => ({ ...split(), "a.json": api(schema, { components: { schemas: { Hound: { $ref: "Dog.json" } } } }) });
+      for (const schema of [{ $ref: "Dog.json" }, { $ref: c("Hound") }]) {
+        assert.equal((await compare(published("Hound"), named(schema))).same, true);
+        assert.equal((await compare(published("Dog"), named(schema))).same, false);
+      }
+      const behind = api({ $ref: c("Hound") }, { components: { schemas: { Hound: { $ref: c("dog_file") }, dog_file: extend(c("Pet")), Pet: pet() } } });
+      assert.equal((await compare(behind, named({ $ref: c("Hound") }))).same, true);
+      // Written in place, it has no name
+      const inPlace = api(extend(c("Pet")), { components: { schemas: { Pet: pet() } } });
+      assert.equal((await compare(inPlace, split())).places?.count, 1);
+      assert.equal((await compare(published("Dog"), split(pet(), extend("Pet.json")))).places?.count, 1);
       // Extends itself
       const loop = { "a.json": api({ $ref: "Dog.json" }), "Dog.json": extend("Dog.json") };
       assert.equal((await compare(api({ $ref: c("Hound") }, { components: { schemas: { Hound: extend(c("Hound")) } } }), loop)).same, true);
