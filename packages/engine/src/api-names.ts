@@ -6,12 +6,13 @@ export interface NamedValue {
   /** Its types without `null`, such as "integer" or "string (uuid)". Undefined if it can be anything. */
   readonly types?: readonly string[];
   readonly count: number;
-  /** Of the first one. */
-  readonly uri: string;
-  readonly pointer: string;
+  /** Where the first one is. Only made for what is shown: keys can be long, and thousands of names can be below one. */
+  readonly place: () => { readonly uri: string; readonly pointer: string };
 }
 
 export interface ApiNames {
   /** One for each name with the same types. */
   readonly names: readonly NamedValue[];
+  /** A reference that leads nowhere, so names can be missing. */
+  readonly lost?: string;
 }

@@ -39,9 +39,23 @@ describe("names of several APIs", () => {
     for (const pair of [
       [{ type: "string" }, { type: ["string", "null"] }], [{ type: "string" }, { anyOf: [{ type: "string" }, { type: "null" }] }], [{ type: "integer", format: "int32" }, { type: "integer", format: "int64" }],
       [{ type: "integer" }, { type: "number" }], [{ type: "string" }, { type: "string", format: "uuid" }], [{ type: "string", maxLength: 5 }, { type: "string", enum: ["a"] }],
-      [{ type: ["string", "object"] }, { type: "object" }], [{ type: "string" }, {}], [{ type: "string" }, true], [{ type: "string" }, { $ref: "#/nowhere" }], [{ type: "string" }, { type: "null" }],
+      [{ type: ["string", "object"] }, { type: "object" }], [{ type: "string" }, {}], [{ type: "string" }, true], [{ type: "string" }, { type: "null" }],
       [{ oneOf: [{ type: "string" }, {}] }, { type: "integer" }], [{ properties: {} }, { type: "object" }], [{ allOf: [{}, { type: "string" }] }, { type: "string" }],
+      [{ type: "string", format: "uri" }, { type: "string", format: "uri-reference" }], [{ type: "string", format: "uuid" }, { type: "string", format: "customer-id" }],
     ]) assert.deepEqual(await x(...pair), [], JSON.stringify(pair));
+  });
+
+  it("have what all parts of a schema say together", async () => {
+    assert.deepEqual(await x({ allOf: [{ type: "string" }, { format: "uuid", type: "string" }] }, { type: "string", format: "date" }), ["type string (date) | string (uuid)"]);
+    assert.deepEqual(await x({ properties: {}, anyOf: [{ required: ["a"] }, { required: ["b"] }] }, { type: "integer" }), ["type integer | object"]);
+    assert.deepEqual(await x({ type: ["string", "integer"], enum: [1, 2] }, { type: "string" }), ["type integer | string"]);
+  });
+
+  it("are no patterns, and numbers in them count", async () => {
+    const pattern = (type: string) => api({}, { schemas: { P: { patternProperties: { "^x-": { type, properties: { inner: { type } } } } } } });
+    assert.deepEqual((await compare({ a: pattern("string"), b: pattern("integer") })).differences.map((d) => d.name), ["inner"]);
+    assert.deepEqual(await found(api({ p99_9: {}, v1_10: {} }), api({ p999: {}, v11_0: {} })), []);
+    assert.deepEqual(await found(api({ line_1: {} }), api({ line1: {} })), ["spelling line1 | line_1"]);
   });
 
   it("aren't compared inside one API", async () => {
@@ -73,6 +87,32 @@ describe("names of several APIs", () => {
     assert.deepEqual(await found(old, api({ x: { type: "string" }, y: { type: "string" } })), ["type integer | string", "type integer | string"]);
   });
 
+  it("can be of uploads in both", async () => {
+    const old = { swagger: "2.0", info: { title: "A", version: "1" }, paths: { "/t": { post: { consumes: ["multipart/form-data"], parameters: [{ name: "file", in: "formData", type: "file" }], responses: { 200: { description: "OK" } } } } } };
+    assert.deepEqual(await found(old, api({ file: { type: "string", format: "binary" } })), []);
+    assert.deepEqual(await found(old, api({ file: { type: "integer" } })), ["type integer | string (binary)"]);
+  });
+
+  it("are in files that only a discriminator leads to, and a missing file is no silence", async () => {
+    const host = new MemoryHost({
+      "mem:///a.json": JSON.stringify(api({ kind: { type: "string" } }, { schemas: { Pet: { type: "object", discriminator: { propertyName: "kind", mapping: { dog: "./dog.json" } }, properties: { kind: { type: "string" } } } } })),
+      "mem:///dog.json": JSON.stringify({ type: "object", properties: { ownerId: { type: "integer" } } }),
+      "mem:///b.json": JSON.stringify(api({ ownerId: { type: "string" } })),
+      "mem:///c.json": JSON.stringify(api({ ownerId: { type: "string" } }, { schemas: { Lost: { $ref: "./missing.json" } } })),
+    });
+    const of = (...ids: string[]) => readNames(ids.map((id) => ({ id, entry: `mem:///${id}.json` })), [openapiPack], host, { gone: "old" });
+    assert.deepEqual((await of("a", "b")).differences.map((d) => d.name), ["ownerId"]);
+    const lost = await of("b", "c");
+    assert.match(lost.apis[1]?.note ?? "", /only a part of it could be read: .*missing\.json/);
+    assert.deepEqual([lost.apis[1]?.failed, lost.unused], [true, []]);
+  });
+
+  it("can change in the next version of an API", async () => {
+    const files = { "mem:///v1.json": JSON.stringify(api({ x: { type: "integer" } })), "mem:///v2.json": JSON.stringify(api({ x: { type: "string" } })), "mem:///c.json": JSON.stringify(api({ x: { type: "string" } })) };
+    const of = async (...ids: string[]) => (await readNames(ids.map((id) => ({ id, entry: `mem:///${id}.json`, ...(id === "v2" ? { supersedes: "v1" } : {}) })), [openapiPack], new MemoryHost(files))).differences.length;
+    assert.deepEqual([await of("v1", "v2"), await of("v2", "c"), await of("v1", "v2", "c")], [0, 0, 1]);
+  });
+
   it("aren't taken from examples, defaults and extensions", async () => {
     const data = { properties: { x: { type: "integer" } } };
     assert.deepEqual(await found(api({ y: { example: data, default: data, "x-more": data } }), api({ x: { type: "string" } })), []);
@@ -97,6 +137,12 @@ describe("names of several APIs", () => {
     const { compareNames } = await import("../src/names.ts");
     const { differences } = quick("compare", () => compareNames(Array.from({ length: 300 }, (_, i) => ({ api: `a${i}`, names: i < 3 ? names.names : names.names.slice(0, 100) }))));
     assert.deepEqual(differences.map((d) => [d.name, d.kind, d.variants.length]), [["x", "type", 50]]);
+    // Many names below a long one
+    const long = JSON.stringify(api({}, { schemas: { ["k".repeat(300_000)]: { properties: Object.fromEntries(Array.from({ length: 20_000 }, (_, i) => [`p${i}`, { type: "string" }])) } } }));
+    const below = await openapiPack.assemble("mem:///l.json", new MemoryHost({ "mem:///l.json": long }));
+    const all = quick("long", () => openapiPack.names!(below, "3.1.0")).names;
+    const wrong = quick("compare long", () => compareNames([{ api: "a", names: all }, { api: "b", names: all.map((n) => ({ ...n, types: ["integer"] })) }])).differences;
+    assert.deepEqual([wrong.length, (wrong[0]?.variants[0]?.apis[0]?.pointer.length ?? 0) < 400], [20_000, true]);
   });
 });
 

@@ -27,81 +27,108 @@ export interface NamesReport {
   readonly unused: readonly string[];
 }
 
-/** Of one name. A description can have a new format each time. */
+/** Of one name that are listed. */
 const MOST_VARIANTS = 50;
+/** Of one name that are compared. Without the formats that don't count, there are far fewer in a real project. */
+const MOST_GROUPS = 1000;
 const NOT_READ = "not an API description that Apiward can read; apiward check says more";
 
-/** `customer_id` and `customerId` are the same name. */
-const plainly = (name: string) => name.replace(/[_\-. ]/g, "").toLowerCase() || name;
+/** `customer_id` and `customerId` are the same name, but `p99_9` isn't `p999`. */
+const plainly = (name: string) => name.replace(/(?<!\d)[_\-. ]|[_\-. ](?!\d)/g, "").toLowerCase() || name;
 
+/** Formats of texts that exclude each other. Others can overlap, such as `uri` and `url`, or are known only to the team. */
+const EXCLUSIVE: ReadonlySet<string> = new Set(["date", "date-time", "time", "duration", "uuid", "ipv4", "ipv6", "email", "uri"].map((format) => `string (${format})`));
+/** A type as far as it can contradict another one. */
+const plainType = (type: string) => (type === "integer" ? "number" : type.startsWith("string (") && !EXCLUSIVE.has(type) ? "string" : type);
 /** Whether a value can be right for both. Without a format, a text can have any. */
-function fits(a: readonly string[] = [], b: readonly string[] = []): boolean {
-  const base = (type: string) => (type.startsWith("string (") ? "string" : type === "integer" ? "number" : type);
-  return a.some((x) => b.some((y) => x === y || (base(x) === base(y) && !(x.startsWith("string (") && y.startsWith("string (")))));
-}
+const fits = (a: readonly string[], b: readonly string[]) => a.some((x) => b.some((y) => x === y || (x === "string" && y.startsWith("string")) || (y === "string" && x.startsWith("string"))));
 
-type Use = NamedValue & { readonly api: string };
+/** `family`: the first version of the API. */
+type Use = NamedValue & { readonly api: string; readonly family: string };
 
 function variantsOf(uses: readonly Use[], is: (use: Use) => string): Variant[] {
-  const found = new Map<string, Map<string, { api: string; count: number; uri: string; pointer: string }>>();
+  const found = new Map<string, Map<string, { api: string; count: number; use: Use }>>();
   for (const use of uses) {
-    const apis = found.get(is(use)) ?? new Map<string, { api: string; count: number; uri: string; pointer: string }>();
+    const apis = found.get(is(use)) ?? new Map<string, { api: string; count: number; use: Use }>();
     if (!found.has(is(use))) found.set(is(use), apis);
     const known = apis.get(use.api);
     if (known !== undefined) known.count += use.count;
-    else apis.set(use.api, { api: use.api, count: use.count, uri: use.uri, pointer: use.pointer });
+    else apis.set(use.api, { api: use.api, count: use.count, use });
   }
-  return [...found].map(([text, apis]) => ({ is: text, apis: [...apis.values()] })).sort((a, b) => b.apis.length - a.apis.length || (a.is < b.is ? -1 : 1));
+  const all = [...found].sort(([a, x], [b, y]) => y.size - x.size || (a < b ? -1 : 1)).slice(0, MOST_VARIANTS);
+  return all.map(([text, apis]) => ({ is: text, apis: [...apis.values()].map(({ api, count, use }) => ({ api, count, ...use.place() })) }));
 }
 
-/** Whether two APIs differ. What one API does by itself is its own matter. */
-function differs(uses: readonly Use[], key: (use: Use) => string, isSame: (a: Use, b: Use) => boolean): boolean {
-  const groups = new Map<string, { readonly use: Use; readonly apis: Set<string> }>();
-  for (const use of uses) {
-    const group = groups.get(key(use));
-    if (group !== undefined) group.apis.add(use.api);
-    else if (groups.size < MOST_VARIANTS) groups.set(key(use), { use, apis: new Set([use.api]) });
+/** Whether the types in two APIs contradict each other. What one API does by itself is its own matter. */
+function contradicts(uses: readonly Use[]): boolean {
+  const groups = new Map<string, { readonly types: readonly string[]; readonly families: Set<string> }>();
+  for (const { types = [], family } of uses) {
+    const plain = [...new Set(types.map(plainType))].sort();
+    const key = plain.join(" ");
+    const group = groups.get(key);
+    if (group !== undefined) group.families.add(family);
+    else if (groups.size < MOST_GROUPS) groups.set(key, { types: plain, families: new Set([family]) });
   }
   const all = [...groups.values()];
-  return all.some((a, i) => all.slice(i + 1).some((b) => new Set([...a.apis, ...b.apis]).size > 1 && !isSame(a.use, b.use)));
+  return all.some((a, i) => all.slice(i + 1).some((b) => !fits(a.types, b.types) && new Set([...a.families, ...b.families]).size > 1));
 }
 
-export function compareNames(all: readonly { readonly api: string; readonly names: readonly NamedValue[] }[], mayDiffer: Readonly<Record<string, string>> = {}): Pick<NamesReport, "shared" | "differences" | "unused"> {
+export function compareNames(all: readonly { readonly api: string; readonly family?: string; readonly names: readonly NamedValue[] }[], mayDiffer: Readonly<Record<string, string>> = {}): Pick<NamesReport, "shared" | "differences" | "unused"> {
   const byName = new Map<string, Use[]>();
-  for (const { api, names } of all) for (const value of names) {
+  for (const { api, family = api, names } of all) for (const value of names) {
     const key = plainly(value.name);
     const uses = byName.get(key);
-    if (uses === undefined) byName.set(key, [{ ...value, api }]);
-    else uses.push({ ...value, api });
+    if (uses === undefined) byName.set(key, [{ ...value, api, family }]);
+    else uses.push({ ...value, api, family });
   }
   const reasons = new Map(Object.entries(mayDiffer).map(([name, reason]) => [plainly(name), reason]));
   const used = new Set<string>();
   let shared = 0;
   const differences: Difference[] = [];
   for (const [key, uses] of byName) {
-    if (uses.every((u) => u.api === uses[0]?.api)) continue;
+    if (uses.every((u) => u.family === uses[0]?.family)) continue;
     shared++;
     const reason = reasons.get(key);
     const found = (kind: Difference["kind"], variants: readonly Variant[]) => {
       if (reason !== undefined) used.add(key);
-      differences.push({ name: (kind === "spelling" ? variants[0]?.is : variantsOf(uses, (u) => u.name)[0]?.is) ?? key, kind, variants, ...(reason !== undefined ? { reason } : {}) });
+      differences.push({ name: (kind === "spelling" ? variants[0]?.is : mostly(uses)) ?? key, kind, variants, ...(reason !== undefined ? { reason } : {}) });
     };
     const typed = uses.filter((u) => u.types !== undefined);
-    const typeOf = (u: Use) => (u.types ?? []).join(" or ");
-    if (differs(typed, typeOf, (a, b) => fits(a.types, b.types))) found("type", variantsOf(typed, typeOf).slice(0, MOST_VARIANTS));
+    if (contradicts(typed)) found("type", variantsOf(typed, (u) => (u.types ?? []).join(" or ")));
     // A team can write parameters in another way than properties
     for (const where of ["property", "parameter"] as const) {
       const own = uses.filter((u) => u.in === where);
-      if (differs(own, (u) => u.name, (a, b) => a.name === b.name)) found("spelling", variantsOf(own, (u) => u.name).slice(0, MOST_VARIANTS));
+      if (new Set(own.map((u) => u.name)).size > 1 && new Set(own.map((u) => u.family)).size > 1) found("spelling", variantsOf(own, (u) => u.name));
     }
   }
   const isBefore = (a: Difference, b: Difference) => a.name.toLowerCase() < b.name.toLowerCase() || (a.name.toLowerCase() === b.name.toLowerCase() && a.kind > b.kind);
   return { shared, differences: differences.sort((a, b) => (isBefore(a, b) ? -1 : 1)), unused: Object.keys(mayDiffer).filter((name) => !used.has(plainly(name))) };
 }
 
-export async function readNames(apis: readonly Pick<ApiSpec, "id" | "entry" | "format">[], packs: readonly FormatPack[], host: Host, mayDiffer?: Readonly<Record<string, string>>): Promise<NamesReport> {
+/** The name as most APIs write it. */
+function mostly(uses: readonly Use[]): string | undefined {
+  const apis = new Map<string, Set<string>>();
+  for (const { name, api } of uses) apis.set(name, (apis.get(name) ?? new Set()).add(api));
+  return [...apis].reduce<[string, Set<string>] | undefined>((a, b) => (a !== undefined && a[1].size >= b[1].size ? a : b), undefined)?.[0];
+}
+
+type Named = Pick<ApiSpec, "id" | "entry" | "format"> & { readonly supersedes?: string };
+
+/** The first version of each API: a new one can differ from the one that it replaces. */
+function familiesOf(apis: readonly Named[]): (id: string) => string {
+  const before = new Map(apis.map((a) => [a.id, a.supersedes]));
+  return (id) => {
+    const passed = new Set([id]);
+    let first = id;
+    for (let next = before.get(id); next !== undefined && !passed.has(next); next = before.get(next)) passed.add((first = next));
+    return first;
+  };
+}
+
+export async function readNames(apis: readonly Named[], packs: readonly FormatPack[], host: Host, mayDiffer?: Readonly<Record<string, string>>): Promise<NamesReport> {
   const about: NamesReport["apis"][number][] = [];
-  const all: { api: string; names: readonly NamedValue[] }[] = [];
+  const all: { api: string; family: string; names: readonly NamedValue[] }[] = [];
+  const familyOf = familiesOf(apis);
   for (const { id: api, entry, format } of apis) {
     if (entry === undefined) {
       about.push({ api, note: "only the names of OpenAPI descriptions are compared so far" });
@@ -125,10 +152,14 @@ export async function readNames(apis: readonly Pick<ApiSpec, "id" | "entry" | "f
       about.push({ api, note: NOT_READ, failed: true });
       continue;
     }
-    about.push({ api, names: new Set(found.names.map((n) => n.name)).size });
-    all.push({ api, names: found.names });
+    const wrong = graph?.diagnostics.find((d) => (d.severity ?? "error") === "error")?.message;
+    const lost = wrong ?? (found.lost === undefined ? undefined : `${JSON.stringify(found.lost.slice(0, 200))} leads nowhere`);
+    about.push({ api, names: new Set(found.names.map((n) => n.name)).size, ...(lost !== undefined ? { note: `only a part of it could be read: ${lost}`, failed: true as const } : {}) });
+    all.push({ api, family: familyOf(api), names: found.names });
   }
-  return { apis: about, ...compareNames(all, mayDiffer) };
+  const compared = compareNames(all, mayDiffer);
+  // Without all APIs, nobody can tell whether a name still differs
+  return { apis: about, ...compared, ...(about.some((a) => a.failed) ? { unused: [] } : {}) };
 }
 
 /** APIs that are named for a variant. */

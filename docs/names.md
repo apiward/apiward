@@ -30,12 +30,12 @@ It compares the properties of all schemas, and the parameters in paths, queries 
 
 | Difference | |
 |---|---|
-| **Types** that no value can have together, such as `string` and `integer`, or a `uuid` and a `date` | Reported |
+| **Types** that no value can have together, such as `string` and `integer`, or a `uuid` and a `date`. Formats that can overlap or that only you know, such as `uri` and `url`, don't count | Reported |
 | **Spelling:** `customerId` and `customer_id`. Properties are compared with properties, and parameters with parameters, as a team can write the two in different ways | Reported |
 | `null` in one of them, `integer` and `number`, or a format that only one has | Not reported |
 | Types that have one in common, such as a text or an object here and an object there | Not reported |
 | Lengths, patterns, the values of an `enum`, and what the items of a list are | Not reported |
-| Differences inside one API | Not reported |
+| Differences inside one API, or between it and the one that it [`supersedes`](configuration.md) | Not reported |
 
 ## Names that may differ
 
