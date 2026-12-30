@@ -221,4 +221,23 @@ describe("text made to be slow: descriptions and configs", () => {
     const found = issues.filter((i) => i.ruleId === "oas3.1/schema-valid");
     assert.deepEqual([found.length, found.every((i) => i.message.length < 3000), new Set(found.map((i) => i.fingerprint)).size], [5000, true, 5000]);
   });
+
+  it("a thousand default values and changes below a very long name", async () => {
+    const api = (type: string) => {
+      const properties = Object.fromEntries(Array.from({ length: 1000 }, (_, i) => [`p${1000 + i}`, { type, default: "x" }]));
+      const post = { requestBody: { content: { "application/json": { schema: { $ref: `#/components/schemas/${"N".repeat(100_000)}` } } } }, responses: { "200": { description: "OK" } } };
+      return JSON.stringify({ openapi: "3.1.0", info: { title: "A", version: "1" }, paths: { "/a": { post }, "/b": { post } }, components: { schemas: { ["N".repeat(100_000)]: { type: "object", properties } } } });
+    };
+    const [old, now] = [new MemoryHost({ "mem:///a.json": api("string") }), new MemoryHost({ "mem:///a.json": api("integer") })];
+    const apis = [{ id: "a", entry: "mem:///a.json" }];
+    let start = cpuTime();
+    const { issues } = await check(apis, { host: now, packs });
+    within(cpuTime() - start, 5000, "check");
+    assert.equal(issues.filter((i) => i.ruleId === "oas3.1/default-valid").length, 1000);
+    const [before, after] = [await openapiPack.assemble("mem:///a.json", old), await openapiPack.assemble("mem:///a.json", now)];
+    start = cpuTime();
+    const { changes } = diffApis(before, after, openapiPack);
+    within(cpuTime() - start, 15_000, "diff");
+    assert.ok(changes.length >= 1000, String(changes.length));
+  });
 });
