@@ -1,5 +1,5 @@
 import { get, getEntry, isString, secretRules, type ApiGraph, type FormatPack, type Target } from "@apiward/engine";
-import { agentRules } from "./agents.ts";
+import { agentRules } from "./agents/index.ts";
 import { hasAnchors, mappedFiles } from "./assemble.ts";
 import { openapiChangeCatalog } from "./diff/catalog.ts";
 import { kongRules } from "./kong/index.ts";
