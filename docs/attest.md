@@ -35,6 +35,8 @@ Rules: ce92f72f5a1c (the files with the rules weren't looked at; --policy does t
 
 This runs no rules, and needs no config, git or network. The exit code is 0 if the files are the same, 1 if not, and 3 if the manifest can't be used.
 
+Apiward does this for its own services: each [release](https://github.com/apiward/apiward/releases) from 0.67.0 on has their descriptions, and a manifest of what passed since the release before.
+
 ## In GitHub Actions
 
 The [GitHub Action](ci.md#github-actions) writes the manifest in the same step that checks the APIs, with its input `attest`. In the workflow of a release:

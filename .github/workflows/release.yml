@@ -41,6 +41,8 @@ jobs:
             exit 1
           fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the contracts are compared with the last release
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
@@ -62,6 +64,20 @@ jobs:
         run: npm ci
       - if: steps.version.outputs.new == 'true'
         run: npm run ci
+      # Before anything is published: a breaking change that nobody accepted stops the release here
+      - if: steps.version.outputs.new == 'true'
+        name: Write down what passed for the contracts of our own services
+        run: |
+          last="$(git describe --tags --abbrev=0 --match 'v*.*.*' "$GITHUB_SHA^")"
+          mkdir -p build/contracts
+          cp contracts/*.json build/contracts/
+          node packages/cli/src/main.ts attest --config contracts/.apiward.yaml --base "$last" --context ci --output build/contracts/apiward-manifest.json
+      - if: steps.version.outputs.new == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: contracts
+          path: build/contracts
+          if-no-files-found: error
       - if: steps.version.outputs.new == 'true'
         run: npm run build:pack
       - if: steps.version.outputs.new == 'true'
@@ -209,6 +225,10 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: vscode-extension
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: contracts
+          path: contracts
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -234,7 +254,7 @@ jobs:
           case "$VERSION" in *-*) pre=--prerelease ;; *) pre= ;; esac
           gh release view "v$VERSION" >/dev/null 2>&1 ||
             gh release create "v$VERSION" --target "$GITHUB_SHA" --title "Apiward $VERSION" --notes-file notes.md $pre
-          gh release upload "v$VERSION" apiward-vscode.vsix --clobber
+          gh release upload "v$VERSION" apiward-vscode.vsix contracts/*.json --clobber
       - name: Move the tag the GitHub Action is used by (v0.2)
         if: ${{ !contains(needs.build.outputs.version, '-') }}
         run: |
@@ -293,6 +313,14 @@ jobs:
           printf 'openapi: 3.1.0\ninfo: { title: A, version: "1" }\npaths: {}\n' > openapi.yaml
           test "$(npx --yes "apiward@$VERSION" --version)" = "$VERSION"
           npx --yes "apiward@$VERSION" check openapi.yaml --no-recommended
+      - name: The contracts of the release, with their manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd "$(mktemp -d)"
+          gh release download "v$VERSION" -R "$GITHUB_REPOSITORY" --pattern '*.json' --dir release
+          mv release/apiward-manifest.json .
+          npx --yes "apiward@$VERSION" attest verify apiward-manifest.json release
       - name: Container image
         run: |
           image="ghcr.io/${{ github.repository }}:$VERSION"
