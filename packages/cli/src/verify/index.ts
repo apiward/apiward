@@ -6,6 +6,7 @@ import { applyBaseline, applyWaivers, compareIssues, createBaseline, inlineWaive
 import { createProxy, isLocal, visible, withoutSlash } from "@apiward/mock";
 import { listen } from "../mock/listen.ts";
 import { MockProblem } from "../mock/load.ts";
+import { folderUri } from "../named-files.ts";
 import { displayPath, readOptional } from "../project.ts";
 import { findUnused, host, notesOf, prepare, today, withProjectRules } from "../runner.ts";
 import { gateFor, trafficRulesFor, trafficRulesIn, verifyGates } from "../gate.ts";
@@ -87,7 +88,7 @@ export async function loadApis(command: VerifyCommand, live = false): Promise<{ 
       await load({ id: displayPath(entry, cwd), entry }, true, { overrides: new Map(), waivers: [] });
     }
     onlyOneGuess(apis, [], command);
-    return { apis, rivals: [], root: pathToFileURL(cwd).href.replace(/\/?$/, "/"), notes };
+    return { apis, rivals: [], root: folderUri(cwd), notes };
   }
   const { config } = command;
   if (config === undefined) throw new VerifyProblem('no .apiward.yaml found here or in a parent folder; name the description: "apiward verify traffic.har --spec openapi.yaml"');

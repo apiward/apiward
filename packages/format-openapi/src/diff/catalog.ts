@@ -17,7 +17,6 @@ import {
   type RawChange,
 } from "@apiward/engine";
 import { isOpenApiGraph, isUnchecked, refDocumentUri, splitRef } from "../assemble.ts";
-import { operationsOf } from "../types.ts";
 import { DescriptionDiffer } from "./descriptions.ts";
 import { OPENAPI_CHANGE_KINDS } from "./kinds.ts";
 import { canHaveText, derefPure, json, lostRef, plainProperties, propertiesOf, SchemaDiffer, shapeOf, typesAt, type Dir as Side, type SchemaChange } from "./schema.ts";

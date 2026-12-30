@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { describe, it } from "node:test";
-import { pathToFileURL } from "node:url";
 import { diffApis, parseYaml, toValue, type Host } from "@apiward/engine";
 import { openapiChangeCatalog } from "../src/diff/catalog.ts";
 import { openapiPack } from "../src/index.ts";

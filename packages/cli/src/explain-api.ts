@@ -1,7 +1,7 @@
 /** `apiward explain --api`: what `check` uses for an API of the project, and where each part of it is set. */
 import { existsSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { ACCESS_POLICY, at, positionAt, similarRules, TRAFFIC_RULES, viewPointer, visible, type ApiPlan, type ApiSpec, type PlannedRule, type ProjectConfig, type Severity, type SeveritySetting } from "@apiward/engine";
+import { ACCESS_POLICY, at, positionAt, similarRules, viewPointer, visible, type ApiPlan, type ApiSpec, type PlannedRule, type ProjectConfig, type Severity, type SeveritySetting } from "@apiward/engine";
 import { asksFor, BREAKING_CHANGES, gateFor, trafficRulesFor, trafficRulesIn, verifyGates } from "./gate.ts";
 import type { RuleLayer } from "./packs.ts";
 import { displayPath } from "./project.ts";

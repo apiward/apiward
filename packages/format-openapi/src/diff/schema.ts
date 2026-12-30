@@ -1090,7 +1090,7 @@ export class SchemaDiffer {
   }
 
   private fill(result: PairResult, dir: Dir): void {
-    const { b, a, local, children, inside } = result;
+    const { b, a, local } = result;
     const bFalse = b.node.kind === "scalar" && b.node.value === false;
     const aFalse = a.node.kind === "scalar" && a.node.value === false;
     if (bFalse || aFalse) {
