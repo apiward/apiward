@@ -88,10 +88,11 @@ const schemas: Json = {
       fails: boolean("Whether it makes the comparison fail"),
       before: ref("Place"),
       after: ref("Place"),
+      usedBy: list({ type: "string" }, "For a change in a part that several operations share: those operations, such as `GET /orders`. `other schemas` stands for uses that aren't in an operation directly"),
       accepted: object({ by: { type: "string", enum: ["waiver", "request"], description: "Where it was accepted" }, reason: string("The reason that was given") }, [], "Set when the waivers file or the request accepts the change"),
       expired: object({ on: string("The last day on which it was accepted, such as 2027-03-31"), reason: string("The reason that was given"), places: list({ type: "string" }, "The operations that it was accepted for, if the change concerns others too") }, ["places"], "Set when the waivers file accepted the change, but only until a day that is over"),
     },
-    ["instead", "text", "details", "before", "after", "accepted", "expired"],
+    ["instead", "text", "details", "before", "after", "usedBy", "accepted", "expired"],
     "A difference between the two versions",
   ),
   DiffReport: object(

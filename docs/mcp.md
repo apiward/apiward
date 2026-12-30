@@ -46,6 +46,8 @@ Each runs the command of the same name, so the results are those of the command 
 
 `check` uses the severities of the context `ci`, so its `pass` is what [CI](ci.md) with `--context ci` says. If `.apiward.yaml` sets another `context` than `dev`, it uses that one. To choose, start the server with `--context <name>`.
 
+If a part that several operations share has changed, such as a schema, `usedBy` names the operations.
+
 A change that was accepted only until a day that is over has `expired`, with the day (`on`), the reason, and the `places` if it was accepted for some of them only.
 
 If the project has a [`gate`](service.md#decide-what-is-mandatory), `mandatoryRulesThatFail` lists what makes it fail. A mandatory rule can also fail where an issue was accepted; `acceptedIn` then says where that was.

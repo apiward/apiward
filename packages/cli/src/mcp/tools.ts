@@ -3,7 +3,7 @@ import { readFileSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { ApiDiff } from "../diff.ts";
-import { adviceOf, loadConfig, type CheckResult, type Issue } from "@apiward/engine";
+import { adviceOf, describeUses, loadConfig, type Change, type CheckResult, type Issue } from "@apiward/engine";
 import { findConfig } from "../project.ts";
 import type { Run } from "./run.ts";
 
@@ -107,14 +107,17 @@ const diff: Tool = {
       pass: run.code === 0,
       totals: { breaking: count("breaking"), risky: count("risky"), safe: count("safe"), failing: all.filter(({ change }) => change.fails).length },
       apis: diffs.map((d) => ({ api: d.api, ...(d.against !== undefined ? { against: d.against } : {}), ...(d.note !== undefined ? { note: d.note } : {}) })),
-      changes: shown.map(({ api, change: c }) => {
-        const at = c.after ?? c.before;
-        return { api, kind: c.kind, class: c.class, fails: c.fails, message: c.message, subject: c.subject, why: c.why, instead: c.instead, ...(at !== undefined ? { file: shownPath(context.folder, /^[a-z][a-z0-9+.-]*:\/\//i.test(at.uri) ? at.uri : root + at.uri), line: at.start.line, ...(c.after === undefined ? { inOldVersion: true } : {}) } : {}), accepted: c.acknowledged?.reason, ...(c.expired !== undefined ? { expired: { on: c.expired.expires, reason: c.expired.reason, places: c.expired.places } } : {}) };
-      }),
+      changes: shown.map(({ api, change }) => changeFor(api, change, (uri) => shownPath(context.folder, /^[a-z][a-z0-9+.-]*:\/\//i.test(uri) ? uri : root + uri))),
       ...omitted(wanted.length - shown.length),
     });
   },
 };
+
+/** A change as the tool `diff` gives it: short, as agents pay for each character. */
+export function changeFor(api: string, c: Change, path: (uri: string) => string) {
+  const at = c.after ?? c.before;
+  return { api, kind: c.kind, class: c.class, fails: c.fails, message: c.message, subject: c.subject, why: c.why, instead: c.instead, ...(at !== undefined ? { file: path(at.uri), line: at.start.line, ...(c.after === undefined ? { inOldVersion: true } : {}) } : {}), usedBy: c.usedBy && describeUses(c.usedBy, 10).slice("used by ".length), accepted: c.acknowledged?.reason, ...(c.expired !== undefined ? { expired: { on: c.expired.expires, reason: c.expired.reason, places: c.expired.places } } : {}) };
+}
 
 const explain: Tool = {
   name: "explain",

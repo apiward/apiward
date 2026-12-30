@@ -1485,6 +1485,13 @@
           "after": {
             "$ref": "#/components/schemas/Place"
           },
+          "usedBy": {
+            "type": "array",
+            "description": "For a change in a part that several operations share: those operations, such as `GET /orders`. `other schemas` stands for uses that aren't in an operation directly",
+            "items": {
+              "type": "string"
+            }
+          },
           "accepted": {
             "type": "object",
             "description": "Set when the waivers file or the request accepts the change",

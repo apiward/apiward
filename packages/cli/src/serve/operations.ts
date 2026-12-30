@@ -380,7 +380,7 @@ async function diffSources(base: Source, spec: Source, name: string | undefined,
 type Place = NonNullable<DiffResult["changes"][number]["after"]>;
 
 /** `found` is the result before the request accepted anything. */
-function diffReport(result: DiffResult, found: DiffResult = result) {
+export function diffReport(result: DiffResult, found: DiffResult = result) {
   const at = (l: Place) => ({ file: pathOf(l.uri), line: l.start.line, column: l.start.column, pointer: l.pointer });
   const { breaking, risky, safe, acknowledged, failing } = result.summary;
   return {
@@ -401,6 +401,7 @@ function diffReport(result: DiffResult, found: DiffResult = result) {
       ...(c.after !== undefined ? { after: at(c.after) } : {}),
       ...(c.text !== undefined ? { text: c.text } : {}),
       ...(c.details !== undefined ? { details: c.details } : {}),
+      ...(c.usedBy !== undefined ? { usedBy: c.usedBy } : {}),
       ...(c.acknowledged !== undefined ? { accepted: { by: found.changes[i]?.acknowledged === undefined ? "request" : "waiver", reason: c.acknowledged.reason } } : {}),
       ...(c.expired !== undefined ? { expired: { on: c.expired.expires, reason: c.expired.reason, ...(c.expired.places !== undefined ? { places: c.expired.places } : {}) } } : {}),
     })),
