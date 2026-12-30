@@ -46,37 +46,37 @@ Key decisions (each has an ADR):
 
 ---
 
-## 2. Repository layout (planned)
+## 2. The code today
 
-```
-apiward/
-├── packages/
-│   ├── engine/          # @apiward/engine: pure TS, zero deps, no node:* imports, format-neutral
-│   │   ├── model/       #   shared Node tree, ranges, source maps, shared concepts
-│   │   ├── syntax/      #   json.ts, yaml/ (lexer, parser, composer): shared by JSON/YAML formats
-│   │   ├── graph/       #   API graph, cycle handling, reverse index (file → APIs)
-│   │   ├── schema/      #   JSON Schema validator (2020-12, OAS 3.0 dialect, draft-04)
-│   │   ├── jsonpath/    #   RFC 9535 implementation + compiler to visitor selectors
-│   │   ├── rules/       #   rule model, registry, layering, built-in functions, typed walker
-│   │   ├── diff/        #   diff framework: input/output direction, classification, lineage policy
-│   │   ├── baseline/    #   fingerprints, baseline + waiver application
-│   │   ├── format/      #   FormatPack interface + registry
-│   │   └── report/      #   text, json, sarif, junit, markdown
-│   ├── format-openapi/  # OpenAPI 2.0/3.0/3.1/3.2: types, $ref resolution, compliance, change catalog
-│   ├── format-asyncapi/ # (later) reuses syntax/ and schema/
-│   ├── format-graphql/  # (later) own SDL parser, types, compliance, change catalog
-│   ├── mock/            # @apiward/mock: mock server (node:http), and the proxy of `apiward verify`
-│   ├── docs/            # @apiward/docs: documentation in three panels, for the playground and other pages (ADR 0010)
-│   ├── cli/             # @apiward/cli: NodeHost, commands, watch, single binary
-│   ├── lsp/             # @apiward/lsp: hand-written JSON-RPC + LSP subset
-│   ├── vscode/          # VS Code extension (thin LSP client)
-│   ├── web/             # static playground: BrowserHost, hand-written code viewer
-│   └── rules-recommended/  # apiward:recommended rule pack
-├── conformance/         # public corpus: valid/invalid specs per compliance rule
-├── vendor/              # official test suites + OAI meta-schemas (data only, with licenses)
-├── bench/               # Stripe/GitHub specs, perf harness, budgets
-└── docs/
-```
+This part is kept up to date: a test checks that each file and folder exists.
+
+| Folder | What it has |
+|---|---|
+| `packages/engine/` | What all formats share: parsers for JSON and YAML, the schema validator, rules, waivers and baselines, comparison, reports. No Node.js functions, so it runs in browsers |
+| `packages/format-openapi/`, `packages/format-graphql/` | A format pack each: how files form an API, the rules of the specification, and which changes break clients |
+| `packages/cli/` | The commands, with files, git, the editor server, MCP and the service |
+| `packages/mock/` | The HTTP part of the mock server, and the proxy of `apiward verify` |
+| `packages/docs/` | The documentation in three panels |
+| `packages/web/`, `packages/vscode/` | The playground, and the extension that starts the editor server |
+| `action/`, `gitlab/` | Apiward in GitHub Actions and GitLab CI |
+| `contracts/` | The OpenAPI descriptions of our own services, made from the code |
+| `scripts/`, `bench/`, `vendor/` | Building and testing, measuring, and test suites of others |
+
+### The way through each command
+
+Every command starts in `packages/cli/src/main.ts`, which reads the options and writes the result.
+
+- **`check`**: `packages/cli/src/project.ts` reads the config, and `packages/cli/src/runner.ts` prepares the rule packs and runs the APIs that use the same rules together. The engine (`packages/engine/src/engine.ts`) lets the format pack put the files together, walks through them once for all rules, and applies waivers and baseline (`packages/engine/src/project/suppress.ts`). Files that are named on the command line are matched to the project in `packages/cli/src/named-files.ts`.
+- **`diff`**: `packages/cli/src/diff-base.ts` finds the APIs in the older revision. The pack names the changes (`packages/format-openapi/src/diff/catalog.ts`), and the engine decides which ones fail and which were accepted (`packages/engine/src/diff/run.ts`).
+- **`verify`**: `packages/cli/src/verify/index.ts` reads recordings or listens as a proxy, and `packages/cli/src/verify/apis.ts` finds the API of each request. The pack compares it with the contract (`packages/format-openapi/src/mock/traffic.ts`). From there on it is like `check`.
+- **`mock`**: `packages/cli/src/mock/load.ts` reads the API, and the pack makes the answers (`packages/format-openapi/src/mock/index.ts`), with values from `packages/engine/src/schema/generate.ts`. `packages/mock/src/index.ts` serves them.
+- **`upgrade`**: `packages/format-openapi/src/upgrade/plan.ts` converts version by version and checks the result, and `packages/engine/src/rewrite.ts` writes it with the comments and the order of the original.
+- **`serve`**: `packages/cli/src/serve/operations.ts` does the same as the commands, for descriptions that come with a request. Each request runs in a worker (`packages/cli/src/serve/worker.ts`) that can be stopped.
+
+Two things look as if they belong together and don't:
+
+- **Each output of a comparison is written on its own**, as they differ in what they show. `packages/cli/test/change-in-every-output.test.ts` says what each one leaves out.
+- **Each part that reads a description has its own limit** against hostile input, as what happens then differs: leave something out, stop, or say so.
 
 ---
 
