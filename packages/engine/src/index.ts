@@ -12,6 +12,7 @@ export * from "./cases.ts";
 export * from "./mock.ts";
 export * from "./docs.ts";
 export * from "./names.ts";
+export { LongKeys } from "./long-keys.ts";
 export * from "./tools.ts";
 export * from "./trace.ts";
 export * from "./traffic.ts";

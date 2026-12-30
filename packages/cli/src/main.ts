@@ -47,6 +47,7 @@ import { FLAGS } from "./flags.ts";
 import { PORTS } from "./ports.ts";
 import { writeFixed } from "./fix.ts";
 import { canMove, formatUpgrade } from "./upgrade.ts";
+import { isTooLong } from "./too-long.ts";
 import { Inputs, nextChange } from "./watch.ts";
 import { apisOf, folderUri, pathOf, realPath, spellingsOf } from "./named-files.ts";
 import { ConfigProblem, discover, displayPath, findConfig, readConfig, starterConfig, startOf } from "./project.ts";
@@ -1081,6 +1082,8 @@ main(process.argv.slice(2)).then(
     } else if (err instanceof UsageError) {
       const name = commandIn(process.argv.slice(2));
       process.stderr.write(`apiward: ${err.message}\nRun "apiward ${name === undefined ? "" : `${name} `}--help" for usage.\n`);
+    } else if (isTooLong(err)) {
+      process.stderr.write("apiward: the result is too large for one report (more than 512 MB). Choose fewer APIs or files at a time. As text on the screen, check and verify shorten long lists\n");
     } else {
       process.stderr.write(`apiward: internal error: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}\n`);
     }

@@ -4,6 +4,7 @@ import {
   Effort,
   encodePointer,
   get,
+  LongKeys,
   toValue,
   type ApiGraph,
   type CompiledSchema,
@@ -57,7 +58,8 @@ function validatorsOf(graph: ApiGraph, family: Family): ValidatorAt {
 function makeValidators(graph: ApiGraph, family: Family): ValidatorAt {
   const dialect = family === "2.0" || family === "3.0" ? "oas3.0" : "2020-12"; // 2.0 differs only in what `asThree` changes
   const docValues = new Map<string, unknown>();
-  const validators = new Map<string, CompiledSchema>();
+  const keys = new LongKeys();
+  const validators = new Map<string | number, CompiledSchema>();
 
   const documentAt = (uri: string) => graph.documents.get(uri) ?? (isOpenApiGraph(graph) ? graph.bySelf.get(uri) : undefined);
   const anchor = (uri: string, name: string) => {
@@ -77,10 +79,11 @@ function makeValidators(graph: ApiGraph, family: Family): ValidatorAt {
 
   /** Validator for the schema at (doc, pointer), with $refs resolved in document context. */
   return (doc, pointer) => {
-    const key = `${doc.uri}#${encodePointer(pointer)}`;
+    const ref = `${doc.uri}#${encodePointer(pointer)}`;
+    const key = keys.of(ref);
     let v = validators.get(key);
     if (v === undefined) {
-      v = compile({ $ref: key });
+      v = compile({ $ref: ref });
       validators.set(key, v);
     }
     return v;

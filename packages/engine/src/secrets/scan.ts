@@ -1,4 +1,5 @@
 /** Every value and name in the files of an API, each once: not once for each reference to it. */
+import { LongKeys } from "../long-keys.ts";
 import type { ApiGraph } from "../format.ts";
 import { encodePointer, type Document, type Node, type PointerSegment, type Range } from "../model.ts";
 import { findSecrets, type SecretHit } from "./formats.ts";
@@ -96,9 +97,10 @@ export const whereIs = (isName: boolean, isCut: boolean): Where => (isName ? "na
  * in the fingerprint: a baseline for two of them doesn't accept a third one, and still fits when one is removed.
  */
 export function numbering(): (doc: Document, pointer: readonly PointerSegment[], what: string) => number {
-  const known = new Map<string, number>();
+  const keys = new LongKeys();
+  const known = new Map<string | number, number>();
   return (doc, pointer, what) => {
-    const key = `${what} ${doc.uri}#${encodePointer(pointer)}`;
+    const key = keys.of(`${what} ${doc.uri}#${encodePointer(pointer)}`);
     const number = (known.get(key) ?? 0) + 1;
     known.set(key, number);
     return number;

@@ -1,3 +1,4 @@
+import { LongKeys } from "../long-keys.ts";
 import type { CheckResult } from "../engine.ts";
 import type { Issue } from "../issue.ts";
 
@@ -70,10 +71,12 @@ export function junitXml(name: string, suites: readonly JunitSuite[]): string {
   const out = ['<?xml version="1.0" encoding="UTF-8"?>', `<testsuites${attributes({ name })}${counts(all.flatMap((s) => s.cases))}>`];
   for (const s of all) {
     out.push(`  <testsuite${attributes({ name: s.name })}${counts(s.cases)}>`);
-    const seen = new Map<string, number>(); // GitLab shows only one of the cases that share a name
+    const keys = new LongKeys();
+    const seen = new Map<string | number, number>(); // GitLab shows only one of the cases that share a name
     for (const c of s.cases) {
-      const times = (seen.get(c.name) ?? 0) + 1;
-      seen.set(c.name, times);
+      const key = keys.of(c.name);
+      const times = (seen.get(key) ?? 0) + 1;
+      seen.set(key, times);
       const open = `    <testcase${attributes({ classname: s.name, name: times === 1 ? c.name : `${c.name} (${times})`, file: c.file, line: c.line?.toString() })}`;
       if (c.outcome === undefined) out.push(`${open}/>`);
       else {

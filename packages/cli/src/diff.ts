@@ -3,6 +3,7 @@ import { join, matchesGlob, posix, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import {
+  LongKeys,
   describeExpired,
   describeUses,
   diffApis,
@@ -444,12 +445,13 @@ export function formatDiffText(diffs: readonly ApiDiff[], options: { showSafe: b
     failing += r.summary.failing;
     lines.push(r.afterVersion === undefined ? title : `${title}  ${r.beforeVersion} → ${r.afterVersion}`);
     // The same change in several media types (JSON, XML, form…) reads identically: show it once.
-    const shown = new Map<string, { change: (typeof r.changes)[number]; count: number; observed: Map<string, Observed | undefined> }>();
+    const keys = new LongKeys();
+    const shown = new Map<string | number, { change: (typeof r.changes)[number]; count: number; observed: Map<string | number, Observed | undefined> }>();
     for (const c of r.changes) {
       if (c.class === "safe" && !options.showSafe) continue;
-      const key = `${c.class}\u0000${c.kind}\u0000${c.message}\u0000${c.fails}\u0000${c.expired === undefined ? "" : describeExpired(c.expired)}`;
+      const key = keys.of(`${c.class}\u0000${c.kind}\u0000${c.message}\u0000${c.fails}\u0000${c.expired === undefined ? "" : describeExpired(c.expired)}`);
       // Several can be about one place, such as an answer that two statuses share. Its requests count once
-      const place = `${c.before?.uri}#${c.before?.pointer}`;
+      const place = keys.of(`${c.before?.uri}#${c.before?.pointer}`);
       const seen = shown.get(key);
       if (seen) {
         seen.count++;

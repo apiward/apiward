@@ -1,3 +1,4 @@
+import { LongKeys } from "../long-keys.ts";
 import { visible } from "../visible.ts";
 import { resolveUri } from "../host.ts";
 import { closest } from "../fix.ts";
@@ -74,9 +75,15 @@ export function applyBaseline(issues: readonly Issue[], baseline: Baseline, name
   for (const i of mine) take(i, remaining.get(i.fingerprint));
   const left = [...remaining.values()].flat().filter((e) => nameOf(e.rule) !== e.rule);
   if (left.length > 0) {
-    const keyOf = (rule: string, pointer: string, message: string) => JSON.stringify([nameOf(rule), pointer, message]);
-    const renamed = new Map<string, BaselineEntry[]>();
-    for (const e of left) renamed.set(keyOf(e.rule, e.pointer, e.message), [...(renamed.get(keyOf(e.rule, e.pointer, e.message)) ?? []), e]);
+    const keys = new LongKeys();
+    const keyOf = (rule: string, pointer: string, message: string) => keys.of(JSON.stringify([nameOf(rule), pointer, message]));
+    const renamed = new Map<string | number, BaselineEntry[]>();
+    for (const e of left) {
+      const key = keyOf(e.rule, e.pointer, e.message);
+      const same = renamed.get(key);
+      if (same === undefined) renamed.set(key, [e]);
+      else same.push(e);
+    }
     for (const i of mine) {
       if (known.has(i)) continue;
       const found = renamed.get(keyOf(i.ruleId, i.location.pointer, i.message));
