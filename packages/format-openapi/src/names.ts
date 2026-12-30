@@ -8,19 +8,47 @@ import { walkParts } from "./walk.ts";
 const DEEPEST = 50;
 /** Of one schema. */
 const MOST_TYPES = 20;
+/** Schemas that are read for one name, and for all of them: parts of cycles are read again. */
+const MOST_FOR_ONE = 500;
+const MOST_STEPS = 500_000;
+const TYPES: ReadonlySet<string> = new Set(["string", "number", "integer", "boolean", "object", "array", "null"]);
 const LONGEST_FORMAT = 50;
 
 export function namesOf(graph: ApiGraph, family: Family, version: string): ApiNames {
   const known = new Map<Node, readonly string[] | undefined>();
 
+  /** Schemas that are being read, with their depths: one can lead to itself. */
+  const open = new Map<Node, number>();
+  /** The lowest depth that the last result still depends on. */
+  let lowest = Infinity;
+  let steps = 0;
+  let left = MOST_STEPS;
   /** Undefined: anything. */
   const typesOf = (doc: Document, node: Node | undefined, depth = 0): readonly string[] | undefined => {
-    if (!isObject(node) || depth > DEEPEST) return undefined;
+    if (!isObject(node)) return undefined;
     if (known.has(node)) return known.get(node);
-    known.set(node, undefined); // it can lead to itself
+    if (depth === 0) {
+      left -= steps;
+      steps = 0;
+      lowest = Infinity;
+    }
+    const at = open.get(node);
+    if (at !== undefined || depth > DEEPEST || ++steps > Math.min(MOST_FOR_ONE, left)) {
+      lowest = Math.min(lowest, at ?? 0);
+      return undefined;
+    }
+    const outer = lowest;
+    lowest = Infinity;
+    open.set(node, depth);
     const found = read(doc, node, depth);
+    open.delete(node);
     const few = found === undefined || found.length > MOST_TYPES ? undefined : found;
-    known.set(node, few);
+    // Read from somewhere else, a part of a cycle can have another result
+    if (lowest >= depth) {
+      known.set(node, few);
+      lowest = Infinity;
+    }
+    lowest = Math.min(outer, lowest);
     return few;
   };
   const read = (doc: Document, node: Node, depth: number): readonly string[] | undefined => {
@@ -28,7 +56,7 @@ export function namesOf(graph: ApiGraph, family: Family, version: string): ApiNa
     // The width of a number is no other meaning
     const withFormat = (type: string) => (type === "string" && isString(format) && format.value !== "" ? `string (${format.value.slice(0, LONGEST_FORMAT)})` : type === "file" && family === "2.0" ? "string (binary)" : type);
     const type = get(node, "type");
-    const said = (isArray(type) ? type.items : type === undefined ? [] : [type]).flatMap((t) => (isString(t) ? [t.value] : []));
+    const said = (isArray(type) ? type.items : type === undefined ? [] : [type]).flatMap((t) => (isString(t) && (TYPES.has(t.value) || (t.value === "file" && family === "2.0")) ? [t.value] : []));
     // All of these count together
     let found: readonly string[] | undefined = said.length > 0 ? unique(said.map(withFormat)) : undefined;
     const ref = get(node, "$ref");

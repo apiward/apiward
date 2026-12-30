@@ -609,7 +609,7 @@ async function runExplainApi(rule: string | undefined, names: readonly string[],
 }
 
 /** The files, or the APIs of the config. */
-async function namedApis(files: readonly string[], opts: CheckFlags): Promise<(Pick<ApiSpec, "id" | "entry" | "format"> & { readonly maxToolCharacters?: number; readonly supersedes?: string })[]> {
+async function namedApis(files: readonly string[], opts: CheckFlags): Promise<(Pick<ApiSpec, "id" | "entry" | "format"> & { readonly maxToolCharacters?: number })[]> {
   const cwd = process.cwd();
   if (files.length > 0) return files.map((f) => ({ id: displayPath(pathToFileURL(resolve(cwd, f)).href, cwd), entry: pathToFileURL(resolve(cwd, f)).href }));
   const config = await needProject(opts, 'pass files, or run "apiward init"');
@@ -701,7 +701,7 @@ async function runNames(files: string[], opts: CheckFlags): Promise<number> {
   // As in `check`, files only use a config that is named too
   const config = files.length > 0 && opts.config === undefined ? undefined : await loadProject(opts);
   const { namesText, readNames } = await import("./names.ts");
-  const report = await readNames(apis, packs, host, config?.mayDiffer);
+  const report = await readNames(apis, packs, host, config);
   // As in readNames: it takes all APIs to tell
   const whole = opts.api === undefined && files.length === 0 ? report : { ...report, unused: [] };
   const cwd = process.cwd();

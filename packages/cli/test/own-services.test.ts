@@ -43,9 +43,10 @@ for (const [service, forms] of Object.entries(SERVICES)) {
 describe("the names of our own services", () => {
   it("mean the same in each of them, or the config says why not", async () => {
     const text = readFileSync(new URL("../../../contracts/.apiward.yaml", import.meta.url), "utf8");
-    const mayDiffer = loadConfig(text, "mem:///.apiward.yaml").config?.mayDiffer;
+    const { config } = loadConfig(text, "mem:///.apiward.yaml");
+    assert.ok(config !== undefined);
     const docs = Object.entries(SERVICES).map(([id, forms]) => ({ id, entry: `mem:///${id.replaceAll(/\W/g, "")}.json`, doc: Object.values(forms).at(-1) }));
-    const report = await readNames(docs, [openapiPack], new MemoryHost(Object.fromEntries(docs.map((d) => [d.entry, JSON.stringify(d.doc)]))), mayDiffer);
+    const report = await readNames(docs, [openapiPack], new MemoryHost(Object.fromEntries(docs.map((d) => [d.entry, JSON.stringify(d.doc)]))), config);
     assert.deepEqual([report.differences.filter((d) => d.reason === undefined), report.unused, report.apis.map((a) => a.note)], [[], [], docs.map(() => undefined)]);
   });
 });

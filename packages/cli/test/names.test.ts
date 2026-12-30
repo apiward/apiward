@@ -22,7 +22,7 @@ const run = (...args: string[]) => {
 const api = (properties: object, more: object = {}) => ({ openapi: "3.1.0", info: { title: "A", version: "1" }, paths: {}, components: { schemas: { T: { type: "object", properties }, ...((more as any).schemas ?? {}) } }, ...((more as any).paths ? { paths: (more as any).paths } : {}) });
 const compare = async (docs: Record<string, unknown>, mayDiffer?: Record<string, string>) => {
   const files = Object.fromEntries(Object.entries(docs).map(([id, doc]) => [`mem:///${id}.json`, JSON.stringify(doc)]));
-  return readNames(Object.keys(docs).map((id) => ({ id, entry: `mem:///${id}.json` })), [openapiPack], new MemoryHost(files), mayDiffer);
+  return readNames(Object.keys(docs).map((id) => ({ id, entry: `mem:///${id}.json` })), [openapiPack], new MemoryHost(files), mayDiffer === undefined ? {} : { mayDiffer });
 };
 const found = async (...docs: unknown[]) => (await compare(Object.fromEntries(docs.map((d, i) => [`api${i}`, d])))).differences.map((d) => `${d.kind} ${d.variants.map((v) => v.is).join(" | ")}`);
 const x = (...schemas: unknown[]) => found(...schemas.map((s) => api({ x: s })));
@@ -49,6 +49,12 @@ describe("names of several APIs", () => {
     assert.deepEqual(await x({ allOf: [{ type: "string" }, { format: "uuid", type: "string" }] }, { type: "string", format: "date" }), ["type string (date) | string (uuid)"]);
     assert.deepEqual(await x({ properties: {}, anyOf: [{ required: ["a"] }, { required: ["b"] }] }, { type: "integer" }), ["type integer | object"]);
     assert.deepEqual(await x({ type: ["string", "integer"], enum: [1, 2] }, { type: "string" }), ["type integer | string"]);
+  });
+
+  it("have the same types in any order, also in a cycle", async () => {
+    const schemas = { Cat: { allOf: [{ $ref: "#/components/schemas/Pet" }, { type: "object" }] }, Pet: { oneOf: [{ $ref: "#/components/schemas/Cat" }] } };
+    const [cat, pet] = [{ cat: { $ref: "#/components/schemas/Cat" } }, { pet: { $ref: "#/components/schemas/Pet" } }];
+    for (const properties of [{ ...cat, ...pet }, { ...pet, ...cat }]) assert.deepEqual(await found(api(properties, { schemas }), api({ pet: { type: "string" }, cat: { type: "string" } })), ["type object | string", "type object | string"]);
   });
 
   it("are no patterns, and numbers in them count", async () => {
@@ -105,7 +111,7 @@ describe("names of several APIs", () => {
       "mem:///b.json": JSON.stringify(api({ ownerId: { type: "string" } })),
       "mem:///c.json": JSON.stringify(api({ ownerId: { type: "string" } }, { schemas: { Lost: { $ref: "./missing.json" } } })),
     });
-    const of = (...ids: string[]) => readNames(ids.map((id) => ({ id, entry: `mem:///${id}.json` })), [openapiPack], host, { gone: "old" });
+    const of = (...ids: string[]) => readNames(ids.map((id) => ({ id, entry: `mem:///${id}.json` })), [openapiPack], host, { mayDiffer: { gone: "old" } });
     assert.deepEqual((await of("a", "b")).differences.map((d) => d.name), ["ownerId"]);
     const lost = await of("b", "c");
     assert.match(lost.apis[1]?.note ?? "", /only a part of it could be read: .*missing\.json/);
@@ -120,7 +126,8 @@ describe("names of several APIs", () => {
 
   it("can change in the next version of an API", async () => {
     const files = { "mem:///v1.json": JSON.stringify(api({ x: { type: "integer" } })), "mem:///v2.json": JSON.stringify(api({ x: { type: "string" } })), "mem:///c.json": JSON.stringify(api({ x: { type: "string" } })) };
-    const of = async (...ids: string[]) => (await readNames(ids.map((id) => ({ id, entry: `mem:///${id}.json`, ...(id === "v2" ? { supersedes: "v1" } : {}) })), [openapiPack], new MemoryHost(files))).differences.length;
+    const apis = [{ id: "v1" }, { id: "between", supersedes: "v1" }, { id: "v2", supersedes: "between" }, { id: "c" }];
+    const of = async (...ids: string[]) => (await readNames(ids.map((id) => ({ id, entry: `mem:///${id}.json` })), [openapiPack], new MemoryHost(files), { apis })).differences.length;
     assert.deepEqual([await of("v1", "v2"), await of("v2", "c"), await of("v1", "v2", "c")], [0, 0, 1]);
   });
 
@@ -148,6 +155,15 @@ describe("names of several APIs", () => {
     const { compareNames } = await import("../src/names.ts");
     const { differences } = quick("compare", () => compareNames(Array.from({ length: 300 }, (_, i) => ({ api: `a${i}`, names: i < 3 ? names.names : names.names.slice(0, 100) }))));
     assert.deepEqual(differences.map((d) => [d.name, d.kind, d.variants.length]), [["x", "type", 2]]);
+    // Many combinations of types, which a name has in one API and not in the other
+    const all14 = ["string", "integer", "boolean", "object", "array", ...["date", "date-time", "time", "duration", "uuid", "ipv4", "ipv6", "email", "uri"].map((f) => `string (${f})`)];
+    const place = () => ({ uri: "mem:///a.json", pointer: "" });
+    const many = Array.from({ length: 200 }, (_, k) => Array.from({ length: 900 }, (_, i) => ({ name: `n${k}`, in: "property" as const, types: ["number", ...all14.filter((_, b) => ((i >> b) & 1) === 1)], count: 1, place }))).flat();
+    assert.equal(quick("compare types", () => compareNames([{ api: "a", names: many }, { api: "b", names: many }])).differences.length, 0);
+    // Cycles through each other, where each one is read again from elsewhere
+    const knot = Object.fromEntries(Array.from({ length: 2000 }, (_, i) => [`K${i}`, { oneOf: [1, 7, 31].map((k) => ({ $ref: `#/components/schemas/K${(i * k + k) % 2000}` })), properties: { [`k${i}`]: { $ref: `#/components/schemas/K${(i * 3) % 2000}` } } }]));
+    const knotted = await openapiPack.assemble("mem:///k.json", new MemoryHost({ "mem:///k.json": JSON.stringify(api({}, { schemas: knot })) }));
+    assert.equal(quick("cycles", () => openapiPack.names!(knotted, "3.1.0")).names.length, 2000);
     // Many names below a long one
     const long = JSON.stringify(api({}, { schemas: { ["k".repeat(300_000)]: { properties: Object.fromEntries(Array.from({ length: 20_000 }, (_, i) => [`p${i}`, { type: "string" }])) } } }));
     const below = await openapiPack.assemble("mem:///l.json", new MemoryHost({ "mem:///l.json": long }));
