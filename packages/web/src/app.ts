@@ -607,11 +607,12 @@ function offsetOfLine(text: string, line: number): number {
   return offset;
 }
 
-/** On a narrow screen the editor can be far above the list that was clicked. */
+/** Whether all of the editor is in view. */
 const isEditorShown = () => {
   const [main, editor] = [".main", ".editor-pane"].map((s) => document.querySelector(s)?.getBoundingClientRect());
   return main !== undefined && editor !== undefined && editor.height > 0 && editor.top >= main.top - 1 && editor.bottom <= main.bottom + 1;
 };
+/** On a narrow screen the editor can be far above the list that was clicked. */
 const showEditor = () => document.querySelector(".editor-pane")?.scrollIntoView({ block: "nearest" });
 
 function jumpTo(line: number, column = 1) {
