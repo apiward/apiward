@@ -1096,6 +1096,9 @@ describe("mock with state: JSON Patch", () => {
     call("PUT", "/t/a", { status: "outer", meta: { n: 1 }, data: { status: "inner" } });
     assert.deepEqual(call("PATCH", "/t/a", [{ op: "replace", path: "/status", value: "S" }], patch).json, { status: "outer", meta: { n: 1 }, data: { id: "a", status: "S" } });
     assert.deepEqual(call("PATCH", "/t/a", [{ op: "replace", path: "/meta/n", value: 2 }], patch).json, { status: "outer", meta: { n: 2 }, data: { id: "a", status: "S" } });
+    // Also if it isn't there yet
+    call("PUT", "/t/b", { data: { status: "inner" } });
+    assert.deepEqual(call("PATCH", "/t/b", [{ op: "add", path: "/meta", value: { n: 1 } }], patch).json, { data: { id: "b", status: "inner" }, meta: { n: 1 } });
   });
 
   it("refuses new mistakes, whatever was wrong before, and what is read-only deeper", async () => {

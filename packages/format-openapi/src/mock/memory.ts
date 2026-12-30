@@ -386,13 +386,14 @@ export class Memory {
   /** The resource after a JSON Patch. The contract can't say which values it may have, so what comes out has to fit. */
   private operated(before: Obj, old: Obj, patch: readonly unknown[], request: MockRequest): { readonly whole: unknown } | { readonly answer: MockAnswer } {
     const { responses, role } = this.s;
-    const { wrapper } = role;
+    const { wrapper, shown } = role;
     const { names } = this.described(this.coreSchemas);
+    const around = this.described(shown === undefined ? [] : [shown]).names;
     /** Whether a path starts at what is around the resource, and not at the resource itself. */
     const isOuter = (o: Obj, pointer: unknown) => {
       const first = typeof pointer === "string" ? pathOf(pointer)[0] : undefined;
       if (first === undefined) return pointer === "" && isObj(o["value"]) && Object.hasOwn(o["value"], wrapper as string);
-      return first === wrapper || (Object.hasOwn(before, first) && !names.has(first) && !Object.hasOwn(old, first));
+      return first === wrapper || (!names.has(first) && !Object.hasOwn(old, first) && (Object.hasOwn(before, first) || around.has(first)));
     };
     const isInner = wrapper !== undefined && !patch.some((o) => isObj(o) && (isOuter(o, o["path"]) || isOuter(o, o["from"])));
     const refused = (status: 409 | 422, reason: string) => ({ answer: responses.error(request, status, "The patch can't be applied", reason) });
