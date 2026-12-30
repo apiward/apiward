@@ -757,6 +757,24 @@ function namesOf(way: Way | undefined): readonly string[] {
   return parts.reverse().flat();
 }
 
+/** Two schemas that are compared, with what was found so far. */
+interface Comparison {
+  readonly bv: View;
+  readonly av: View;
+  readonly b: Located;
+  readonly a: Located;
+  readonly dir: Dir;
+  readonly result: PairResult;
+  readonly out: LocalChange[];
+  readonly children: Edge[];
+  readonly inside: Edge[];
+  readonly bt: Types;
+  readonly at: Types;
+  /** `key` is the keyword that the change is in: the `allOf` member that sets it is the place to look. */
+  readonly add: (kind: string, detail: string, key?: string, details?: Details & { readonly of?: string }) => void;
+  readonly values: (key: string) => Details;
+}
+
 /** What comparing one pair of schemas finds: its own changes, and the sub-schema pairs to compare. */
 interface PairResult {
   readonly b: Located;
@@ -1340,8 +1358,7 @@ export class SchemaDiffer {
 
   private compareViews(bv: View, av: View, b: Located, a: Located, dir: Dir, result: PairResult): void {
     const { local: out, children, inside } = result;
-    /** `key` is the keyword that the change is in: the `allOf` member that sets it is the place to look. */
-    const add = (kind: string, detail: string, key?: string, details: Details & { readonly of?: string } = {}) => {
+    const add: Comparison["add"] = (kind, detail, key, details = {}) => {
       const at = (v: View, whole: Located, key: string | undefined) => (key === undefined ? undefined : changedLayer(v, v === bv ? av : bv, key)) ?? whole;
       out.push({ kind, path: [], detail, before: at(bv, b, key), after: at(av, a, key), ...details });
     };
@@ -1367,9 +1384,26 @@ export class SchemaDiffer {
     // Wrapping a schema in oneOf/anyOf (or unwrapping it) is a variant change, not a rewrite
     if (this.wrapping(bv, av, b, a, dir, out, children)) return;
 
-    // Types and null
     const bt = this.typesWithVariants(this.before, bv);
     const at = this.typesWithVariants(this.after, av);
+    const both: Comparison = { bv, av, b, a, dir, result, out, children, inside, bt, at, add, values };
+    // In the order of the report
+    this.types(both);
+    this.refusedTypes(both);
+    this.enums(both);
+    this.limits(both);
+    this.texts(both);
+    this.keywords(both);
+    this.annotations(both);
+    this.properties(both);
+    this.otherProperties(both);
+    this.items(both);
+    this.places(both);
+    this.variants(both);
+  }
+
+  /** What types it allows, and null. */
+  private types({ bv, av, bt, at, add }: Comparison): void {
     if (bt.types !== undefined || at.types !== undefined) {
       const list = (s: Set<string> | undefined) => (s === undefined ? "any type" : [...s].join(" or "));
       if (bt.types === undefined) add("type-narrowed", `now only allows ${list(at.types)} (was any type)`);
@@ -1388,8 +1422,10 @@ export class SchemaDiffer {
         else if (bt.nullable && !at.nullable) add("nullable-removed", "can no longer be null", key(bv));
       }
     }
+  }
 
-    // A value that two variants of a `oneOf` allow isn't allowed
+  /** What two variants of a `oneOf` allow isn't allowed. */
+  private refusedTypes({ bv, av, b, a, out, bt }: Comparison): void {
     const refused = this.refused(this.after, av);
     if (refused.size > 0) {
       const before = this.refused(this.before, bv);
@@ -1397,7 +1433,10 @@ export class SchemaDiffer {
       const lost = (accepted === undefined ? [...refused] : shared(refused, accepted)).filter((t) => !covered(t, before));
       if (lost.length > 0) out.push(ambiguous(new Set(lost), b, first(av, "oneOf")?.loc ?? a));
     }
+  }
 
+  /** `enum` and `const`, which is an enum of one value. */
+  private enums({ bv, av, bt, at, add }: Comparison): void {
     // Enums (3.1 `const` is a one-value enum)
     const enumOf = (v: View): string[] | undefined => {
       const lists = all(v, "enum").flatMap(({ node }) => (node.kind === "array" ? [valuesIn(node)] : []));
@@ -1425,8 +1464,10 @@ export class SchemaDiffer {
       for (const v of ae) if (!bs.has(v)) add("enum-value-added", `now allows the value ${v}`, "enum", this.enumDetails("after", v, av));
     } else if (be === undefined && ae !== undefined) add("enum-added", `is now restricted to ${ae.join(", ")}`, "enum", this.enumDetails("after", `[${ae.join()}]`, av));
     else if (be !== undefined && ae === undefined) add("enum-removed", `is no longer restricted to ${be.join(", ")}`, "enum", this.enumDetails("before", `[${be.join()}]`, bv));
+  }
 
-    // Constraints
+  /** Limits, `uniqueItems` and `multipleOf`. */
+  private limits({ bv, av, add, values }: Comparison): void {
     const counted = first(bv, "contains") !== undefined && first(av, "contains") !== undefined;
     const num = (v: View, key: string) => {
       const x = scalar(v, key);
@@ -1475,8 +1516,10 @@ export class SchemaDiffer {
       const detail = am === undefined ? `no longer has to be a multiple of ${bm}` : bm === undefined ? `must now be a multiple of ${am}` : `must now be a multiple of ${am} instead of ${bm}`;
       add(kind, detail, undefined, values("multipleOf"));
     }
+  }
 
-    // Pattern, format, default, deprecated, discriminator
+  /** `pattern` and `format`. */
+  private texts({ bv, av, bt, at, add, values }: Comparison): void {
     const bp = scalar(bv, "pattern") || undefined; // an empty pattern matches everything
     const ap = scalar(av, "pattern") || undefined;
     if (bp !== ap) {
@@ -1497,6 +1540,10 @@ export class SchemaDiffer {
       else if (af === undefined) add("format-removed", `no longer has format ${json(bf)}`, undefined, values("format"));
       else add("format-changed", `changed from ${json(bf)} to ${json(af)}`, undefined, { ...values("format"), of: "format" });
     }
+  }
+
+  /** Keywords that are compared as a whole, or by the schemas in them. */
+  private keywords({ bv, av, out, children, inside, add }: Comparison): void {
     for (const [kw, holds] of Object.entries(GENERIC_KEYWORDS)) {
       const m = pairUp(all(bv, kw), all(av, kw), (x) => json(IF_THEN.has(kw) ? [...IF_THEN].map((k) => valueAt(x.layer, k)) : toValue(x.node)));
       if (m.added.length > 0) add("constraint-tightened", `now has \`${kw}\``, kw);
@@ -1512,6 +1559,10 @@ export class SchemaDiffer {
         } else children.push(...pairs);
       }
     }
+  }
+
+  /** `x-extensible-enum`, `default`, `deprecated` and `discriminator`. */
+  private annotations({ bv, av, add, values }: Comparison): void {
     const bx = first(bv, "x-extensible-enum")?.node;
     const ax = first(av, "x-extensible-enum")?.node;
     if (bx?.kind === "array" && ax?.kind === "array") {
@@ -1542,8 +1593,10 @@ export class SchemaDiffer {
     const bdisc = discriminator(bv, av);
     const adisc = discriminator(av, bv);
     if (bdisc !== adisc && bdisc !== undefined && adisc !== undefined) add("discriminator-changed", "changed", undefined, { of: "discriminator" });
+  }
 
-    // Properties
+  /** Properties, and which are required. */
+  private properties({ bv, av, b, a, dir, out, children }: Comparison): void {
     const visible = (v: View, name: string, loc: Located) => {
       const g = v === bv ? this.before : this.after;
       const pv = viewOf(g, derefPure(g, loc));
@@ -1603,8 +1656,10 @@ export class SchemaDiffer {
       const at = (v: View, whole: Located) => changedLayer(v, v === bv ? av : bv, "required") ?? whole;
       out.push({ kind, path: [name], detail, before: at(bv, b), after: at(av, a) });
     }
+  }
 
-    // additionalProperties
+  /** `additionalProperties`. */
+  private otherProperties({ bv, av, b, a, children, bt, at, add }: Comparison): void {
     const apOf = (v: View) => all(v, "additionalProperties").find((x) => isFalseNode(x.node)) ?? first(v, "additionalProperties");
     const bap = apOf(bv);
     const aap = apOf(av);
@@ -1621,8 +1676,10 @@ export class SchemaDiffer {
         children.push({ prefix: ["*"], b: bap?.loc ?? child(b, ["additionalProperties"], trueNode(b.node)), a: aap?.loc ?? child(a, ["additionalProperties"], trueNode(a.node)) });
       }
     }
+  }
 
-    // Array items
+  /** `items` of an array. */
+  private items({ bv, av, b, a, children }: Comparison): void {
     const itemsOf = (v: View) => {
       const found = all(v, "items");
       return found.length > 1 && found.every((x) => x.node.kind === "object") ? { loc: combine(found.map((x) => x.loc)) } : (found.find((x) => isFalseNode(x.node)) ?? found[0]);
@@ -1639,7 +1696,10 @@ export class SchemaDiffer {
         }
       } else children.push({ prefix: ["[]"], b: anyB.loc, a: anyA.loc });
     }
+  }
 
+  /** Where a `$dynamicRef` can lead. */
+  private places({ bv, av, b, a, dir, children, result }: Comparison): void {
     // With several places to go to, any of them can be the one. A single one is a part of the schema
     const places = (v: View, graph: ApiGraph) => (v.setting.has("$dynamicRef") ? v.layers.flatMap((l) => dynamicOf(graph, l) ?? []).filter((d) => d.several) : []);
     const [was, is] = [places(bv, this.before), places(av, this.after)];
@@ -1652,8 +1712,10 @@ export class SchemaDiffer {
       this.step(pairs.length * DYNAMIC_STEP);
       for (const pair of pairs) children.push(pair); // there can be too many for one call
     }
+  }
 
-    // oneOf / anyOf variants, matched by $ref or by position
+  /** Variants of `oneOf` and `anyOf`, matched by `$ref` or by position. */
+  private variants({ bv, av, b, a, dir, out, children, bt, at }: Comparison): void {
     const unions = (v: View) => [...all(v, "oneOf"), ...all(v, "anyOf")].filter((x) => x.node.kind === "array");
     const keyword = (x: { loc: Located }) => String(x.loc.pointer[x.loc.pointer.length - 1]);
     const same = pairUp(unions(bv), unions(av), (x) => `${keyword(x)} ${digest(x.node)}`, keyword);
