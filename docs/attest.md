@@ -35,7 +35,12 @@ Rules: ce92f72f5a1c (the files with the rules weren't looked at; --policy does t
 
 This runs no rules, and needs no config, git or network. The exit code is 0 if the files are the same, 1 if not, and 3 if the manifest can't be used.
 
-Apiward does this for its own services: each [release](https://github.com/apiward/apiward/releases) from 0.67.0 on has their descriptions, and a manifest of what passed since the release before.
+Apiward does this for its own services: each [release](https://github.com/apiward/apiward/releases) from 0.67.0 on has their descriptions, and a manifest of what passed since the release before. The manifest is signed with [GitHub's artifact attestations](https://docs.github.com/en/actions/concepts/security/artifact-attestations), which the GitHub CLI checks:
+
+```bash
+gh attestation verify apiward-manifest.json --repo apiward/apiward \
+  --signer-workflow apiward/apiward/.github/workflows/release.yml
+```
 
 ## In GitHub Actions
 
