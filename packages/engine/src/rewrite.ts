@@ -1,5 +1,5 @@
 import { blockItem, blockLines, isSound, isYamlUri, lineEnd, sameValue, yamlFlow, yamlScalar } from "./fix.ts";
-import { toValue, type ArrayNode, type Document, type Entry, type Node, type ObjectNode } from "./model.ts";
+import { toValue, type ArrayNode, type Document, type Entry, type Node } from "./model.ts";
 import { parseJson } from "./syntax/json.ts";
 import { parseYaml } from "./syntax/yaml/index.ts";
 

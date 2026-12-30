@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { check, diffApis, MemoryHost, Tracer } from "@apiward/engine";
+import { diffApis, MemoryHost, Tracer } from "@apiward/engine";
 import { openapiPack } from "@apiward/format-openapi";
 import { cpuTime, MB, quick } from "./slow-input.ts";
 

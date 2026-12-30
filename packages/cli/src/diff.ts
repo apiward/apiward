@@ -27,7 +27,7 @@ import {
   type UsageSummary,
 } from "@apiward/engine";
 import { GitFiles } from "./git-files.ts";
-import { ConfigProblem, noSuchApi, expandGlobs, skipsFor } from "./project.ts";
+import { noSuchApi, expandGlobs, skipsFor } from "./project.ts";
 
 const execFileAsync = promisify(execFile);
 
