@@ -190,6 +190,11 @@ class Descriptions {
       const open = described.some((d) => d.open);
       const rest = open ? distinct(described.flatMap((d) => d.rest)) : [];
       for (const [name, v] of Object.entries(value)) {
+        // Most are known, and have nothing inside
+        if ((typeof v !== "object" || v === null) && described.some((d) => d.names.has(name))) {
+          if (!spend(1 + described.length)) return out;
+          continue;
+        }
         const mine = described.flatMap((d) => d.names.get(name) ?? []);
         if (!spend(1 + described.length + mine.length)) return out;
         if (mine.length > 0) go(name, v, distinct(mine));

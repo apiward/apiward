@@ -155,11 +155,15 @@ class Operation implements TrafficOperation {
       else if (request.body !== "" && !readable) unchecked.push(`request bodies in ${type}`);
     }
     const found = this.check.all(exchange.body === undefined ? { ...request, body: "" } : request, path, (i) => {
+      const { body } = exchange;
       const counts =
-      // Browsers leave cookies out when they export what they recorded. A server may ignore what is read-only
-      !(i.in === "cookie" && request.headers["cookie"] === undefined) && !((i.in === "formData" || i.in === "body") && exchange.body === undefined) && !i.message.endsWith(": is read-only and must not be sent in requests")
-      // Swagger 2.0 can leave out what an operation takes
-      && !(i.ruleId === "mock/body-type" && this.undeclared("consumes"));
+        // Browsers leave cookies out when they export what they recorded
+        !(i.in === "cookie" && request.headers["cookie"] === undefined) &&
+        !((i.in === "formData" || i.in === "body") && body === undefined) &&
+        // A server may ignore it
+        !i.message.endsWith(": is read-only and must not be sent in requests") &&
+        // Swagger 2.0 can leave out what an operation takes
+        !(i.ruleId === "mock/body-type" && this.undeclared("consumes"));
       if (!counts) excused.push(i);
       return counts;
     });
