@@ -173,6 +173,52 @@ describe("what is published is what was reviewed", () => {
       assert.equal((await compare(published("Dog", { dog: "Dog.json" }), split({ dog: "Dog.json" }))).same, false);
     });
 
+    it("and a discriminator takes the names of the schemas that extend its parent", async () => {
+      const pet = (mapping?: object) => ({ type: "object", properties: { kind: { type: "string" } }, discriminator: { propertyName: "kind", ...(mapping !== undefined ? { mapping } : {}) } });
+      const extend = (parent: string) => ({ allOf: [{ $ref: parent }, { type: "object", properties: { bark: { type: "string" } } }] });
+      const c = (name: string) => `#/components/schemas/${name}`;
+      const published = (dog: string, parent: object = pet(), schema: object = { $ref: c(dog) }) => api(schema, { components: { schemas: { [dog]: extend(c("Pet")), Pet: parent } } });
+      const split = (parent: object = pet(), schema: object = { $ref: "Dog.json" }) => ({ "a.json": api(schema), "Dog.json": extend("Pet.json"), "Pet.json": parent });
+      const renamed = { count: 1, first: [c("Hound").slice(1)] };
+      assert.equal((await compare(published("Dog"), split())).same, true);
+      assert.deepEqual((await compare(published("Hound"), split())).places, renamed);
+      // The mapping has the name, or that of another one
+      assert.equal((await compare(published("Hound", pet({ dog: c("Hound") })), split(pet({ dog: "Dog.json" })))).same, true);
+      assert.deepEqual((await compare(published("Hound", pet({ pet: c("Pet") })), split(pet({ pet: "Pet.json" })))).places, renamed);
+      // Without a discriminator, no client sends it
+      assert.equal((await compare(published("Hound", { type: "object" }), split({ type: "object" }))).same, true);
+      // Also through another one, and twice
+      const puppy = (name: string, dog: string) => ({ [name]: extend(dog) });
+      const deep = (name: string) => api({ type: "array", items: { $ref: c(name) } }, { components: { schemas: { ...puppy(name, c("Dog")), Dog: extend(c("Pet")), Pet: pet() } } });
+      const files = { ...split(pet(), { type: "array", items: { $ref: "Puppy.json" } }), "Puppy.json": extend("Dog.json") };
+      assert.deepEqual([(await compare(deep("Puppy"), files)).same, (await compare(deep("Whelp"), files)).places], [true, { count: 1, first: [c("Whelp").slice(1)] }]);
+      // A variant that extends its parent too is one difference
+      const both = (parent: string, dog: string) => ({ oneOf: [{ $ref: dog }], discriminator: { propertyName: "kind" }, properties: { x: { $ref: parent } } });
+      assert.equal((await compare(published("Hound", pet(), both(c("Pet"), c("Hound"))), split(pet(), both("Pet.json", "Dog.json")))).places?.count, 1);
+      // The description itself can have a name for the file, and a bundle one for what is behind that
+      const named = (schema: object) => ({ ...split(), "a.json": api(schema, { components: { schemas: { Hound: { $ref: "Dog.json" } } } }) });
+      for (const schema of [{ $ref: "Dog.json" }, { $ref: c("Hound") }]) {
+        assert.equal((await compare(published("Hound"), named(schema))).same, true);
+        assert.equal((await compare(published("Dog"), named(schema))).same, false);
+      }
+      const behind = api({ $ref: c("Hound") }, { components: { schemas: { Hound: { $ref: c("dog_file") }, dog_file: extend(c("Pet")), Pet: pet() } } });
+      assert.equal((await compare(behind, named({ $ref: c("Hound") }))).same, true);
+      // The names are those of the whole description, also for what is left out of the comparison
+      for (const [dog, differs] of [["Hound", false], ["Dog", true]] as const) assert.deepEqual((await compare(published(dog), named({ $ref: "Dog.json" }), ["/paths/~1a"])).ignored, [{ pointer: "/paths/~1a", differs }]);
+      // In Swagger 2.0, clients can send the name of the parent too
+      const two = (ref: string, definitions?: object) => ({ swagger: "2.0", info: { title: "A", version: "1" }, paths: { "/a": { get: { responses: { "200": { description: "OK", schema: { $ref: ref } } } } } }, ...(definitions !== undefined ? { definitions } : {}) });
+      const animal = { type: "object", required: ["kind"], properties: { kind: { type: "string" } }, discriminator: "kind" };
+      for (const [name, same] of [["Pet", true], ["Animal", false]] as const)
+        assert.equal((await compare(two(`#/definitions/${name}`, { [name]: animal }), { "a.json": two("Pet.json"), "Pet.json": animal })).same, same, name);
+      // Written in place, it has no name
+      const inPlace = api(extend(c("Pet")), { components: { schemas: { Pet: pet() } } });
+      assert.equal((await compare(inPlace, split())).places?.count, 1);
+      assert.equal((await compare(published("Dog"), split(pet(), extend("Pet.json")))).places?.count, 1);
+      // Extends itself
+      const loop = { "a.json": api({ $ref: "Dog.json" }), "Dog.json": extend("Dog.json") };
+      assert.equal((await compare(api({ $ref: c("Hound") }, { components: { schemas: { Hound: extend(c("Hound")) } } }), loop)).same, true);
+    });
+
     it("and only a discriminator names a file", async () => {
       const pet = (dog: string) => ({ type: "object", discriminator: { propertyName: "kind", mapping: { dog } } });
       const dog = (parent: string, more: object = {}) => ({ allOf: [{ $ref: parent }], ...more });

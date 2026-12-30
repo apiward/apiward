@@ -69,18 +69,23 @@ export function differentPlaces(before: ApiGraph, after: ApiGraph, follow: boole
 
   // `R` is a value of an enum there, and `"R"` isn't
   const isGraphql = before.roots !== undefined;
-  /** Variants with another name, if the name is what clients send: a discriminator without a mapping for them. */
+  let steps = 0;
+  const step = (count = 1) => {
+    if ((steps += count) > MOST_STEPS) throw new PlacesProblem(CIRCLES);
+  };
+  const [namesBefore, namesAfter] = [namesOf(before, followBefore, step), namesOf(after, followAfter, step)];
+  const isSameName = (a: ReadonlySet<string> = new Set(), b: ReadonlySet<string> = new Set()) => a.size + b.size === 0 || share(a, b, step);
+  /** Variants with another name, if the name is what clients send. */
   const renamed = (a: ObjectNode, b: ObjectNode): PointerSegment[][] => {
     if (get(a, "discriminator") === undefined) return [];
     return ["oneOf", "anyOf"].flatMap((key) => {
-      const [x, y] = [impliedNames(a, key, followBefore), impliedNames(b, key, followAfter)];
-      return x.length !== y.length ? [] : x.flatMap((name, i) => (name === y[i] ? [] : [[key, i]]));
+      const [x, y] = [namesBefore.ofVariants(a, key), namesAfter.ofVariants(b, key)];
+      return x.length !== y.length ? [] : x.flatMap((names, i) => (isSameName(names, y[i]) ? [] : [[key, i]]));
     });
   };
 
-  let steps = 0;
   for (let next = left.pop(); next !== undefined; next = left.pop()) {
-    if (++steps > MOST_STEPS) throw new PlacesProblem(CIRCLES);
+    step();
     const { a, b, at, hops } = next;
     if (a === undefined || b === undefined) {
       const path = follow && a === undefined && (at?.depth ?? 0) <= 3 ? pathOf(at) : [];
@@ -92,6 +97,9 @@ export function differentPlaces(before: ApiGraph, after: ApiGraph, follow: boole
     if (follow && hops < MOST_HOPS) {
       const isMapped = a.kind === "scalar" && at?.up !== undefined && (at.key === "defaultMapping" ? at.up.key : at.up.key === "mapping" ? at.up.up?.key : undefined) === "discriminator";
       const [x, y] = [followBefore(a, isMapped), followAfter(b, isMapped)];
+      // Once for all references behind each other. A variant can extend its parent too, and then has the same node
+      if (hops === 0 && (x ?? y) !== undefined && a.kind === "object" && b.kind === "object" && !isSameName(namesBefore.of(a), namesAfter.of(b)) && (namesBefore.isSent(a) || namesAfter.isSent(b)))
+        differs(y === undefined ? at : stepsOf(y.target.pointer), namesAfter.endOf(b));
       if (x !== undefined && y !== undefined && a.kind === b.kind) {
         use(y.target);
         // What is beside a reference can also be beside another one that it leads to
@@ -120,7 +128,10 @@ export function differentPlaces(before: ApiGraph, after: ApiGraph, follow: boole
       }
     }
     if (a.kind === "object" && b.kind === "object") {
-      if (follow) for (const place of renamed(a, b)) differs(stepsOf([...pathOf(at), ...place]), nodeAt(b, place));
+      if (follow) for (const place of renamed(a, b)) {
+        const variant = nodeAt(b, place);
+        differs(stepsOf([...pathOf(at), ...place]), variant && namesAfter.endOf(variant));
+      }
       const [x, y] = [entriesOf(before, a), entriesOf(after, b)];
       const keys = [...new Set([...x.keys(), ...y.keys()])].reverse();
       for (const key of keys) left.push({ a: x.get(key), b: y.get(key), at: below(at, key), hops: 0 });
@@ -181,20 +192,98 @@ const otherFile = (node: Node): string | undefined => {
   return file === undefined || file === "" || /^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(file) ? undefined : file;
 };
 
-/** What a discriminator takes for each variant: the name of the schema, unless a mapping has it. */
-function impliedNames(schema: ObjectNode, key: string, follow: Follow): (string | undefined)[] {
-  const variants = get(schema, key);
-  if (variants?.kind !== "array") return [];
-  const mapping = get(get(schema, "discriminator"), "mapping");
-  const values = mapping?.kind === "object" ? mapping.entries.map((e) => e.value) : [];
-  const mapped = new Set(values.map((v) => follow(v, true)?.target.node));
-  const names = new Set(values.map((v) => (v.kind === "scalar" ? v.value : undefined)));
-  return variants.items.map((variant) => {
-    const target = follow(variant)?.target;
-    if (target === undefined) return undefined;
-    const name = String(target.pointer.at(-1) ?? target.doc.uri.split("/").pop()?.replace(/\.\w+$/, ""));
-    return mapped.has(target.node) || names.has(name) ? undefined : name;
-  });
+/** What schemas are called, as clients send these names where a discriminator has no mapping for them. */
+interface Names {
+  /** Undefined for a variant with a mapping. */
+  readonly ofVariants: (schema: ObjectNode, key: string) => (ReadonlySet<string> | undefined)[];
+  /** None for a schema that is written in place. */
+  readonly of: (node: Node) => ReadonlySet<string>;
+  /** Whether a schema extends one with a discriminator, also through others, and has no mapping there. */
+  readonly isSent: (node: Node) => boolean;
+  /** Where references lead in the end. */
+  readonly endOf: (node: Node) => Node;
+}
+
+function namesOf(graph: ApiGraph, follow: Follow, step: (count?: number) => void): Names {
+  const endOf = (node: Node, isMapped = false): Node => {
+    let end = follow(node, isMapped)?.target.node ?? node;
+    for (let hops = 0; hops < MOST_HOPS; hops++) {
+      const next = follow(end)?.target.node;
+      if (next === undefined) break;
+      end = next;
+    }
+    return end;
+  };
+  /** The components of the description itself: one can only refer to a file, or to another one. */
+  const components = new Map<Node, Set<string>>();
+  // Not the root of the entry: that can be only a part
+  const root = graph.entry && (graph.documents.get(graph.entry.uri)?.root ?? graph.entry.root);
+  for (const group of [get(get(root, "components"), "schemas"), get(root, "definitions")]) {
+    if (group?.kind !== "object") continue;
+    for (const { key, value } of group.entries) {
+      const end = endOf(value);
+      const known = components.get(end);
+      if (known === undefined) components.set(end, new Set([key]));
+      else known.add(key);
+    }
+  }
+  const of = (node: Node): ReadonlySet<string> => {
+    const known = components.get(endOf(node));
+    if (known !== undefined) return known;
+    const target = follow(node)?.target;
+    return new Set(target === undefined ? [] : [String(target.pointer.at(-1) ?? target.doc.uri.split("/").pop()?.replace(/\.\w+$/, ""))]);
+  };
+  /** What each schema with a discriminator has in its mapping: schemas, and names of them. */
+  const mappings = new Map<Node, { readonly nodes: ReadonlySet<Node>; readonly names: ReadonlySet<unknown> }>();
+  const isMapped = (parent: Node, node: Node): boolean => {
+    let known = mappings.get(parent);
+    if (known === undefined) {
+      const mapping = get(get(parent, "discriminator"), "mapping");
+      const values = mapping?.kind === "object" ? mapping.entries.map((e) => e.value) : [];
+      known = { nodes: new Set(values.map((v) => endOf(v, true))), names: new Set(values.map((v) => (v.kind === "scalar" ? v.value : undefined))) };
+      mappings.set(parent, known);
+    }
+    const { nodes, names } = known;
+    return nodes.has(endOf(node)) || share(of(node), names, step);
+  };
+  const sent = new Map<Node, boolean>();
+  const find = (schema: Node): boolean => {
+    const own = endOf(schema);
+    const met = new Set<Node>([own]);
+    // A set also goes through what is added meanwhile
+    for (const node of met) {
+      const discriminator = get(node, "discriminator");
+      // In Swagger 2.0, where it is a text, clients can send the name of the parent too
+      if (discriminator !== undefined && (node !== own || discriminator.kind === "scalar") && !isMapped(node, schema)) return true;
+      const all = get(node, "allOf");
+      if (all?.kind !== "array") continue;
+      step(all.items.length);
+      for (const item of all.items) met.add(endOf(item));
+    }
+    return false;
+  };
+  return {
+    of,
+    endOf,
+    ofVariants: (schema, key) => {
+      const variants = get(schema, key);
+      return variants?.kind === "array" ? variants.items.map((variant) => (isMapped(schema, variant) ? undefined : of(variant))) : [];
+    },
+    isSent: (node) => {
+      const end = endOf(node);
+      let known = sent.get(end);
+      if (known === undefined) sent.set(end, (known = find(node)));
+      return known;
+    },
+  };
+}
+
+/** Whether something is in both. A schema can have thousands of names. */
+function share(a: ReadonlySet<unknown>, b: ReadonlySet<unknown>, step: (count: number) => void): boolean {
+  const [few, many] = a.size < b.size ? [a, b] : [b, a];
+  step(few.size);
+  for (const x of few) if (many.has(x)) return true;
+  return false;
 }
 
 /** What counts beside a reference instead of what is at its target. Of anything else, both count. */
