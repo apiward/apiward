@@ -5,13 +5,17 @@ type Piece = { readonly text: string } | { readonly name: string };
 
 export interface Template<T> {
   readonly segments: readonly (readonly Piece[])[];
+  /** Of each segment without parameters, its text. */
+  readonly texts: readonly (string | undefined)[];
   readonly target: T;
 }
 
 export function template<T>(path: string, target: T): Template<T> {
   // AWS and others tell operations apart with "#…" or "?…"
   const clean = path.split(/[?#]/, 1)[0] as string;
-  return { segments: clean.split("/").slice(1).map(pieces), target };
+  const segments = clean.split("/").slice(1).map(pieces);
+  const texts = segments.map((s) => (s.every((p) => "text" in p) ? s.map((p) => p.text).join("") : undefined));
+  return { segments, texts, target };
 }
 
 function pieces(segment: string): Piece[] {
@@ -40,11 +44,12 @@ export function decoded(text: string): string {
 /** The templates that a path fits, with the values as they were sent. Those with more fixed text come first. */
 export function match<T>(templates: readonly Template<T>[], path: string): { readonly target: T; readonly values: ReadonlyMap<string, string> }[] {
   const segments = path.split("/").slice(1);
+  const plain = segments.map(decoded);
   const found: { target: T; values: Map<string, string>; fixed: readonly number[] }[] = [];
   for (const t of templates) {
-    if (t.segments.length !== segments.length) continue;
+    if (t.segments.length !== segments.length || t.texts.some((text, i) => text !== undefined && text !== plain[i])) continue;
     const values = new Map<string, string>();
-    if (t.segments.every((s, i) => fits(s, segments[i] as string, values))) found.push({ target: t.target, values, fixed: t.segments.map((s) => (s.every((p) => "text" in p) ? 2 : s.length > 1 ? 1 : 0)) });
+    if (t.segments.every((s, i) => t.texts[i] !== undefined || fits(s, segments[i] as string, values))) found.push({ target: t.target, values, fixed: t.segments.map((s) => (s.every((p) => "text" in p) ? 2 : s.length > 1 ? 1 : 0)) });
   }
   return found.sort((a, b) => {
     const i = a.fixed.findIndex((n, i) => n !== b.fixed[i]);
@@ -53,7 +58,6 @@ export function match<T>(templates: readonly Template<T>[], path: string): { rea
 }
 
 function fits(template: readonly Piece[], segment: string, values: Map<string, string>): boolean {
-  if (template.every((p) => "text" in p)) return template.map((p) => (p as { text: string }).text).join("") === decoded(segment);
   let at = 0;
   let open: string | undefined;
   for (const [i, p] of template.entries()) {
