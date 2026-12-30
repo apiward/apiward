@@ -58,7 +58,7 @@ describe("a path with a $ref and more next to it, in every command", () => {
     // A new one? See that it takes the operations next to a $ref and behind it (path-item.ts), and add its command above
     assert.deepEqual(reading.sort(), [
       "access.ts",
-      "agents.ts",
+      "agents/api.ts",
       "compare.ts",
       "diff/catalog.ts",
       "diff/swagger.ts",
