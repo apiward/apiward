@@ -21,7 +21,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: apiward/apiward/action@v0.65
+      - uses: apiward/apiward/action@v0.66
 ```
 
 The default shallow checkout is enough: the Action fetches the base commit itself.
