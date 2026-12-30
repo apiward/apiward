@@ -54,12 +54,13 @@ The first comment is posted only when something failed or the contract changed, 
 | `annotations` | `true` | Show errors and breaking changes on the changed files (GitHub shows up to 10 errors and 10 warnings per step) |
 | `sarif` | `false` | Upload rule results to code scanning; needs `security-events: write` |
 | `strict-config` | `false` | Fail if something in the config or a waiver does nothing, such as a misspelled rule. Without it, these are warnings in the log |
+| `attest` | | Write a [manifest of what passed](../docs/attest.md#in-github-actions) to this file, relative to `working-directory`, if nothing fails. Needs Apiward 0.57 or later |
 | `node-version` | `26` | Node to set up. **Later steps in the job use it too.** Empty uses the Node already on the PATH (24 or later; TypeScript rules need 26) |
 | `github-token` | the job's token | Used to fetch the base commit and write the comment |
 
 ## Outputs
 
-`exit-code`, `errors`, `warnings`, `breaking`, `report-file` (Markdown) and `sarif-file`.
+`exit-code`, `errors`, `warnings`, `breaking`, `report-file` (Markdown), `sarif-file`, and `manifest-file` when `attest` is set and everything passed.
 
 ## Pull requests from forks
 

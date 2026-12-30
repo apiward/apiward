@@ -225,6 +225,39 @@ describe("GitHub Action", () => {
     assert.doesNotMatch(badConfig.summary, /apiward diff/);
   });
 
+  it("attest: writes a manifest of what passed, compared with a tag that isn't in the clone", async () => {
+    git(origin, "tag", "v1", sha.start);
+    const work = checkout("main");
+    const r = await action(work, { APIWARD_ATTEST: "out/manifest.json", APIWARD_BASE: "v1" }, {});
+    assert.equal(r.code, 0, r.log);
+    assert.equal(r.outputs["manifest-file"], join(work, "api", "out", "manifest.json"));
+    const manifest = JSON.parse(readFileSync(r.outputs["manifest-file"] ?? "", "utf8"));
+    assert.deepEqual(manifest.source, { commit: sha.base });
+    assert.deepEqual(manifest.base, { commit: sha.start });
+    assert.equal(manifest.policy.context, "ci");
+    assert.equal(manifest.apis[0].id, "orders");
+  });
+
+  it("attest: no manifest if something fails, and an older one is left alone", async () => {
+    const work = checkout("merge");
+    writeFileSync(join(work, "api/manifest.json"), "older");
+    const broken = await action(work, { APIWARD_ATTEST: "manifest.json" });
+    assert.equal(broken.code, 2, broken.log);
+    assert.equal(broken.outputs["manifest-file"], undefined);
+
+    // Only attest refuses this: the gate wants a comparison, and a push has none
+    const pushed = checkout("main");
+    const config = join(pushed, "api/.apiward.yaml");
+    writeFileSync(config, `gate: { mandatory: [breaking-changes], requireBase: true }\n${readFileSync(config, "utf8")}`);
+    writeFileSync(join(pushed, "api/manifest.json"), "older");
+    const refused = await action(pushed, { APIWARD_ATTEST: "manifest.json" }, {});
+    assert.notEqual(refused.code, 0, refused.log);
+    assert.equal(refused.outputs["exit-code"], String(refused.code));
+    assert.equal(refused.outputs["manifest-file"], undefined);
+    assert.match(refused.log, /^::error title=Apiward could not finish::apiward attest: .*base/m);
+    for (const dir of [work, pushed]) assert.equal(readFileSync(join(dir, "api/manifest.json"), "utf8"), "older");
+  });
+
   it("warns about a rule that isn't there, and fails with strict-config", async () => {
     const work = checkout("main");
     const config = join(work, "api/.apiward.yaml");
