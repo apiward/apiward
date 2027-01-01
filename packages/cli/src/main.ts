@@ -9,6 +9,7 @@ import { dirname, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import {
+  at,
   loadDictionary,
   check,
   closest,
@@ -720,7 +721,8 @@ async function runDictionary(files: string[], opts: CheckFlags): Promise<number>
 async function runDictionaryWrite(files: string[], opts: CheckFlags): Promise<number> {
   if (files.length > 0 && opts.api !== undefined) throw new UsageError("--api selects APIs from .apiward.yaml; don't combine it with file arguments");
   const apis = await namedApis(files, opts);
-  const config = files.length > 0 && opts.config === undefined ? undefined : await loadProject(opts);
+  // Also for files: it says where the dictionary is
+  const config = await loadProject(opts);
   const cwd = process.cwd();
   const uri = opts.output !== undefined ? pathToFileURL(resolve(cwd, opts.output)).href : (config?.dictionary ?? (config !== undefined ? resolveUri(config.root, "dictionary.yaml") : pathToFileURL(resolve(cwd, "dictionary.yaml")).href));
   const path = displayPath(uri, cwd);
@@ -742,9 +744,13 @@ async function runDictionaryWrite(files: string[], opts: CheckFlags): Promise<nu
   }
   if (written.text !== undefined) await writeFile(fileURLToPath(uri), written.text);
   // It takes all APIs to tell
-  const isWhole = opts.api === undefined && files.length === 0;
+  const isWhole = opts.api === undefined && files.length === 0 && about.every((a) => a.note === undefined);
   process.stdout.write(writtenText(isWhole ? written : { ...written, unused: [] }, path, loaded !== undefined));
-  if (config !== undefined && config.dictionary === undefined) process.stdout.write(`Next: add to .apiward.yaml, so that apiward check uses it:\ndictionary:\n  file: ${displayPath(uri, fileURLToPath(config.root))}\n`);
+  if (config !== undefined && config.dictionary === undefined) {
+    const key = config.usesNames ? "names" : "dictionary";
+    const isThere = at(config.doc.root, [key]) !== undefined;
+    process.stdout.write(`Next: add to ${isThere ? `${key} in ` : ""}.apiward.yaml, so that apiward check uses it:\n${isThere ? "" : "dictionary:\n"}  file: ${displayPath(uri, fileURLToPath(config.root))}\n`);
+  }
   return 0;
 }
 

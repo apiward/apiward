@@ -85,6 +85,73 @@ describe("apiward dictionary write", () => {
     assert.match(run("dictionary", "write", "--output", "d.json").err, /only be written as YAML/);
   });
 
+  const from = (files: readonly string[], before?: string, more = "") => {
+    write(".apiward.yaml", `extends: []\n${more}apis:\n${files.map((f) => `  ${f}: { entry: ${f}.json }\n`).join("")}`);
+    if (before === undefined) rmSync(join(dir, "names.yaml"), { force: true });
+    else write("names.yaml", before);
+    return run("dictionary", "write", "--output", "names.yaml");
+  };
+  const number = { type: "integer" };
+
+  it("doesn't register what the file reports, also if that is only for properties", () => {
+    api("p.json", { tmpId: text }, [{ name: "tmpId", in: "query", schema: text }]);
+    assert.match(from(["p"], "flag: [{ pattern: ^tmp, in: [property], message: No }]\n").out, /has all names already/);
+  });
+
+  it("leaves the comments of the last term with it, and starts from no names", () => {
+    api("p.json", {});
+    from(["p"]);
+    assert.match(read("names.yaml"), /\nterms: \{\}\n$/);
+    api("p.json", { zip: text });
+    api("q.json", { zip: text });
+    api("r.json", { zip: number });
+    assert.equal(from(["p", "q", "r"], read("names.yaml")).status, 0);
+    assert.match(read("names.yaml"), /\nterms:\n  zip:\n    means: ""\n    schema: \{ type: string \}\n    # integer in r\n$/);
+    api("p.json", { zip: text, zone: text });
+    const before = `${read("names.yaml")}  # Mine\n`;
+    from(["p", "q", "r"], before);
+    assert.match(read("names.yaml"), /    # integer in r\n  zone:\n    means: ""\n    schema: \{ type: string \}\n  # Mine\n$/);
+  });
+
+  it("counts types together that fit, and shows each use that doesn't", () => {
+    for (const [name, x] of Object.entries({ p: number, q: number, r: { type: "string", format: "uuid" }, s: text, t: { type: "string", format: "x" } })) api(`${name}.json`, { x });
+    from(["p", "q", "r", "s", "t"]);
+    assert.match(read("names.yaml"), /type: string.*\n    # integer in p, q\n/);
+    write("t.json", JSON.stringify({ openapi: "3.1.0", info: { title: "A", version: "1" }, paths: {}, components: { schemas: { A: { properties: { x: text } }, B: { properties: { x: number } } } } }));
+    assert.match(from(["r", "s", "t"]).out, /another type in another API/);
+    assert.match(read("names.yaml"), /    # integer in t\n/);
+  });
+
+  it("follows names that may differ, also once there is a file", () => {
+    api("p.json", { id: text, createdAt: text });
+    api("q.json", { id: number, created_at: text });
+    const more = "dictionary: { file: names.yaml, mayDiffer: { id: x, createdAt: y } }\n";
+    assert.match(from(["p", "q"], "terms:\n  id: { schema: { type: string } }\n  createdAt: {}\n", more).out, /^Added 1 name /);
+    assert.equal(run("check").status, 0);
+  });
+
+  it("uses the file of the config for single files too, and says what to add to the config", () => {
+    api("p.json", { a: text });
+    from(["p"], "terms:\n  b: {}\n", "dictionary: { file: names.yaml }\n");
+    fresh();
+    write("names.yaml", "terms:\n  b: {}\n");
+    assert.match(run("dictionary", "write", "p.json").out, /^Added 1 name to names\.yaml\n$|^Added 1 name to names\.yaml\n· 1 name without/);
+    assert.match(from(["p"], undefined, "dictionary: { mayDiffer: { a: x } }\n").out, /Next: add to dictionary in \.apiward\.yaml, [^\n]*\n  file: names\.yaml\n$/);
+  });
+
+  it("only calls a name unused if it has seen all APIs", () => {
+    write("g.graphql", "type Query { b: String }\n");
+    const old = "terms:\n  a: {}\n  b: {}\n";
+    assert.match(from(["p"], old).out, /in no API any more: b\n/);
+    write(".apiward.yaml", "extends: []\napis:\n  p: { entry: p.json }\n  g: { entry: g.graphql }\n");
+    assert.doesNotMatch(run("dictionary", "write", "--output", "names.yaml").out, /any more/);
+  });
+
+  it("leaves out names that are too long for a key", () => {
+    api("p.json", { a: text, ["x".repeat(1100)]: text });
+    assert.match(from(["p"]).out, /^Wrote 1 name [^]*· 1 name left out, with more than 500 characters\n/);
+  });
+
   it("writes nothing if an API can't be read", () => {
     const r = run("dictionary", "write", "a.json", "none.json", "--output", "new.yaml");
     assert.equal(r.status, 3);

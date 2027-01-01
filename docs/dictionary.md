@@ -48,7 +48,7 @@ dictionary:
     id: Each kind of resource has its own
 ```
 
-The spelling doesn't matter there. When a name doesn't differ any more, the result says that you can take it out.
+The spelling doesn't matter there. When a name doesn't differ any more, the result says that you can take it out. The [data dictionary](#register-the-names) still has to have such a name, but its type isn't checked.
 
 ## Register the names
 
@@ -116,7 +116,7 @@ This writes `dictionary.yaml` with every name, the type that most APIs give it, 
 - **Decide** where a comment says that other APIs have another type. The check reports those APIs until they agree, unless the name [may differ](#names-that-may-differ).
 - **Spellings** that only a few APIs have are left out, so the check reports them.
 
-Run it again whenever you like. It only adds names that are new, and lists those that no API has any more. All that you wrote stays as it is. Names that `allow` or `flag` covers aren't added.
+Run it again whenever you like. It only adds names that are new, and lists those that no API has any more, if all APIs could be read completely. All that you wrote stays as it is. Names that `allow` or `flag` covers aren't added.
 
 If you would rather register names one after the other, start with a [baseline](configuration.md#baselines), or with `unregistered: info`.
 
