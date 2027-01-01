@@ -877,7 +877,8 @@ class Compiler {
       const types = (Array.isArray(s["type"]) ? s["type"] : [s["type"]]).filter((t): t is string => typeof t === "string");
       const nullable = d === "oas3.0" && s["nullable"] === true;
       const allowed = nullable && !types.includes("null") ? [...types, "null"] : types;
-      checks.push((inst, st) => {
+      // An empty `type:` is a mistake in the schema, and says nothing about a value
+      if (types.length > 0) checks.push((inst, st) => {
         for (const t of allowed) if (matchesType(inst, t)) return true;
         return fail(st, inst, loc, "type", `must be ${allowed.join(" or ")} (got ${typeName(inst)})`);
       });

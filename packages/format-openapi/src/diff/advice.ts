@@ -40,7 +40,7 @@ export const INSTEAD: Readonly<Record<string, string>> = {
   "security-scheme-url-changed": "Keep the old address working, for example with a redirect, until clients have been updated.",
   "reference-lost": "Correct the `$ref`, or restore the file or definition it leads to. `apiward check` suggests similar names. For a remote file, turn on remote references.",
   "reference-unresolved": "Correct the `$ref`, or add what it leads to. `apiward check` suggests similar names. From then on, changes behind it are found.",
-  "type-changed": "Keep the property as it is, add a new one with the new type, and mark the old one `deprecated: true`.",
+  "type-changed": "Keep the old type. Add a property or parameter with a new name for the new type, and mark the old one `deprecated: true`.",
   "type-narrowed": "Keep accepting the old types, and convert them on the server.",
   "type-widened": "Keep sending the old type, and put the new kind of value in a new property.",
   "nullable-added": "Keep sending a value. If there is none, say so in a new property.",

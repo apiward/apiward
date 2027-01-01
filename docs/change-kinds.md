@@ -826,7 +826,7 @@ A schema's type changed.
 
 Values of the old type are no longer valid, and clients receive a different type.
 
-**Instead:** Keep the property as it is, add a new one with the new type, and mark the old one `deprecated: true`.
+**Instead:** Keep the old type. Add a property or parameter with a new name for the new type, and mark the old one `deprecated: true`.
 
 ### `type-narrowed`
 

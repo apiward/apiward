@@ -444,26 +444,28 @@ export function formatDiffText(diffs: readonly ApiDiff[], options: { showSafe: b
     }
     failing += r.summary.failing;
     lines.push(r.afterVersion === undefined ? title : `${title}  ${r.beforeVersion} → ${r.afterVersion}`);
-    // The same change in several media types (JSON, XML, form…) reads identically: show it once.
+    // The same change in several media types (JSON, XML, form…) or answers reads identically: show it once.
     const keys = new LongKeys();
-    const shown = new Map<string | number, { change: (typeof r.changes)[number]; count: number; observed: Map<string | number, Observed | undefined> }>();
+    const shown = new Map<string | number, { change: (typeof r.changes)[number]; count: number; statuses: Set<string>; observed: Map<string | number, Observed | undefined> }>();
     for (const c of r.changes) {
       if (c.class === "safe" && !options.showSafe) continue;
       const key = keys.of(`${c.class}\u0000${c.kind}\u0000${c.message}\u0000${c.fails}\u0000${c.expired === undefined ? "" : describeExpired(c.expired)}`);
       // Several can be about one place, such as an answer that two statuses share. Its requests count once
       const place = keys.of(`${c.before?.uri}#${c.before?.pointer}`);
       const seen = shown.get(key);
+      const status = / response (\d\w\w|default) /i.exec(c.subject)?.[1];
       if (seen) {
         seen.count++;
+        if (status !== undefined) seen.statuses.add(status);
         seen.observed.set(place, c.observed);
-      } else shown.set(key, { change: c, count: 1, observed: new Map([[place, c.observed]]) });
+      } else shown.set(key, { change: c, count: 1, statuses: new Set(status === undefined ? [] : [status]), observed: new Map([[place, c.observed]]) });
     }
-    for (const { change: c, count, observed } of shown.values()) {
+    for (const { change: c, count, statuses, observed } of shown.values()) {
       const loc = c.after ?? c.before;
       const atBase = c.after === undefined && options.baseRev !== undefined ? ` (in ${options.baseRev})` : "";
       const where = loc ? `  ${loc.uri}:${loc.start.line}:${loc.start.column}${atBase}` : "";
       const tag = c.acknowledged ? ` (acknowledged: ${c.acknowledged.reason})` : c.class === "breaking" && !c.fails ? " (allowed)" : "";
-      const times = (count > 1 ? ` (×${count} media types)` : "") + (c.usedBy ? ` (${describeUses(c.usedBy)})` : "");
+      const times = (statuses.size > 1 ? ` (in the answers ${[...statuses].join(", ")})` : count > 1 ? ` (×${count} media types)` : "") + (c.usedBy ? ` (${describeUses(c.usedBy)})` : "");
       lines.push(`  ${MARK[c.class]} ${c.class.padEnd(8)} ${c.message}${times}${tag}  ${c.kind}${where}`);
       const seen = observedText([...observed.values()]);
       if (seen !== undefined) lines.push(`      recorded:  ${seen}`);

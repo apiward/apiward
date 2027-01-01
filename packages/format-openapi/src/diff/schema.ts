@@ -753,6 +753,11 @@ function combineTypes(view: View): Types {
   return { types, nullable: view.nullable };
 }
 
+const canBe = (type: string, { types }: Types) => types === undefined || types.has(type);
+
+/** Only one side can be an object or array, and the changed type was reported as breaking: that says it all. Fewer types are safe in an answer, but what is lost with them isn't. */
+const isOther = (type: string, out: readonly LocalChange[], b: Types, a: Types) => canBe(type, b) !== canBe(type, a) && out.some((c) => c.path.length === 0 && c.kind === "type-changed");
+
 function covered(type: string, by: ReadonlySet<string>): boolean {
   return by.has(type) || (type === "integer" && by.has("number"));
 }
@@ -1749,7 +1754,8 @@ export class SchemaDiffer {
   }
 
   /** Properties, and which are required. */
-  private properties({ bv, av, b, a, dir, out, children }: Comparison): void {
+  private properties({ bv, av, b, a, dir, out, children, bt, at }: Comparison): void {
+    if (isOther("object", out, bt, at)) return;
     const visible = (v: View, name: string, loc: Located) => {
       const g = v === bv ? this.before : this.after;
       const pv = viewOf(g, derefPure(g, loc));
@@ -1821,18 +1827,18 @@ export class SchemaDiffer {
     else if (isFalse(bap) && !isFalse(aap)) add("additional-properties-allowed", "now allows additional properties", "additionalProperties");
     else if (!isFalse(bap) && (bap?.node.kind === "object" || aap?.node.kind === "object")) {
       // Without the keyword anything is allowed, like with `true`. For another type it says nothing
-      const objects = (t: Types) => t.types === undefined || t.types.has("object");
       // `unevaluatedProperties: false` refuses what isn't described, too
       if (bap === undefined && closed(bv)) add("additional-properties-allowed", "now allows additional properties", "additionalProperties");
       else if (aap === undefined && closed(av)) add("additional-properties-restricted", "no longer allows additional properties", "additionalProperties");
-      else if ((bap !== undefined || objects(bt)) && (aap !== undefined || objects(at))) {
+      else if ((bap !== undefined || canBe("object", bt)) && (aap !== undefined || canBe("object", at))) {
         children.push({ prefix: ["*"], b: bap?.loc ?? child(b, ["additionalProperties"], trueNode(b.node)), a: aap?.loc ?? child(a, ["additionalProperties"], trueNode(a.node)) });
       }
     }
   }
 
   /** `items` of an array. */
-  private items({ bv, av, b, a, children }: Comparison): void {
+  private items({ bv, av, b, a, out, children, bt, at }: Comparison): void {
+    if (isOther("array", out, bt, at)) return;
     const itemsOf = (v: View) => {
       const found = all(v, "items");
       return found.length > 1 && found.every((x) => x.node.kind === "object") ? { loc: combine(found.map((x) => x.loc)) } : (found.find((x) => isFalseNode(x.node)) ?? found[0]);
