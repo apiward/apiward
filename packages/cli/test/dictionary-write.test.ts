@@ -197,6 +197,15 @@ describe("apiward dictionary write", () => {
     assert.doesNotMatch(run("dictionary", "write", "--output", "names.yaml").out, /any more/);
   });
 
+  it("lists what except leaves out for nothing, if it has seen all APIs", () => {
+    api("p.json", { tmpfsSize: text, isOpen: text, other: text });
+    const old = "allow:\n  - { pattern: ^is, except: [^isNot] }\nflag:\n  - { pattern: ^tmp, except: [^tmpfs, ^tmpOld, ther$], message: No }\n  - { pattern: ^tmp, in: [query], except: [^tmpfs], message: No }\n";
+    const said = /· 4 patterns in except that no API needs any more: \^isNot, \^tmpOld, ther\$, \^tmpfs\n/;
+    assert.match(from(["p"], old).out, said, "other names, names that the pattern doesn't fit, and those in other places don't count");
+    assert.match(run("dictionary", "write", "--output", "names.yaml").out, said, "also when the names are registered");
+    assert.doesNotMatch(run("dictionary", "write", "--api", "p", "--output", "names.yaml").out, /except/);
+  });
+
   it("leaves out names that are too long for a key", () => {
     api("p.json", { a: text, ["x".repeat(1100)]: text });
     assert.match(from(["p"]).out, /^Wrote 1 name [^]*· 1 name left out, with more than 500 characters\n/);

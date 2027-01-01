@@ -107,8 +107,10 @@ export function loadDictionary(text: string, uri: string): { readonly dictionary
       });
     };
     const [wanted, except] = [compile(ways[0] as "pattern" | "any" | "all"), compile("except")];
-    const fits: Fits = (name, steps) => (ways[0] === "all" ? wanted.every((re) => surely(re, name, steps)) : wanted.some((re) => surely(re, name, steps))) && !except.some((re) => surely(re, name, steps));
-    return { fits, ...placesIn(match.in, path) };
+    const isWanted: Fits = (name, steps) => (ways[0] === "all" ? wanted.every((re) => surely(re, name, steps)) : wanted.some((re) => surely(re, name, steps)));
+    const fits: Fits = (name, steps) => isWanted(name, steps) && !except.some((re) => surely(re, name, steps));
+    const excepts = except.map((re, i) => ({ pattern: match.except?.[i] ?? re.source, fits: (name: string, steps: Effort) => isWanted(name, steps) && surely(re, name, steps) }));
+    return { fits, ...(excepts.length > 0 ? { excepts } : {}), ...placesIn(match.in, path) };
   };
   const allow = (raw.allow ?? []).flatMap((a, i) => {
     const found = matcher(a, ["allow", i]);

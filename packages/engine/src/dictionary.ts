@@ -15,6 +15,8 @@ export type Setting = Severity | "off";
 export type Fits = (name: string, steps: Effort) => boolean;
 export interface Matcher {
   readonly fits: Fits;
+  /** What `except` leaves out, each by itself. */
+  readonly excepts?: readonly { readonly pattern: string; readonly fits: Fits }[];
   /** Undefined: everywhere. */
   readonly in?: readonly NamePlace[];
 }
@@ -127,6 +129,21 @@ function checkerFor(place: NamePlace, dictionary: Dictionary, differing: Readonl
     const near = spelled.get(plainName(name));
     return { severity: unregistered, isUnregistered: true, message: `${shown} isn't in the data dictionary${near !== undefined ? `, which has ${near}` : ""}`, isNew: near === undefined || differing.has(plainName(name)) };
   };
+}
+
+/** Patterns in `except` that leave out none of these names. One that takes too long isn't called unused. */
+export function unusedExcepts(dictionary: Dictionary, names: readonly Pick<NamedValue, "name" | "in">[]): string[] {
+  const steps = new Effort(SELECT_STEPS);
+  return [...dictionary.allow, ...dictionary.flag].flatMap(({ excepts = [], in: places = dictionary.in }) => {
+    const here = excepts.length === 0 ? [] : [...new Set(names.filter((n) => places.includes(n.in)).map((n) => n.name))];
+    return excepts.flatMap(({ pattern, fits }) => {
+      try {
+        return here.some((name) => fits(name, steps)) ? [] : [pattern];
+      } catch {
+        return [];
+      }
+    });
+  });
 }
 
 /** Says what a name stands for in a place. `name` is the right one, if it is registered under another. */

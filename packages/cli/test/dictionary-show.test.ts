@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { loadDictionary, type Dictionary } from "@apiward/engine";
+import { loadDictionary, unusedExcepts, type Dictionary } from "@apiward/engine";
 import { showTerms } from "../src/dictionary-show.ts";
 import { quick } from "./slow-input.ts";
 
@@ -58,6 +58,9 @@ describe("apiward dictionary show", () => {
   it("says if a pattern takes too long, and is quick with many names in a large dictionary", () => {
     const slow = loadDictionary("flag:\n  - { pattern: '(.*)(.*)(.*)(.*)(.*)\\1x$', message: No }\n", "mem:///d.yaml").dictionary as Dictionary;
     assert.match(showTerms(slow, ["a".repeat(3000)]).problems[0]?.message ?? "", /takes too long/);
+    // Nobody knows whether one that takes too long is of use
+    const excepts = loadDictionary("flag:\n  - { pattern: ^b, except: [^c], message: No }\n  - { pattern: ^a, except: ['(.*)(.*)(.*)(.*)(.*)\\1x$'], message: No }\n", "mem:///d.yaml").dictionary as Dictionary;
+    assert.deepEqual(quick("except", () => unusedExcepts(excepts, [{ name: "a".repeat(3000), in: "property" }])), ["^c"]);
     const terms = Array.from({ length: 20_000 }, (_, i) => `  name${i}Of: { extended: error, insteadOf: [other${i}] }`).join("\n");
     const large = loadDictionary(`in: [property, parameter, header, cookie]\nterms:\n${terms}\n`, "mem:///d.yaml").dictionary as Dictionary;
     const words = Array.from({ length: 100 }, (_, i) => `other${i}`);

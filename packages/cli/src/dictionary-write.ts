@@ -1,5 +1,5 @@
 /** `apiward dictionary write`: registers the names that the APIs have, for people to correct and to add the meanings. */
-import { at, bitsOf, fittingBits, loadDictionary, parseYaml, plainName, plainTypes, statusIn, styleOf, USUAL_PLACES, visible, yamlFlow, yamlScalar, type Dictionary, type NamedValue, type NamePlace } from "@apiward/engine";
+import { at, bitsOf, fittingBits, loadDictionary, parseYaml, plainName, plainTypes, statusIn, styleOf, unusedExcepts, USUAL_PLACES, visible, yamlFlow, yamlScalar, type Dictionary, type NamedValue, type NamePlace } from "@apiward/engine";
 import type { ApiWithNames } from "./names.ts";
 
 const MOST_TEXT = 300;
@@ -34,6 +34,8 @@ export interface Written {
   readonly tooLong: number;
   /** Terms that no API has. */
   readonly unused: readonly string[];
+  /** Patterns in `except` that no name needs. */
+  readonly unusedExcepts: readonly string[];
 }
 
 interface Entry {
@@ -123,6 +125,7 @@ export function writeDictionary(all: readonly ApiWithNames[], mayDiffer: Readonl
     reported: [...left].map(([name, where]) => inPlaces(name, where)),
     tooLong: tooLong.size,
     unused: before === undefined ? [] : [...before.dictionary.terms.keys()].filter((name) => !has.has(name) && !headers.has(name.toLowerCase())),
+    unusedExcepts: before === undefined ? [] : unusedExcepts(before.dictionary, all.flatMap((a) => a.names)),
   };
   if (before !== undefined && entries.length === 0) return result;
   const text = before === undefined ? `${HEAD}\nterms:${entries.length === 0 ? " {}" : ""}\n${indented(entries, 2)}` : addTo(before, entries);
@@ -214,7 +217,7 @@ function addTo({ text, uri }: { readonly text: string; readonly uri: string }, e
 }
 
 export function writtenText(written: Written, path: string, isThere: boolean): string {
-  const { added, withoutMeaning, contradicted, respelled, reported, tooLong, unused } = written;
+  const { added, withoutMeaning, contradicted, respelled, reported, tooLong, unused, unusedExcepts: excepts } = written;
   const names = (n: number) => `${n.toLocaleString("en-US")} name${n === 1 ? "" : "s"}`;
   const lines = [
     added.length === 0 && isThere ? (reported.length + tooLong > 0 ? `Nothing to add to ${path}` : `${path} has all names already`) : `${isThere ? `Added ${names(added.length)} to` : `Wrote ${names(added.length)} to`} ${path}`,
@@ -224,6 +227,7 @@ export function writtenText(written: Written, path: string, isThere: boolean): s
     ...(reported.length > 0 ? [`· ${names(reported.length)} left out, as apiward check reports ${reported.length === 1 ? "it" : "them"}: ${some(reported)}`] : []),
     ...(tooLong > 0 ? [`· ${names(tooLong)} left out, with more than ${LONGEST_NAME} characters`] : []),
     ...(unused.length > 0 ? [`· ${names(unused.length)} in no API any more: ${some(unused)}`] : []),
+    ...(excepts.length > 0 ? [`· ${excepts.length} pattern${excepts.length === 1 ? "" : "s"} in except that no API needs any more: ${some(excepts)}`] : []),
   ];
   return `${lines.map((l) => visible(l)).join("\n")}\n`;
 }

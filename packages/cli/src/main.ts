@@ -763,7 +763,7 @@ async function runDictionaryWrite(files: string[], opts: CheckFlags): Promise<nu
   if (written.text !== undefined) await writeFile(fileURLToPath(uri), written.text);
   // It takes all APIs to tell
   const isWhole = opts.api === undefined && files.length === 0 && about.every((a) => a.note === undefined);
-  process.stdout.write(writtenText(isWhole ? written : { ...written, unused: [] }, path, loaded !== undefined));
+  process.stdout.write(writtenText(isWhole ? written : { ...written, unused: [], unusedExcepts: [] }, path, loaded !== undefined));
   if (config !== undefined && config.dictionary === undefined) {
     const key = config.usesNames ? "names" : "dictionary";
     const isThere = at(config.doc.root, [key]) !== undefined;
