@@ -605,6 +605,13 @@ describe("schemas with many parts", () => {
     assert.deepEqual(await compare((last) => ({ S0: { allOf: Array.from({ length: 100 }, (_, i) => ({ type: "object", properties: { [`p${i}`]: { type: i === 99 ? last : "string" } } })) } })), ["type-changed"]);
   });
 
+  it("finds a change in one of several allOf members that define the same property alike", async () => {
+    const member = (type: string) => ({ properties: { a: { type } } });
+    assert.deepEqual(await compare((last) => ({ S0: { allOf: [member("string"), member(last), member("string")] } })), ["type-changed"]);
+    // Alike in both versions, and what they refer to is what changed
+    assert.deepEqual(await compare((last) => ({ S0: { allOf: [1, 1, 2].map((n) => ({ properties: { a: ref(n) } })) }, S1: { type: "string" }, S2: { type: last } })), ["type-changed"]);
+  });
+
   it("reads a schema that is shared by many paths once", async () => {
     assert.deepEqual(await compare(chain(60, (i) => ({ allOf: [ref(i), ref(i)] }))), ["type-changed"]);
   });

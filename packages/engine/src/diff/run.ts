@@ -112,6 +112,9 @@ const UNKNOWN_KIND: ChangeKind = {
 /** Thrown by a pack that can't compare everything: no result is better than one that misses something. */
 export class DiffProblem extends Error {}
 
+/** The stack was too small. How deep it can go depends on who calls, so there is no number for it. */
+const isTooDeep = (err: unknown): boolean => err instanceof Error && (err.name === "InternalError" || (err instanceof RangeError && err.message.includes("call stack")));
+
 /** Compare two assembled revisions of one API (FR-BC-1/2/3/4). */
 export function diffApis(before: ApiGraph, after: ApiGraph, pack: FormatPack, options: DiffOptions = {}): DiffResult {
   const lineage = options.lineage ?? "same-version";
@@ -149,8 +152,9 @@ export function diffApis(before: ApiGraph, after: ApiGraph, pack: FormatPack, op
   try {
     raw = pack.diff.diff({ before, after, beforeVersion, afterVersion, ...(options.descriptions === true ? { descriptions: true } : {}) });
   } catch (err) {
-    if (!(err instanceof DiffProblem)) throw err;
-    return { ...base, beforeVersion, afterVersion, changes: [], summary: empty, toolErrors: [err.message] };
+    const problem = err instanceof DiffProblem ? err.message : isTooDeep(err) ? "the schemas lead to each other in chains that are too long to compare them all" : undefined;
+    if (problem === undefined) throw err;
+    return { ...base, beforeVersion, afterVersion, changes: [], summary: empty, toolErrors: [problem] };
   }
   const rawOf = new Map<Change, RawChange>();
   const found = mergeShared(raw, options).map(({ usedBy, expired, ...r }) => {

@@ -88,6 +88,18 @@ describe("text made to be slow: changes", () => {
     }
   });
 
+  it("a property that is defined twice in each of thousands of schemas is an error, and doesn't crash", async () => {
+    const load = (n: number, description: string) => {
+      const schemas = Object.fromEntries(Array.from({ length: n }, (_, i) => [`S${i}`, { allOf: [{ properties: { a: { $ref: `#/components/schemas/S${(i + 1) % n}`, title: description } } }, { properties: { a: { type: "object", title: description } } }] }]));
+      const paths = { "/a": { get: { responses: { 200: { description, content: { "application/json": { schema: { $ref: "#/components/schemas/S0" } } } } } } } };
+      return openapiPack.assemble("mem:///a.json", new MemoryHost({ "mem:///a.json": JSON.stringify({ openapi: "3.1.0", info: { title: "A", version: "1" }, paths, components: { schemas } }) }));
+    };
+    const few = diffApis(await load(100, "a"), await load(100, "b"), openapiPack);
+    assert.deepEqual([few.toolErrors, few.changes], [[], []]);
+    const [b, a] = [await load(10_000, "a"), await load(10_000, "b")];
+    assert.match(quick("twice", () => diffApis(b, a, openapiPack)).toolErrors.join(), /chains that are too long/);
+  });
+
   it("a condition next to very many changes", async () => {
     const load = (x: string, maxLength: number) => openapiPack.assemble("mem:///a.json", new MemoryHost({ "mem:///a.json": JSON.stringify({ openapi: "3.1.0", info: { title: "A", version: "1" }, paths: { "/a": { get: { responses: { 200: { description: "", content: { "application/json": { schema: { enum: Array.from({ length: 130_000 }, (_, i) => `${x}${i}`), not: { maxLength } } } } } } } } } }) }));
     const [b, a] = [await load("a", 1), await load("b", 2)];

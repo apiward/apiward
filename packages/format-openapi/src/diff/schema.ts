@@ -225,8 +225,30 @@ function withoutNull(loc: Located): { readonly rest: Located; readonly value: Lo
   return { rest: { ...loc, node: rest }, value: value === undefined || list?.kind !== "array" ? undefined : child(loc, [keyword, value], list.items[value] as Node) };
 }
 
+/** A part of a schema, and those that it leads to. */
+interface Links {
+  readonly own: Located;
+  readonly next: readonly Located[];
+}
+
+function linksOf(graph: ApiGraph, loc: Located): Links {
+  const next: Located[] = [];
+  const orNull = withoutNull(loc);
+  if (orNull?.value !== undefined) next.push(orNull.value);
+  const own: Located = orNull?.rest ?? loc;
+  const ref = refOf(own.node);
+  const target = ref === undefined ? undefined : graph.resolve(own.doc, ref, own.node);
+  if (target !== undefined) next.push(target);
+  const dynamic = dynamicOf(graph, own);
+  if (dynamic?.several === false) next.push(...dynamic.targets);
+  const allOf = get(own.node, "allOf");
+  if (allOf?.kind === "array") allOf.items.forEach((item, i) => next.push(child(own, ["allOf", i], item)));
+  return { own, next };
+}
+
 /** The parts of a schema, in the order in which they are written. */
 function layersOf(graph: ApiGraph, start: Located): Located[] {
+  const { links } = stateOf(graph);
   const out: Located[] = [];
   const seen = new Set<Node>();
   const left = [start];
@@ -238,17 +260,10 @@ function layersOf(graph: ApiGraph, start: Located): Located[] {
     if (parts !== undefined) next.push(...parts);
     else {
       if (out.length === MAX_LAYERS) throw new DiffProblem(`the schema at ${start.doc.uri.split("/").pop()}#${encodePointer(start.pointer)} has more than ${MAX_LAYERS} parts (allOf and $ref), which is too many to compare`);
-      const orNull = withoutNull(loc);
-      if (orNull?.value !== undefined) next.push(orNull.value);
-      const own: Located = orNull?.rest ?? loc;
-      out.push(own);
-      const ref = refOf(own.node);
-      const target = ref === undefined ? undefined : graph.resolve(own.doc, ref, own.node);
-      if (target !== undefined) next.push(target);
-      const dynamic = dynamicOf(graph, own);
-      if (dynamic?.several === false) next.push(...dynamic.targets);
-      const allOf = get(own.node, "allOf");
-      if (allOf?.kind === "array") allOf.items.forEach((item, i) => next.push(child(own, ["allOf", i], item)));
+      let known = links.get(loc.node);
+      if (known === undefined) links.set(loc.node, (known = linksOf(graph, loc)));
+      out.push(known.own);
+      next.push(...known.next);
     }
     for (const n of next.reverse()) left.push(n);
   }
@@ -291,6 +306,10 @@ function hasInfinite(node: Node): boolean {
 interface State {
   readonly views: WeakMap<Node, View>;
   readonly nullable: WeakMap<Node, { readonly value: boolean | undefined }>;
+  /** Hundreds of schemas can have the same parts. */
+  readonly links: WeakMap<Node, Links>;
+  readonly nullParts: WeakMap<Node, NullParts>;
+  readonly lost: WeakMap<Node, NonNullable<View["lost"]> | null>;
   spareParts: number;
   /** The version it is compared with. */
   other?: ApiGraph;
@@ -301,7 +320,7 @@ const states = new WeakMap<ApiGraph, State>();
 
 function stateOf(graph: ApiGraph): State {
   let state = states.get(graph);
-  if (state === undefined) states.set(graph, (state = { views: new WeakMap(), nullable: new WeakMap(), spareParts: SPARE_LAYERS, dynamic: false }));
+  if (state === undefined) states.set(graph, (state = { views: new WeakMap(), links: new WeakMap(), nullParts: new WeakMap(), lost: new WeakMap(), nullable: new WeakMap(), spareParts: SPARE_LAYERS, dynamic: false }));
   return state;
 }
 
@@ -351,7 +370,12 @@ function makeView(graph: ApiGraph, loc: Located): View {
     if (req?.kind === "array") for (const r of req.items) if (r.kind === "scalar" && typeof r.value === "string") required.add(r.value);
   }
   let lost: View["lost"];
-  for (const l of layers) lost ??= lostRef(graph, l);
+  const { lost: lostOnes } = stateOf(graph);
+  for (const l of layers) {
+    let own = lostOnes.get(l.node);
+    if (own === undefined) lostOnes.set(l.node, (own = lostRef(graph, l) ?? null));
+    lost ??= own ?? undefined;
+  }
   return { layers, setting, properties, more, required, nullable: allowsNull(graph, loc) === true, lost };
 }
 
@@ -367,11 +391,13 @@ const saysNullable = (node: Node) => says(node, "nullable") || says(node, "x-nul
  * Otherwise all parts have to allow null.
  */
 function allowsNull(graph: ApiGraph, start: Located): boolean | undefined {
-  const known = stateOf(graph).nullable;
+  const { nullable: known, nullParts } = stateOf(graph);
   /** What this call found. In a circle it can depend on where the call started, so only the rest is kept for others. */
   const found = new Map<Node, boolean | undefined>();
   const open = new Set<Node>();
   const frames: NullFrame[] = [];
+  /** So many of the frames, from the first one, are in a circle. */
+  let circular = 0;
   const answer = (value: boolean | undefined) => frames.at(-1)?.answers.push(value);
   let result: boolean | undefined;
   const look = (loc: Located) => {
@@ -379,11 +405,13 @@ function allowsNull(graph: ApiGraph, start: Located): boolean | undefined {
     const earlier = known.get(node);
     if (earlier !== undefined) return void answer(earlier.value);
     if (found.has(node) || open.has(node)) {
-      for (const f of frames) f.circular = true;
+      circular = frames.length;
       return void answer(found.get(node));
     }
     open.add(node);
-    frames.push({ node, ...nullParts(graph, loc), answers: [], circular: false });
+    let parts = nullParts.get(node);
+    if (parts === undefined) nullParts.set(node, (parts = nullPartsOf(graph, loc)));
+    frames.push({ node, ...parts, answers: [] });
   };
   look(start);
   if (frames.length === 0) return known.get(start.node)?.value;
@@ -398,7 +426,8 @@ function allowsNull(graph: ApiGraph, start: Located): boolean | undefined {
     result = f.eitherOr ? f.answers[0] !== true : f.answers.includes(false) ? false : f.answers.includes(true) ? true : f.own;
     open.delete(f.node);
     found.set(f.node, result);
-    if (!f.circular) known.set(f.node, { value: result });
+    if (frames.length >= circular) known.set(f.node, { value: result });
+    else circular = frames.length;
     answer(result);
   }
   return result;
@@ -414,11 +443,10 @@ interface NullParts {
 interface NullFrame extends NullParts {
   readonly node: Node;
   readonly answers: (boolean | undefined)[];
-  circular: boolean;
 }
 
 /** What a schema says about null itself, and the parts that have a say as well. */
-function nullParts(graph: ApiGraph, loc: Located): NullParts {
+function nullPartsOf(graph: ApiGraph, loc: Located): NullParts {
   const { node } = loc;
   const only = (own: boolean | undefined): NullParts => ({ own, parts: [] });
   if (node.kind !== "object") return only(undefined);
@@ -554,6 +582,28 @@ function valueAt(loc: Located, key: string): unknown {
   return n === undefined ? null : toValue(n);
 }
 
+/** Pairs those with the same key, in order. Unlike with `matchBy`, several can have the same. */
+function pairBy<T>(b: readonly T[], a: readonly T[], key: (x: T) => string | undefined): { pairs: [T, T][]; removed: T[]; added: T[] } {
+  // In reverse, so that the next one is at the end
+  const there = new Map<string | undefined, T[]>();
+  for (const y of [...a].reverse()) {
+    const k = key(y);
+    const same = there.get(k);
+    if (same === undefined) there.set(k, [y]);
+    else same.push(y);
+  }
+  const pairs: [T, T][] = [];
+  const taken = new Set<T>();
+  const removed = b.filter((x) => {
+    const y = there.get(key(x))?.pop();
+    if (y === undefined) return true;
+    pairs.push([x, y]);
+    taken.add(y);
+    return false;
+  });
+  return { pairs, removed, added: a.filter((y) => !taken.has(y)) };
+}
+
 /**
  * Pairs what several `allOf` members say with the same keyword: equal ones first, as members can
  * be in another order; then ones of the same `group`, in order; then the rest, in order.
@@ -562,28 +612,13 @@ function pairUp<T>(b: readonly T[], a: readonly T[], key: (x: T) => string | und
   if (b.length === 0 || a.length === 0) return { pairs: [], removed: [...b], added: [...a] };
   if (b.length === 1 && a.length === 1) return { pairs: [[b[0] as T, a[0] as T]], removed: [], added: [] };
   const pairs: [T, T][] = [];
-  let removed = [...b];
-  let added = [...a];
+  let [removed, added] = [b, a];
   for (const sort of [key, group, () => ""]) {
-    // In reverse, so that the next one is at the end
-    const there = new Map<string | undefined, T[]>();
-    for (const y of [...added].reverse()) {
-      const k = sort(y);
-      const same = there.get(k);
-      if (same === undefined) there.set(k, [y]);
-      else same.push(y);
-    }
-    const taken = new Set<T>();
-    removed = removed.filter((x) => {
-      const y = there.get(sort(x))?.pop();
-      if (y === undefined) return true;
-      pairs.push([x, y]);
-      taken.add(y);
-      return false;
-    });
-    added = added.filter((y) => !taken.has(y));
+    const found = pairBy(removed, added, sort);
+    for (const pair of found.pairs) pairs.push(pair);
+    ({ removed, added } = found);
   }
-  return { pairs, removed, added };
+  return { pairs, removed: [...removed], added: [...added] };
 }
 
 /** The layer whose value for `key` the other version doesn't have; otherwise the first that sets it. */
@@ -1302,10 +1337,12 @@ export class SchemaDiffer {
     // One more or less: compare what they mean together
     if (b.length !== a.length) return [{ prefix, b: b.length === 1 ? (b[0] as Located) : combine(b), a: a.length === 1 ? (a[0] as Located) : combine(a) }];
     // The members can be in another order
-    const left = [...a];
+    // Those with the same text belong together. What they refer to can have changed, which is compared later
+    const alike = pairBy(b, a, ({ node }) => digest(node));
+    const left = alike.added;
     const rest: Located[] = [];
-    const edges: Edge[] = [];
-    for (const x of b) {
+    const edges: Edge[] = alike.pairs.map(([x, y]) => ({ prefix, b: x, a: y }));
+    for (const x of alike.removed) {
       const same = left.findIndex((y) => !this.hasChanges(x, y, dir));
       if (same === -1) rest.push(x);
       // Still compared: in a recursive schema, a change may not have been found yet

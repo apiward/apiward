@@ -192,6 +192,7 @@ class OpenApiDiff {
     }
     const operations = (graph: ApiGraph) => [...this.operations(graph, "paths"), ...(this.sends ? this.operations(graph, "webhooks") : [])];
     const [bOps, aOps] = [operations(this.before), operations(this.after)];
+    for (const [graph, ops] of [[this.before, bOps], [this.after, aOps]] as const) this.countShared(graph, ops);
     const m = matchBy(bOps, aOps, (o) => `${o.method} ${o.key}`);
     const lostBefore = this.lostPaths(this.before);
     const lostAfter = this.lostPaths(this.after);
@@ -1193,6 +1194,34 @@ class OpenApiDiff {
   private count(more: number, what: string): void {
     this.counted += more;
     if (this.counted > MOST_SHARED) throw new DiffProblem(`the operations have too many ${what} to compare them all`);
+  }
+
+  /** Counts what operations have in common each time that it is compared again. Before anything is compared, as that takes long. */
+  private countShared(graph: ApiGraph, operations: readonly Operation[]): void {
+    const seen = new Map<Node, number>();
+    const size = (n: Node | undefined) => (n?.kind === "object" ? n.entries.length : n?.kind === "array" ? n.items.length : 0);
+    const again = (node: Node | undefined, what: string, measure: () => number) => {
+      if (node === undefined) return 0;
+      const known = seen.get(node);
+      if (known !== undefined) this.count(known, what);
+      const found = known ?? measure();
+      if (known === undefined) seen.set(node, found);
+      return found;
+    };
+    const entriesOf = (at: Located, key: string) => {
+      const n = get(at.node, key);
+      return n?.kind === "object" ? n.entries.map((e) => derefPure(graph, loc(at, [key, e.key], e.value))) : [];
+    };
+    const payload = (at: Located) => again(at.node, "media types or headers", () => size(get(at.node, "content")) + size(get(at.node, "headers")));
+    for (const { loc: at, method, pathItems } of operations) {
+      for (const item of pathItems) again(get(item.node, "parameters"), "parameters", () => size(get(item.node, "parameters")));
+      // A long name costs something as well
+      again(at.node, "parameters, media types or callbacks", () => {
+        const body = this.body(graph, at);
+        const parts = [...(body !== undefined ? [body] : []), ...entriesOf(at, "responses")].reduce((n, part) => n + payload(part), 0);
+        return parts + size(get(at.node, "parameters")) + (this.sends ? size(get(at.node, "callbacks")) : 0) + Math.floor(method.length / 100);
+      });
+    }
   }
 
   private schemesOf(graph: ApiGraph): { key: string; loc: Located }[] {
