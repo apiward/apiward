@@ -4,7 +4,7 @@ Small projects to copy. Each page has the files, the commands and what they prin
 
 | | Commands |
 |---|---|
-| [One data dictionary for several APIs](../examples/data-dictionary/README.md) | `dictionary`, `check` |
+| [One data dictionary for several APIs](../examples/data-dictionary/README.md) | `dictionary`, `check`, `dictionary show` |
 | [A header in every operation but the health check](../examples/required-header/README.md) | `check`, `access` |
 | [Find a breaking change](../examples/breaking-change/README.md) | `diff` |
 | [A rule of your own, with a test](../examples/own-rule/README.md) | `rules test`, `check` |

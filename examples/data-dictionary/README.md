@@ -33,4 +33,17 @@ apis/support.yaml
 [exit code 1]
 ```
 
+What to write instead, before the check has to say it:
+
+```console
+$ npx apiward dictionary show custId
+customerID  string (uuid)
+    The customer in the CRM. Never changes
+    instead of custId
+
+✖ custId is called customerID in the data dictionary
+
+1 name found in dictionary.yaml
+```
+
 `isPaid` isn't registered either, but the pattern `^is[A-Z]` allows it.

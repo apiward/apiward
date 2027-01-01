@@ -228,6 +228,15 @@ export const COMMANDS: Readonly<Record<string, CommandHelp>> = {
     exit: "0 no differences · 1 names differ · 3 tool, input or config error",
     guide: "dictionary",
   },
+  "dictionary show": {
+    takes: "[names...]",
+    short: "What the names in your data dictionary mean",
+    about: "Lists the registered names with their meanings and types. With names or words, it lists those that have one of\nthem in the name or the meaning, and says if a name can't be used, and what is right instead. It doesn't read\nyour APIs.",
+    options: [["--format <text|json>", "Output format (default: text)"], TO_FILE, CONFIG],
+    examples: [["apiward dictionary show", "All names"], ["apiward dictionary show custId", "What to call it, before you write it"]],
+    exit: "0 shown · 3 there is no dictionary, or the config or the dictionary has an error",
+    guide: "dictionary#look-a-name-up",
+  },
   "dictionary write": {
     takes: "[files...]",
     short: "Write a data dictionary from your APIs, or add new names",
@@ -355,7 +364,7 @@ export const COMMANDS: Readonly<Record<string, CommandHelp>> = {
   mcp: {
     takes: "[folder]",
     short: "Tools for AI agents (MCP over stdin and stdout)",
-    about: "The tools check, diff and explain can read the files in the folder (default: the current one), and write nothing.",
+    about: "The tools check, diff, explain and dictionary can read the files in the folder (default: the current one), and write nothing.",
     options: [["--context <name>", "Severity context for the tools (default: from config if it isn't dev, else ci)"]],
     examples: [["claude mcp add apiward -- npx -y apiward mcp", "For Claude Code"], ["apiward mcp contracts", "With the files in contracts/ only"]],
     exit: RUNS,

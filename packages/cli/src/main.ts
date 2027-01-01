@@ -105,7 +105,7 @@ async function main(argv: string[]): Promise<number> {
     case "access":
       return runAccess(rest, values);
     case "dictionary":
-      return rest[0] === "write" ? runDictionaryWrite(rest.slice(1), values) : runDictionary(rest, values);
+      return rest[0] === "write" ? runDictionaryWrite(rest.slice(1), values) : rest[0] === "show" ? runDictionaryShow(rest.slice(1), values) : runDictionary(rest, values);
     case "cases":
       return runCases(rest, values);
     case "verify":
@@ -717,6 +717,22 @@ async function runDictionary(files: string[], opts: CheckFlags): Promise<number>
   const cwd = process.cwd();
   await give(format === "json" ? `${JSON.stringify({ version: 1, ...whole }, null, 2)}\n` : namesText(whole, (uri) => displayPath(uri, cwd)), opts);
   return report.apis.some((a) => a.failed) ? 3 : report.differences.some((d) => d.reason === undefined) ? 1 : 0;
+}
+
+/** What the names in the data dictionary mean. */
+async function runDictionaryShow(words: string[], opts: CheckFlags): Promise<number> {
+  const format = formatOf(opts, "dictionary show", ["text", "json"]);
+  const config = await loadProject(opts);
+  if (config?.dictionary === undefined) throw new UsageError(config === undefined ? "no .apiward.yaml found here or in a parent folder, which says where the data dictionary is" : ".apiward.yaml has no dictionary.file: apiward dictionary write makes one");
+  const { text, error } = await readOptional(host, config.dictionary, config.root);
+  const path = displayPath(config.dictionary, process.cwd());
+  if (text === undefined) throw new UsageError(error ?? `there is no ${path}`);
+  const { dictionary, errors } = loadDictionary(text, config.dictionary);
+  if (dictionary === undefined) throw new ConfigProblem(errors);
+  const { showTerms, shownText } = await import("./dictionary-show.ts");
+  const shown = showTerms(dictionary, words.filter((word) => word !== ""), config.mayDiffer);
+  await give(format === "json" ? `${JSON.stringify({ version: 1, file: path, ...shown }, null, 2)}\n` : shownText(shown, path, words), opts);
+  return 0;
 }
 
 /** Writes the data dictionary from the APIs, or adds the names that it doesn't have yet. */

@@ -147,6 +147,17 @@ export function meaningOf(dictionary: Dictionary, name: string, place: NamePlace
   }
 }
 
+/** Why a new property, parameter or header can't have this name. Undefined if it fits at least one of the places. */
+export function problemWith(dictionary: Dictionary, name: string, mayDiffer?: MayDiffer): string | undefined {
+  const check = checker(dictionary, mayDiffer);
+  try {
+    const found = dictionary.in.map((place) => check({ name, in: place })?.message);
+    return found.includes(undefined) ? undefined : found[0];
+  } catch {
+    return undefined; // a pattern that takes too long, as the check says
+  }
+}
+
 /** What `dictionary write` has to know about a use of a name: it is still to be registered, it is registered or needn't be, or the check reports it and has to go on doing so. */
 export function statusIn(dictionary: Dictionary, mayDiffer?: MayDiffer): (value: Use) => "new" | "fine" | "reported" {
   // Who turns it off for some places only wants the patterns and types there

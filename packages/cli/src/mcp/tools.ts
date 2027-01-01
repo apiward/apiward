@@ -4,6 +4,7 @@ import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { ApiDiff } from "../diff.ts";
 import { adviceOf, describeUses, loadConfig, type Change, type CheckResult, type Issue } from "@apiward/engine";
+import type { Shown } from "../dictionary-show.ts";
 import { findConfig } from "../project.ts";
 import type { Run } from "./run.ts";
 
@@ -134,7 +135,24 @@ const explain: Tool = {
   },
 };
 
-const TOOLS: readonly Tool[] = [check, diff, explain];
+const dictionary: Tool = {
+  name: "dictionary",
+  title: "Look up names",
+  description:
+    "The names that this project's APIs share, from its data dictionary, with their meanings and types. Use it before you add a property, parameter or header: `check` reports names that aren't registered. With `names`, it lists the registered names that have one of these words in the name or the meaning, and says in `problems` which of them can't be used as they are, and why.",
+  properties: {
+    names: { type: "array", items: { type: "string" }, maxItems: 100, description: "Names that you want to use, or words to look for, such as customerId or invoice. Without it: all names." },
+    limit,
+  },
+  async run(args, context) {
+    const run = await context.command(["dictionary", "show", "--format", "json", "--", ...list(args["names"])], context.signal);
+    const { file, terms, problems } = parsed<Shown & { readonly file: string }>(run);
+    const shown = terms.slice(0, most(args));
+    return answer(run, [], { file, total: terms.length, terms: shown, ...(terms.length > shown.length ? { omitted: terms.length - shown.length, note: 'name what you look for in "names", or raise "limit"' } : {}), problems });
+  },
+};
+
+const TOOLS: readonly Tool[] = [check, diff, explain, dictionary];
 
 export const listed = TOOLS.map(({ name, title, description, properties, required }) => ({
   name,
