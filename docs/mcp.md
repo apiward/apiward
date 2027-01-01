@@ -60,7 +60,7 @@ In [a test with 52 runs](benchmarks/2026-12-agents.md), an agent with these tool
 ## What it can't do
 
 - The tools don't write files, also not `apiward.lock`. The agent edits the description itself, with your client's own rules for that.
-- Files that the agent names have to be in the project's folder. A description there can refer to files elsewhere with `$ref`, and those are read, as on the command line.
+- Files that the agent names have to be in the project's folder. Nothing in the project can lead out of it either, such as a `$ref`, a link, or a path in the config: the file isn't read, and the answer says so. Only rule packs from npm can be installed in a folder above. If the project's `.apiward.yaml` is in a folder above, all of that folder is the project. For schemas or rules in `../shared` without one, start the server for the folder that has both.
 - It doesn't use the network. Remote references aren't followed.
 - A check that takes longer than two minutes is stopped.
 

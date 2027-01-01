@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, glob, readFileSync } from "node:fs";
+import { existsSync, glob } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -7,6 +7,7 @@ import { promisify } from "node:util";
 import { byText, loadPackManifest, PACK_FILE, parseNpmRef, parseYaml, resolveUri, satisfies, toValue, viewPointer, type ConfigError, type Document, type PackManifest, type ProjectConfig } from "@apiward/engine";
 import { hasApiwardRules, namespaceOf, openapiPack, RulesetError, useRuleset, type RulesetInUse } from "@apiward/format-openapi";
 import { readFile, rulesetFiles } from "./spectral.ts";
+import { canReadRules, staysInside } from "./only-in.ts";
 
 const globAsync = promisify(glob) as (pattern: string | string[], options: { cwd: string }) => Promise<string[]>;
 
@@ -65,7 +66,15 @@ export interface PackFiles {
 
 const DISK: PackFiles = {
   read: readFile,
-  glob: (patterns, dir) => globAsync([...patterns], { cwd: dir }),
+  glob: async (patterns, dir) => {
+    const found = await Promise.all(patterns.map(async (pattern) => {
+      staysInside(pattern, dir, [], canReadRules);
+      const files = await globAsync(pattern, { cwd: dir });
+      staysInside(pattern, dir, files, canReadRules);
+      return files;
+    }));
+    return [...new Set(found.flat())];
+  },
   installed: findNodeModule,
 };
 
@@ -307,9 +316,10 @@ export async function checkLock(config: ProjectConfig, set: Pick<PackSet, "packs
     await write();
     return { errors: [], wrote: true };
   }
+  const text = readFile(path) ?? "";
   let lock: LockFile;
   try {
-    lock = JSON.parse(readFileSync(path, "utf8")) as LockFile;
+    lock = JSON.parse(text) as LockFile;
   } catch {
     return { errors: [{ uri, pointer: "", message: `${LOCK_FILE} is not valid JSON; run "apiward lock" to recreate it` }], wrote: false };
   }

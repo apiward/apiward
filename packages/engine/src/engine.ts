@@ -118,7 +118,7 @@ async function openApi(api: ApiSpec, options: CheckOptions): Promise<Opened | { 
   try {
     text = await options.host.readText(first);
   } catch (err) {
-    const reason = err instanceof HostError && err.code === "not-found" ? `file not found: ${first}` : String(err);
+    const reason = err instanceof HostError && err.code === "not-found" ? `file not found: ${first}` : err instanceof Error ? err.message : String(err);
     return stop({ api: api.id, issues: [], toolErrors: [api.files || !reason.includes(": ") ? reason : reason.slice(0, reason.indexOf(": "))], stats: empty });
   }
 
