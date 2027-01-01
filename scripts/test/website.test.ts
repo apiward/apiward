@@ -9,7 +9,7 @@ import { runInNewContext } from "node:vm";
 import { guide } from "@apiward/engine";
 import { COMMANDS, helpFor } from "../../packages/cli/src/help.ts";
 import { builtInRules, otherExplanations } from "../../packages/cli/src/runner.ts";
-import { esc } from "../page.ts";
+import { esc, forwardTo, MOVED } from "../page.ts";
 import { diagram } from "../diagrams.ts";
 import { guidePages } from "../guides.ts";
 import { manualPages } from "../manual.ts";
@@ -71,6 +71,13 @@ it("each link of the website leads to a page, a place or a file that exists", ()
     }
   }
   assert.deepEqual(wrong, []);
+});
+
+it("pages that have moved lead to one that exists, and hide none", () => {
+  for (const [old, now] of MOVED) {
+    for (const all of [pages, guides]) assert.deepEqual([all.has(old), all.has(now)], [false, true], old);
+    assert.ok(forwardTo(now).includes(`content="0; url=${now}"`));
+  }
 });
 
 it("each address that the tool shows leads to a page and a place in it", () => {

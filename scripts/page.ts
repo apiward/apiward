@@ -33,3 +33,14 @@ ${o.body}
 </html>
 `;
 }
+
+/** Pages with another name now, in the manual and the guides. Releases that are out link to the old one. */
+export const MOVED: ReadonlyMap<string, string> = new Map([["names.html", "dictionary.html"]]);
+export const forwardTo = (file: string): string => `<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>This page has moved</title>
+<meta http-equiv="refresh" content="0; url=${file}">
+<link rel="canonical" href="${file}">
+<p>This page has moved: <a href="${file}">${file}</a></p>
+</html>`;
