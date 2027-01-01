@@ -120,6 +120,37 @@ describe("every feature with small descriptions that are made to take long", () 
     assert.deepEqual(issues.map((i) => [i.ruleId, i.message]), [["kong/too-many-operations", `The rules about Kong don't check this: ${message}`]]);
   });
 
+  it("compares large APIs that share nothing between paths, or much that didn't change", async () => {
+    const load = (api: object) => pack.assemble(URI, new MemoryHost({ [URI]: JSON.stringify({ openapi: "3.1.0", info: { title: "A", version: "1" }, ...api }) }));
+    const list = <T>(n: number, make: (i: number) => T) => Array.from({ length: n }, (_, i) => make(i));
+    const ok = { responses: { 200: { description: "OK" } } };
+    const own = { paths: Object.fromEntries(list(14_000, (i) => [`/p${i}`, { parameters: list(10, (k) => ({ name: `q${k}`, in: "query" })), get: ok, put: ok, post: ok, delete: ok, patch: ok }])) };
+    const headers = Object.fromEntries(list(30, (i) => [`X-${i}`, { schema: { type: "string" } }]));
+    const names = ["400", "401", "403", "404", "500"];
+    const shared = {
+      paths: Object.fromEntries(list(11_000, (i) => [`/p${i}`, { get: { responses: Object.fromEntries(names.map((n) => [n, { $ref: `#/components/responses/E${n}` }])) } }])),
+      components: { responses: Object.fromEntries(names.map((n) => [`E${n}`, { description: "Error", headers }])) },
+    };
+    for (const [api, descriptions] of [[own, false], [shared, true]] as const) {
+      const { toolErrors, changes } = diffApis(await load(api), await load(api), pack, { descriptions });
+      assert.deepEqual([toolErrors, changes], [[], []]);
+    }
+  });
+
+  it("refuses more changes than can be listed, however the answers are shared", async () => {
+    const load = (status: string, one: object) => pack.assemble(URI, new MemoryHost({ [URI]: JSON.stringify({
+      openapi: "3.1.0", info: { title: "A", version: "1" },
+      paths: Object.fromEntries(Array.from({ length: 2000 }, (_, i) => [`/p${i}`, { get: { responses: { [status]: one } } }])),
+      components: { responses: { R: { description: "x", headers: Object.fromEntries(Array.from({ length: 2000 }, (_, i) => [`X-${i}`, { schema: {} }])) }, S: { description: "x" } } },
+    }) }));
+    const before = await load("200", { $ref: "#/components/responses/R" });
+    for (const after of [await load("2XX", { $ref: "#/components/responses/S" }), await load("200", { description: "x" })]) {
+      const start = cpuTime();
+      assert.match(diffApis(before, after, pack).toolErrors.join(), /^there are more than 1,000,000 changes/);
+      within(cpuTime() - start, 15_000);
+    }
+  });
+
   it("compares answers that were shared and are written out now", async () => {
     const error = (also: object) => ({ description: "Error", headers: Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`X-${i}`, { schema: { type: "string" } }]).concat(Object.entries(also))) });
     const load = (one: (name: string) => object) => pack.assemble(URI, new MemoryHost({ [URI]: JSON.stringify({
