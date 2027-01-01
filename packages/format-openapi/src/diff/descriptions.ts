@@ -3,7 +3,8 @@
  * review them. The comparison says which parts belong together; schemas are followed here, as it leaves their texts out.
  */
 import { get, getString, isArray, isObject, isString, toValue, type ApiGraph, type Located, type Node, type RawChange } from "@apiward/engine";
-import { refOf } from "./schema.ts";
+import { dynamicTargets } from "../assemble.ts";
+import { refOf, samePlaces } from "./schema.ts";
 
 /** One version. In OpenAPI 3.1 and later, a description next to a `$ref` counts instead of the one it leads to. */
 export interface Version {
@@ -66,6 +67,8 @@ export class DescriptionDiffer {
   private readonly compared = new Map<Node, Set<Node>>();
   private readonly seen = new Map<Node, Set<Node>>();
   private readonly words = new Map<Node, string>();
+  /** What `$dynamicRef`s lead to, if it was compared. */
+  private readonly targets = new Map<unknown, Set<unknown>>();
   private readonly signatures = new Map<Node, readonly string[]>();
   private readonly left: Pair[] = [];
   private steps = 0;
@@ -119,26 +122,33 @@ export class DescriptionDiffer {
     return true;
   }
 
+  /** By its `$ref`, or by a `$dynamicRef` that can only mean one schema. */
+  private leadsTo(graph: ApiGraph, { doc, node }: Located): Located | undefined {
+    const ref = refOf(node);
+    if (ref !== undefined) return graph.resolve(doc, ref, node);
+    const targets = dynamicTargets(graph, doc, node)?.targets;
+    return targets?.length === 1 ? targets[0] : undefined;
+  }
+
   /** What the `$ref`s of a place lead to. */
   private end({ graph }: Version, from: Located): Located {
     let at = from;
     for (let i = 0; i < MOST_REFS; i++) {
-      const ref = refOf(at.node);
-      const target = ref === undefined ? undefined : graph.resolve(at.doc, ref, at.node);
+      const target = this.leadsTo(graph, at);
       if (target === undefined) break;
       at = target;
     }
     return at;
   }
 
-  private textAt(version: Version, from: Located, key: string): Located | undefined {
+  /** Null if it can be that of several schemas, which are compared one by one. */
+  private textAt(version: Version, from: Located, key: string): Located | null | undefined {
     let at = from;
     for (let i = 0; i < MOST_REFS; i++) {
-      const ref = refOf(at.node);
       const found = step(at, key);
-      if (found !== undefined && isString(found.node) && (ref === undefined || version.besideRef)) return found;
-      const target = ref === undefined ? undefined : version.graph.resolve(at.doc, ref, at.node);
-      if (target === undefined) return undefined;
+      if (found !== undefined && isString(found.node) && (refOf(at.node) === undefined || version.besideRef)) return found;
+      const target = this.leadsTo(version.graph, at);
+      if (target === undefined) return (dynamicTargets(version.graph, at.doc, at.node)?.targets.length ?? 0) > 1 ? null : undefined;
       at = target;
     }
     return undefined;
@@ -153,10 +163,14 @@ export class DescriptionDiffer {
   }
 
   private text(key: string, b: Located, a: Located, named: Named, path: readonly string[] = []): void {
-    const own = (v: Version, l: Located) => refOf(l.node) === undefined || (v.besideRef && isString(get(l.node, key)));
+    const own = (v: Version, l: Located) => this.leadsTo(v.graph, l) === undefined || (v.besideRef && isString(get(l.node, key)));
     if (!own(this.before, b) && !own(this.after, a)) return; // that of what it refers to is looked at there
-    const [was, is] = [this.textAt(this.before, b, key), this.textAt(this.after, a, key)];
-    if (this.stopped || (was === undefined && is === undefined)) return;
+    const [old, now] = [this.textAt(this.before, b, key), this.textAt(this.after, a, key)];
+    // Next to a `$dynamicRef`, a text is new or gone whatever the reference means
+    const beside = (l: Located) => get(l.node, "$dynamicRef") !== undefined && isString(get(l.node, key));
+    if (this.stopped || (old === null && !beside(a)) || (now === null && !beside(b))) return;
+    const [was, is] = [old ?? undefined, now ?? undefined];
+    if (was === undefined && is === undefined) return;
     // One that was added or removed is told once: what had none can be another part each time
     if (!this.isNew(this.told, (was ?? NONE).node, (is ?? NONE).node)) return;
     const [x, y] = [this.plain(was), this.plain(is)];
@@ -196,7 +210,7 @@ export class DescriptionDiffer {
         const described = getString(wrapper.node, "description") !== undefined;
         if (described) this.text("description", b, a, named, path);
         const [p, q] = bs.length === 0 ? [b, same] : [same, a];
-        const inside = described && (refOf(single.node) === undefined || refOf(same.node) === undefined); // the wrapper's description is the one that counts
+        const inside = described && (nameIn(single.node) === undefined || nameIn(same.node) === undefined); // the wrapper's description is the one that counts
         this.left.push({ b: p, a: q, named, path, ...(inside ? { inside } : {}) });
         this.inside(x, y, named, path, true);
         return;
@@ -237,8 +251,26 @@ export class DescriptionDiffer {
         }
       }
     }
+    const [xs, ys] = [dynamicTargets(this.before.graph, b.doc, b.node)?.targets, dynamicTargets(this.after.graph, a.doc, a.node)?.targets];
+    if (xs !== undefined && ys !== undefined && this.isNewPair(xs, ys)) {
+      this.spend(xs.length + ys.length);
+      const { matched, moved } = samePlaces(this.before.graph, this.after.graph, xs, ys);
+      for (const [p, q] of [...matched, ...moved]) {
+        const name = nameOf(q);
+        this.left.push({ b: p, a: q, named: name ?? named, path: name === undefined ? path : [] });
+      }
+    }
     // Together, as `oneOf` can become `anyOf`
     if (!own) for (const [x, y] of this.pairUp(parts(b), parts(a))) next(x, y);
+  }
+
+  /** Thousands of `$dynamicRef`s can lead to the same many places, which are compared once. */
+  private isNewPair(xs: readonly Located[], ys: readonly Located[]): boolean {
+    // The list of several is the same one each time, and that of one isn't
+    const [x, y] = [xs, ys].map((list) => (list.length === 1 ? list[0]?.node : list));
+    const done = this.targets.get(x) ?? new Set();
+    this.targets.set(x, done);
+    return !done.has(y) && done.add(y) !== undefined;
   }
 
   /** Which members of an `allOf` and such are the same one: a new one can be anywhere. */
@@ -272,7 +304,7 @@ export class DescriptionDiffer {
   private signature({ node }: Located): readonly string[] {
     let known = this.signatures.get(node);
     if (known === undefined) {
-      const ref = refOf(node);
+      const ref = nameIn(node);
       const properties = get(node, "properties");
       const fields = isObject(properties) ? properties.entries.map((e) => [e.key, get(e.value, "const") ?? get(e.value, "enum")] as const).map(([name, value]) => [name, value === undefined ? null : toValue(value)]) : [];
       this.spend(fields.length);
@@ -285,6 +317,9 @@ export class DescriptionDiffer {
   }
 }
 
+/** What a schema refers to, as it is written. */
+const nameIn = (node: Node) => refOf(node) ?? getString(node, "$dynamicRef");
+
 const WAYS = 4;
 const NONE = { node: { kind: "scalar", value: null, range: { start: { line: 1, column: 1 }, end: { line: 1, column: 1 } } } as unknown as Node };
 
@@ -296,7 +331,7 @@ const place = ({ pointer }: Located) => (pointer.at(-2) === "allOf" ? "all" : "o
 
 /** The member that a schema became, or was: the one with the same `$ref`, or the only one except for null. */
 function memberFor(single: Located, wrapper: Located, all: readonly Located[]): Located | undefined {
-  const name = (l: Located) => { const ref = refOf(l.node); return ref?.slice(ref.lastIndexOf("/") + 1); };
+  const name = (l: Located) => { const ref = nameIn(l.node); return ref?.slice(ref.lastIndexOf("/") + 1); };
   const mine = name(single);
   const same = mine === undefined ? undefined : all.find((m) => name(m) === mine);
   if (same !== undefined) return same;

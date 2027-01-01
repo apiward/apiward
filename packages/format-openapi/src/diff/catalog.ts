@@ -936,7 +936,7 @@ class OpenApiDiff {
     const bc = get(b.node, "content");
     const ac = get(a.node, "content");
     const entries = (graph: ApiGraph, parent: Located, n: Node | undefined) =>
-      n?.kind === "object" ? n.entries.map((e) => ({ key: essence(e.key), label: e.key, loc: derefPure(graph, loc(parent, ["content", e.key], e.value)) })) : [];
+      n?.kind === "object" ? n.entries.map((e) => ({ key: essence(e.key), label: e.key, loc: mediaAt(graph, loc(parent, ["content", e.key], e.value)) })) : [];
     const full = (t: string) => t.replace(/\s+/g, "").toLowerCase();
     // Exact names first: `application/json` and `application/json;stream=watch` can both be there
     const [was, is] = [entries(this.before, b, bc), entries(this.after, a, ac)];
@@ -1538,7 +1538,7 @@ const fieldsOfBodies = new WeakMap<Node, ReadonlySet<string>>();
 function readFields(graph: ApiGraph, body: Located): ReadonlySet<string> {
   const content = get(body.node, "content");
   return new Set(content?.kind !== "object" ? [] : content.entries.flatMap((e) => {
-    const media = derefPure(graph, loc(body, ["content", e.key], e.value));
+    const media = mediaAt(graph, loc(body, ["content", e.key], e.value));
     const schema = get(media.node, "schema");
     return schema === undefined ? [] : [...propertiesOf(graph, loc(media, ["schema"], schema)).keys()];
   }));
@@ -1548,7 +1548,7 @@ function formParams(graph: ApiGraph, qs: Param, side: "before" | "after"): (Para
   const content = get(qs.loc.node, "content");
   const entry = content?.kind === "object" ? content.entries[0] : undefined;
   if (entry === undefined || essence(entry.key) !== "application/x-www-form-urlencoded") return undefined;
-  const media = derefPure(graph, loc(qs.loc, ["content", entry.key], entry.value));
+  const media = mediaAt(graph, loc(qs.loc, ["content", entry.key], entry.value));
   const schema = get(media.node, "schema");
   const plain = schema === undefined ? undefined : plainProperties(graph, loc(media, ["schema"], schema));
   if (plain === undefined) return undefined;
@@ -1592,6 +1592,20 @@ function contentSchemas(bg: ApiGraph, b: Located, ag: ApiGraph, a: Located): [Lo
   return bi === undefined ? [undefined, as] : ai === undefined ? [bi, itemsOf(ag, as as Located)] : [bi, ai];
 }
 
+/** What a media type is behind its `$ref`s, also if they have more next to them. One that leads nowhere stays. */
+function mediaAt(graph: ApiGraph, from: Located): Located {
+  let media = derefPure(graph, from);
+  for (const passed = new Set<Node>(); !passed.has(media.node); ) {
+    passed.add(media.node);
+    const ref = get(media.node, "$ref");
+    if (!isString(ref) || get(media.node, "schema") !== undefined || get(media.node, "itemSchema") !== undefined) break;
+    const target = graph.resolve(media.doc, ref.value, media.node);
+    if (target === undefined) break;
+    media = derefPure(graph, target);
+  }
+  return media;
+}
+
 /** Schema of a parameter or header: `schema`, or the schema of its single `content` entry. */
 function paramSchema(graph: ApiGraph, p: Located): Located | undefined {
   const s = get(p.node, "schema");
@@ -1600,9 +1614,11 @@ function paramSchema(graph: ApiGraph, p: Located): Located | undefined {
   if (content?.kind !== "object") return undefined;
   const e = content.entries[0];
   if (e === undefined) return undefined;
-  const media = derefPure(graph, loc(p, ["content", e.key], e.value));
+  const media = mediaAt(graph, loc(p, ["content", e.key], e.value));
   const cs = get(media.node, "schema");
-  return cs === undefined ? undefined : loc(media, ["schema"], cs);
+  if (cs !== undefined) return loc(media, ["schema"], cs);
+  // Comparing the schemas says that it leads nowhere
+  return lostRef(graph, media) === undefined ? undefined : media;
 }
 
 function label(op: Operation): string {

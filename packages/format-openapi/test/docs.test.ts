@@ -24,6 +24,72 @@ const of = (schema: object, schemas: object = {}, openapi = "3.1.0") => docs({ o
 const shown = async (...args: Parameters<typeof of>) => (await of(...args)).operation(0)?.responses[0]?.media[0]?.schema;
 
 describe("documentation of an API", () => {
+  it("shows what only counts in some cases, and where a $dynamicRef leads", async () => {
+    const a = { properties: { a: { type: "string" } } };
+    const some = await shown({ type: "object", if: a, then: a, else: a, dependentSchemas: { card: a } });
+    assert.deepEqual(some?.variants?.map((v) => [v.how, v.list[0]?.properties?.[0]?.name]), [["If it fits a condition, also", "a"], ["If it doesn't fit a condition, also", "a"], ['With "card", also', "a"]]);
+    // Without a condition they say nothing
+    assert.equal((await shown({ type: "object", then: a }))?.variants, undefined);
+    assert.equal((await shown({ $dynamicRef: "#node" }, { Node: { $dynamicAnchor: "node", type: "object", ...a } }))?.properties?.[0]?.name, "a");
+  });
+
+  it("shows conditions next to the items of a list, and what they require or forbid", async () => {
+    const pet = { properties: { name: { type: "string" } } };
+    const list = await shown({ type: "array", items: pet, if: { minItems: 2 }, then: { description: "Many" } });
+    assert.deepEqual([list?.properties?.map((p) => [p.name, p.schema.properties?.[0]?.name]), list?.variants?.length], [[["(each item)", "name"]], 1]);
+    for (const choice of [{ oneOf: [{ title: "a" }, { title: "b" }] }, { $dynamicRef: "#t" }]) {
+      const both = await shown({ type: "array", items: pet, ...choice }, { A: { $dynamicAnchor: "t" }, B: { $dynamicAnchor: "t" } });
+      assert.deepEqual([both?.properties?.map((p) => p.name), both?.variants?.map((v) => v.list.length)], [["(each item)"], [2]]);
+    }
+    const bank = await shown({ type: "object", properties: { iban: {} }, if: {}, then: { required: ["iban"] }, else: false });
+    assert.deepEqual(bank?.variants?.map((v) => [v.list[0]?.type, v.list[0]?.facts]), [["object", ["requires iban"]], ["nothing", ["not allowed"]]]);
+  });
+
+  it("shows each schema that a $dynamicRef can mean, and says when there is none", async () => {
+    const one = (name: string) => ({ $defs: { T: { $dynamicAnchor: "T", type: "object", properties: { [name]: {} } } } });
+    const item = await shown({ $dynamicRef: "#T" }, { Pets: one("pet"), Orders: one("order") });
+    assert.equal(item?.properties, undefined);
+    assert.deepEqual(item?.variants?.map((v) => [v.how, v.list.map((s) => s.properties?.[0]?.name)]), [["Depending on where it is used, one of", ["pet", "order"]]]);
+    const twice = await shown({ allOf: [{ $dynamicRef: "#T" }, { $dynamicRef: "#T" }] }, { Pets: one("pet"), Orders: one("order") });
+    assert.deepEqual(twice?.variants?.map((v) => v.list.length), [2]);
+    assert.match((await shown({ $dynamicRef: "#gone" }))?.problem ?? "", /"\$dynamicRef": "#gone" leads nowhere/);
+  });
+
+  it("keeps the type and texts of a schema next to what is required, closed or missing", async () => {
+    const all = [{ type: "array", prefixItems: [{ type: "string" }], items: false }, { required: ["kind"], oneOf: [{ type: "object" }] }, { required: true, enum: ["x"] }, { type: "object", description: "Order", minProperties: 1, $dynamicRef: "#gone" }];
+    const [list, choice, value, order] = await Promise.all(all.map((schema) => shown(schema)));
+    assert.deepEqual([list?.items, choice?.type, value?.type], [undefined, "one of several", "value"]);
+    assert.deepEqual([order?.type, order?.about, order?.facts], ["object", "Order", ["at least 1 properties"]]);
+    assert.match(order?.problem ?? "", /leads nowhere, so a part of this is missing/);
+  });
+
+  it("stays small when many media types have the same many choices", async () => {
+    const schemas = Object.fromEntries(Array.from({ length: 1000 }, (_, i) => [`S${i}`, { $dynamicAnchor: "t", type: "string" }]));
+    for (const schema of [{ $dynamicRef: "#t" }, { $ref: "#/components/schemas/All" }]) {
+      const content = Object.fromEntries(Array.from({ length: 1000 }, (_, i) => [`text/v${i}`, { schema }]));
+      const api = await docs({ openapi: "3.1.0", info, paths: { "/a": { get: { responses: { 200: { description: "OK", content } } } } }, components: { schemas: { ...schemas, All: { oneOf: Object.keys(schemas).map((name) => ({ title: name })) } } } });
+      assert.ok(JSON.stringify(api.operation(0)).length < 10_000_000);
+    }
+  });
+
+  it("doesn't call something missing that isn't shown anyway", async () => {
+    const gone = { $ref: "#/components/x/Gone" };
+    const of = (openapi: string) => docs({ openapi, info, paths: { "x-a": gone, "/a": { get: { responses: { 200: { description: "OK" }, "x-internal": gone } } } }, webhooks: { "x-sold": gone } });
+    const [three, later] = [await of("3.0.3"), await of("3.1.0")];
+    const schema = { type: "object", if: {}, then: { required: ["a"] }, dependentSchemas: { b: {} } };
+    const conditions = async (openapi: string) => (await docs({ openapi, info, paths: { "/a": { get: { responses: { 200: { description: "OK", content: { "application/json": { schema } } } } } } } })).operation(0)?.responses[0]?.media[0]?.schema?.variants?.length;
+    assert.deepEqual([await conditions("3.0.3"), await conditions("3.1.0")], [undefined, 2]);
+    assert.deepEqual([three.overview().lost, three.operation(0)?.lost, later.overview().lost], [undefined, undefined, ["x-sold"]]);
+  });
+
+  it("says which references lead nowhere, as what is behind them is missing", async () => {
+    const gone = (name: string) => ({ $ref: `#/components/x/${name}` });
+    const responses = { 200: { description: "OK", headers: { "X-A": gone("header") }, content: { "application/json": gone("media") } }, 400: gone("answer"), 404: { $ref: "#/components/responses/Shared" } };
+    const api = await docs({ openapi: "3.2.0", info, paths: { "/a": { parameters: [gone("shared")], post: { parameters: [gone("parameter")], requestBody: gone("body"), responses } }, "/b": gone("path"), "/c": { get: { responses: { 200: { description: "OK" } } } } }, components: { responses: { Shared: { description: "x", headers: { "X-B": gone("inside") } } } } });
+    assert.deepEqual(api.operation(0)?.lost, ["parameter", "shared", "body", "media", "header", "answer", "inside"].map((name) => gone(name).$ref));
+    assert.deepEqual([api.operation(1)?.lost, api.overview().lost], [undefined, ["/b"]]);
+  });
+
   it("lists what is in a few large answers, and says everything about the others but that", async () => {
     const large = { type: "object", description: "Many", properties: Object.fromEntries(Array.from({ length: 1000 }, (_, i) => [`p${i}`, { type: "string" }])) };
     const content = Object.fromEntries(Array.from({ length: 5 }, (_, i) => [`application/v${i}+json`, { schema: { $ref: "#/components/schemas/Large" } }]));
