@@ -116,6 +116,20 @@ function dynamicOf(graph: ApiGraph, loc: Located): Dynamic | undefined {
   return { key: anchor ?? (target === undefined ? `${loc.doc.uri} ${ref}` : `${target.doc.uri}#${encodePointer(target.pointer)}`), targets, several };
 }
 
+/** Which places of two versions are the same one: by where they are. If all of them moved, in order. */
+export function samePlaces(before: ApiGraph, after: ApiGraph, b: readonly Located[], a: readonly Located[]) {
+  const place = (graph: ApiGraph) => {
+    const entry = graph.entry?.uri ?? "";
+    const folder = entry.slice(0, entry.lastIndexOf("/") + 1);
+    return (l: Located) => ({ l, at: `${l.doc.uri === entry ? "" : l.doc.uri.startsWith(folder) ? l.doc.uri.slice(folder.length) : l.doc.uri}#${encodePointer(l.pointer)}` });
+  };
+  const found = matchBy(b.map(place(before)), a.map(place(after)), (x) => x.at);
+  const matched = found.matched.map(([x, y]): [Located, Located] => [x.l, y.l]);
+  const [removed, added] = [found.removed.map((x) => x.l), found.added.map((x) => x.l)];
+  const moved = (matched.length > 0 ? [] : removed.slice(0, added.length)).map((x, i): [Located, Located] => [x, added[i] as Located]);
+  return { matched, moved, removed, added };
+}
+
 const followed = new WeakMap<ApiGraph, WeakMap<Node, Located>>();
 
 /** Follow `$ref`s whose object has nothing else that matters (a "pure" reference). */
@@ -1430,21 +1444,13 @@ export class SchemaDiffer {
 
   private readonly pairsOfPlaces = new Map<string, { readonly pairs: readonly Edge[]; readonly other: boolean }>();
 
-  /** The places that two `$dynamicRef`s can lead to: by where they are. If all of them moved, in order.
+  /** The places that two `$dynamicRef`s can lead to.
    * With `other`, some are gone and others are new, and nothing says whether one became the other. */
   private placePairs(before: readonly Dynamic[], after: readonly Dynamic[], dir: Dir): { readonly pairs: readonly Edge[]; readonly other: boolean } {
     const key = JSON.stringify([dir, ...[before, after].map((all) => all.map((d) => d.key))]);
     let known = this.pairsOfPlaces.get(key);
     if (known === undefined) {
-      const place = (graph: ApiGraph) => {
-        const entry = graph.entry?.uri ?? "";
-        const folder = entry.slice(0, entry.lastIndexOf("/") + 1);
-        return (l: Located) => ({ l, at: `${l.doc.uri === entry ? "" : l.doc.uri.startsWith(folder) ? l.doc.uri.slice(folder.length) : l.doc.uri}#${encodePointer(l.pointer)}` });
-      };
-      const found = matchBy(before.flatMap((d) => d.targets).map(place(this.before)), after.flatMap((d) => d.targets).map(place(this.after)), (x) => x.at);
-      const matched = found.matched.map(([x, y]): [Located, Located] => [x.l, y.l]);
-      const [removed, added] = [found.removed.map((x) => x.l), found.added.map((x) => x.l)];
-      const moved = (matched.length > 0 ? [] : removed.slice(0, added.length)).map((x, i): [Located, Located] => [x, added[i] as Located]);
+      const { matched, moved, removed, added } = samePlaces(this.before, this.after, before.flatMap((d) => d.targets), after.flatMap((d) => d.targets));
       this.pairsOfPlaces.set(key, (known = {
         pairs: [...matched, ...moved].map(([b, a]) => ({ prefix: [], b, a })),
         other: matched.length > 0 && removed.length > 0 && added.some((y) => !removed.some((x) => !this.hasChanges(x, y, dir))),

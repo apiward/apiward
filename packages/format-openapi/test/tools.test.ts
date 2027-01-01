@@ -13,6 +13,21 @@ const object = (properties: object, more: object = {}) => ({ type: "object", pro
 const TEXT = { type: "string" };
 
 describe("the size of an API as tools", () => {
+  it("has what an operation puts into a template, and not what others do", async () => {
+    const list = (text: string) => ({ $ref: "#/components/schemas/List", $defs: { T: { $dynamicAnchor: "T", type: "string", description: text } } });
+    const post = (text: string) => ({ post: { requestBody: { content: { "application/json": { schema: list(text) } } }, responses: {} } });
+    const List = { type: "array", items: { $dynamicRef: "#T" }, $defs: { any: { $dynamicAnchor: "T" } } };
+    const first = async (...texts: string[]) => (await sizes({ paths: Object.fromEntries(texts.map((t, i) => [`/p${i}`, post(t)])), components: { schemas: { List } } }))?.tools.find((t) => t.operation === "POST /p0")?.characters ?? 0;
+    const alone = await first("a");
+    assert.equal(await first("a", "another one", "a third one"), alone);
+    assert.equal(await first("a longer text", "another one"), alone + "a longer text".length - 1);
+  });
+
+  it("counts a $dynamicRef that leads nowhere, unless the version has none", async () => {
+    const missing = async (openapi: string) => (await sizes({ openapi, paths: { "/a": { post: { requestBody: { content: { "application/json": { schema: { $dynamicRef: "#gone" } } } }, responses: {} } } } }))?.missing;
+    assert.deepEqual([await missing("3.0.3"), await missing("3.1.0")], [undefined, 1]);
+  });
+
   it("is that of the JSON", async () => {
     const Order = object({ note: { type: "string", description: 'Say "please"\n' }, next: { $ref: "#/components/schemas/Order" }, kind: { enum: ["a", null, 1.5, true] } }, { example: { note: "x" }, "x-a": 1 });
     const Id = { name: "id", in: "path", required: true, description: "Its number", schema: { type: "integer", description: "Not this one" } };

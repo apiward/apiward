@@ -49,6 +49,23 @@ describe("documentation of an API", () => {
     assert.match((await shown({ $dynamicRef: "#gone" }))?.problem ?? "", /"\$dynamicRef": "#gone" leads nowhere/);
   });
 
+  it("keeps the type and texts of a schema next to what is required, closed or missing", async () => {
+    const all = [{ type: "array", prefixItems: [{ type: "string" }], items: false }, { required: ["kind"], oneOf: [{ type: "object" }] }, { required: true, enum: ["x"] }, { type: "object", description: "Order", minProperties: 1, $dynamicRef: "#gone" }];
+    const [list, choice, value, order] = await Promise.all(all.map((schema) => shown(schema)));
+    assert.deepEqual([list?.items, choice?.type, value?.type], [undefined, "one of several", "value"]);
+    assert.deepEqual([order?.type, order?.about, order?.facts], ["object", "Order", ["at least 1 properties"]]);
+    assert.match(order?.problem ?? "", /leads nowhere, so a part of this is missing/);
+  });
+
+  it("stays small when many media types have the same many choices", async () => {
+    const schemas = Object.fromEntries(Array.from({ length: 1000 }, (_, i) => [`S${i}`, { $dynamicAnchor: "t", type: "string" }]));
+    for (const schema of [{ $dynamicRef: "#t" }, { $ref: "#/components/schemas/All" }]) {
+      const content = Object.fromEntries(Array.from({ length: 1000 }, (_, i) => [`text/v${i}`, { schema }]));
+      const api = await docs({ openapi: "3.1.0", info, paths: { "/a": { get: { responses: { 200: { description: "OK", content } } } } }, components: { schemas: { ...schemas, All: { oneOf: Object.keys(schemas).map((name) => ({ title: name })) } } } });
+      assert.ok(JSON.stringify(api.operation(0)).length < 10_000_000);
+    }
+  });
+
   it("doesn't call something missing that isn't shown anyway", async () => {
     const gone = { $ref: "#/components/x/Gone" };
     const of = (openapi: string) => docs({ openapi, info, paths: { "x-a": gone, "/a": { get: { responses: { 200: { description: "OK" }, "x-internal": gone } } } }, webhooks: { "x-sold": gone } });

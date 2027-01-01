@@ -1600,11 +1600,15 @@ function paramSchema(graph: ApiGraph, p: Located): Located | undefined {
   if (content?.kind !== "object") return undefined;
   const e = content.entries[0];
   if (e === undefined) return undefined;
-  const media = derefPure(graph, loc(p, ["content", e.key], e.value));
+  let media = derefPure(graph, loc(p, ["content", e.key], e.value));
+  // Comparing the schemas says that it leads nowhere
+  if (lostRef(graph, media) !== undefined) return media;
+  // There is more next to the reference
+  const ref = get(media.node, "$ref");
+  const target = isString(ref) ? graph.resolve(media.doc, ref.value, media.node) : undefined;
+  if (target !== undefined) media = derefPure(graph, target);
   const cs = get(media.node, "schema");
-  if (cs !== undefined) return loc(media, ["schema"], cs);
-  // A reference that leads nowhere: comparing the schemas says so
-  return get(media.node, "$ref") === undefined ? undefined : media;
+  return cs === undefined ? undefined : loc(media, ["schema"], cs);
 }
 
 function label(op: Operation): string {

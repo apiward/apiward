@@ -90,6 +90,9 @@ export function toolsOf(graph: ApiGraph, version: string): ApiTools | undefined 
     const ref = get(p.node, "$ref");
     const at = (name: string, node: Node, ...more: (string | number)[]): Place => ({ doc: p.doc, pointer: [...p.pointer, name, ...more], node });
     const answers = answersIn(p);
+    const defs = !old ? entries(get(p.node, "$defs")) : [];
+    step(defs.length);
+    for (const e of defs) if (get(e.value, "$dynamicAnchor") !== undefined) refs.push(at("$defs", e.value, e.key));
     for (const { key: name, value } of p.node.entries) {
       if (LEFT_OUT.test(name) || leaveOut?.has(name) || (old && ref !== undefined && name !== "$ref")) continue;
       let size: number;
@@ -99,10 +102,11 @@ export function toolsOf(graph: ApiGraph, version: string): ApiTools | undefined 
         else lost.add(p.node);
         size = t === undefined ? quoted(value.value) : quoted(`#/$defs/${nameOf(t)}`);
       } else if (name === "$dynamicRef" && isString(value)) {
-        const targets = dynamicTargets(ctx.graph, p.doc, p.node)?.targets ?? [];
-        step(targets.length);
-        for (const t of targets) refs.push({ doc: t.doc, pointer: t.pointer, node: t.node });
-        if (targets.length === 0) lost.add(p.node);
+        // If it can be several, the schemas that lead here say which one in their `$defs`
+        const targets = dynamicTargets(ctx.graph, p.doc, p.node)?.targets;
+        const [t] = targets ?? [];
+        if (t !== undefined && targets?.length === 1) refs.push({ doc: t.doc, pointer: t.pointer, node: t.node });
+        if (targets?.length === 0) lost.add(p.node);
         size = quoted(value.value);
       } else if (name === "required" && isArray(value) && answers.size > 0) {
         step(value.items.length);

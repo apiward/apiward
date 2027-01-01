@@ -64,7 +64,7 @@ export class SchemaDocs {
     this.left--;
     if (typeof schema.value === "boolean") return { type: schema.value ? "any" : "nothing", facts: schema.value ? [] : ["not allowed"] };
     const { parts, lost } = this.partsOf(schema);
-    if (lost !== undefined && parts.every((p) => "$ref" in p.value || "$dynamicRef" in p.value)) return { type: "unknown", facts: [], problem: `${lost} leads nowhere` };
+    if (lost !== undefined && parts.every((p) => Object.keys(p.value).every((key) => key === "$ref" || key === "$dynamicRef"))) return { type: "unknown", facts: [], problem: `${lost} leads nowhere` };
     const first = <T>(key: string, is: (v: unknown) => v is T): T | undefined => parts.map((p) => p.value[key]).find(is);
     const about = first("description", isText) ?? first("title", isText);
     const values = first("enum", Array.isArray) as readonly unknown[] | undefined;
@@ -73,7 +73,7 @@ export class SchemaDocs {
     const access = parts.some((p) => p.value["readOnly"] === true) ? "read-only" : parts.some((p) => p.value["writeOnly"] === true) ? "write-only" : undefined;
     // Also in a list of lists
     const each = lists > 2 ? undefined : itemsOf(parts);
-    const items = each && this.own(each, lists + 1);
+    const items = each?.value === false ? undefined : each && this.own(each, lists + 1);
     return {
       type: this.typeOf(schema, 0),
       ...(about !== undefined ? { about } : {}),
@@ -147,7 +147,7 @@ export class SchemaDocs {
   private listed(schema: Place, properties: ReadonlyMap<string, Place>, choices: readonly { readonly how: string; readonly list: readonly Place[] }[], required: ReadonlySet<unknown>, depth: number): Pick<DocsSchema, "properties" | "variants" | "more"> {
     const many = this.left < choices.reduce((n, c) => n + c.list.length, properties.size);
     if (depth >= DEPTH || (many && depth > 0)) return this.key(schema);
-    this.spare -= properties.size;
+    this.spare -= choices.reduce((n, c) => n + c.list.length, properties.size);
     // Very many of them: each is there, and opens on its own
     const show = (place: Place): DocsSchema => (many ? { type: this.typeOf(place, 0), facts: [], ...this.key(place) } : this.view(place, depth + 1));
     return {
@@ -209,7 +209,7 @@ export class SchemaDocs {
     const given = parts.map((p) => p.value["type"]).find((t) => typeof t === "string" || Array.isArray(t));
     const types = (Array.isArray(given) ? given : [given]).filter(isText);
     const has = (key: string) => parts.some((p) => Object.hasOwn(p.value, key));
-    if (types.length === 0) types.push(has("properties") || has("additionalProperties") || has("required") ? "object" : has("items") || has("prefixItems") ? "array" : has("oneOf") || has("anyOf") || several.length > 0 ? "" : has("enum") || has("const") ? "value" : "any");
+    if (types.length === 0) types.push(has("properties") || has("additionalProperties") ? "object" : has("items") || has("prefixItems") ? "array" : has("oneOf") || has("anyOf") || several.length > 0 ? "" : has("enum") || has("const") ? "value" : parts.some((p) => Array.isArray(p.value["required"])) ? "object" : "any");
     const name = parts.map(nameOf).find((n) => n !== undefined);
     const empty = types.includes("null") || parts.some((p) => p.value["nullable"] === true || ["oneOf", "anyOf"].some((k) => Array.isArray(p.value[k]) && (p.value[k] as unknown[]).some((v) => isObj(v) && v["type"] === "null")));
     const texts = types.filter((t) => t !== "null").map((t) => {

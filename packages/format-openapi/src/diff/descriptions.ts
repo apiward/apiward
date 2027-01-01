@@ -4,7 +4,7 @@
  */
 import { get, getString, isArray, isObject, isString, toValue, type ApiGraph, type Located, type Node, type RawChange } from "@apiward/engine";
 import { dynamicTargets } from "../assemble.ts";
-import { refOf } from "./schema.ts";
+import { refOf, samePlaces } from "./schema.ts";
 
 /** One version. In OpenAPI 3.1 and later, a description next to a `$ref` counts instead of the one it leads to. */
 export interface Version {
@@ -67,6 +67,8 @@ export class DescriptionDiffer {
   private readonly compared = new Map<Node, Set<Node>>();
   private readonly seen = new Map<Node, Set<Node>>();
   private readonly words = new Map<Node, string>();
+  /** What `$dynamicRef`s with several targets lead to, if it was compared. */
+  private readonly targets = new WeakSet<object>();
   private readonly signatures = new Map<Node, readonly string[]>();
   private readonly left: Pair[] = [];
   private steps = 0;
@@ -238,11 +240,16 @@ export class DescriptionDiffer {
         }
       }
     }
-    const [xs, ys] = [dynamicTargets(this.before.graph, b.doc, b.node)?.targets ?? [], dynamicTargets(this.after.graph, a.doc, a.node)?.targets ?? []];
-    const [x, y] = [xs[0], ys[0]];
-    for (const [p, q] of xs.length === 1 && ys.length === 1 && x && y ? [[x, y] as const] : this.pairUp(xs, ys)) {
-      const name = nameOf(q);
-      this.left.push({ b: p, a: q, named: name ?? named, path: name === undefined ? path : [] });
+    const [xs, ys] = [dynamicTargets(this.before.graph, b.doc, b.node)?.targets, dynamicTargets(this.after.graph, a.doc, a.node)?.targets];
+    // Thousands of references can lead to the same many places, which are compared once
+    if (xs !== undefined && ys !== undefined && !(xs.length > 1 && this.targets.has(xs))) {
+      this.targets.add(xs);
+      this.spend(xs.length + ys.length);
+      const { matched, moved } = samePlaces(this.before.graph, this.after.graph, xs, ys);
+      for (const [p, q] of [...matched, ...moved]) {
+        const name = nameOf(q);
+        this.left.push({ b: p, a: q, named: name ?? named, path: name === undefined ? path : [] });
+      }
     }
     // Together, as `oneOf` can become `anyOf`
     if (!own) for (const [x, y] of this.pairUp(parts(b), parts(a))) next(x, y);
