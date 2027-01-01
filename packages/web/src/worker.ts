@@ -8,7 +8,7 @@ import { graphqlPack } from "@apiward/format-graphql";
 import { openapiPack } from "@apiward/format-openapi";
 import { answerDocs, openSession, type DocsWant, type MockSend, type Session, type SessionApi } from "@apiward/docs";
 import { answerLinks, linksIn, type LinkedApi, type LinksWant } from "./links.ts";
-import { loadApis, loadSets } from "./mock.ts";
+import { loadApis, loadOthers } from "./mock.ts";
 import { fixEdit, fixEverything, pathOf, prepareOld, run, upgradeEverything, type ApiSummary, type OldVersion, type PreparedOld, type RunInput, type RunOutput } from "./run.ts";
 
 interface Request {
@@ -67,7 +67,7 @@ function loadedNow(): Promise<SessionApi[]> {
 /** Also those without a mock. */
 function linkedNow(): NonNullable<typeof linked> {
   return (linked ??= loadedNow().then(async (loaded) => {
-    const apis: LinkedApi[] = [...loaded, ...(await loadSets(latestInput as RunInput, latest as RunOutput, packs))];
+    const apis: LinkedApi[] = [...loaded, ...(await loadOthers(latestInput as RunInput, latest as RunOutput, packs))];
     return { apis, links: linksIn(apis) };
   }));
 }
