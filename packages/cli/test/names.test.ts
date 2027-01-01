@@ -196,13 +196,4 @@ describe("apiward dictionary", () => {
     config("dictionary: { mayDiffer: { status: '' } }\n");
     assert.equal(run().status, 3);
   });
-
-  it("still has its old name, with a note", () => {
-    config("names: { mayDiffer: { status: a, customerId: b } }\ndictionary: { mayDiffer: { customerId: c } }\n");
-    const old = cli("names");
-    assert.deepEqual([old.status, old.err.split("\n").length], [0, 3], old.err);
-    assert.match(old.err, /"apiward names" is now "apiward dictionary"[^]*names is now dictionary/);
-    assert.match(old.out, /customerId may differ: c\n· status may differ: a/);
-    assert.match(cli("names", "--help").out, /^apiward dictionary:/);
-  });
 });

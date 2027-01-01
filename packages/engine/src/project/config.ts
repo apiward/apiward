@@ -90,8 +90,6 @@ export interface ProjectConfig {
   readonly mayDiffer?: Readonly<Record<string, string>>;
   /** Absolute URI of the file with the registered names. */
   readonly dictionary?: string;
-  /** They are below `names`, as the field was called in 0.68. */
-  readonly usesNames?: true;
   readonly rulesets: Readonly<Record<string, RuleSet>>;
   /** Settings of `apiward serve`. */
   readonly service: { readonly oauth2?: OAuth2Settings };
@@ -208,9 +206,8 @@ export function loadConfig(text: string, uri: string, options: { readonly settin
   if (cycle !== undefined) errors.push(errorAt(doc, ["apis", cycle[0] as string, "supersedes"], `supersedes forms a cycle: ${cycle.join(" → ")}`));
   if (errors.length > 0) return { errors };
 
-  const dictionary = raw.dictionary?.file ?? raw.names?.file;
+  const { file: dictionary, mayDiffer } = raw.dictionary ?? {};
   const onlyGraphql = options.settingsOnly !== true && apis.length > 0 && apis.every((a) => formatOf(a) === "graphql");
-  const mayDiffer = raw.names?.mayDiffer === undefined ? raw.dictionary?.mayDiffer : { ...raw.names.mayDiffer, ...raw.dictionary?.mayDiffer };
   return {
     errors: [],
     config: {
@@ -225,7 +222,6 @@ export function loadConfig(text: string, uri: string, options: { readonly settin
       ...(raw.gate !== undefined ? { gate: gateFrom(raw.gate) } : {}),
       ...(mayDiffer !== undefined ? { mayDiffer } : {}),
       ...(dictionary !== undefined ? { dictionary: resolveUri(root, dictionary) } : {}),
-      ...(raw.names !== undefined ? { usesNames: true as const } : {}),
       ...(raw.access !== undefined ? { access: classes.map(([name, c]) => ({ name, ...c })) } : {}),
       ...(raw.require !== undefined ? { require: required.map(([name, { responses, ...r }]) => ({ name, ...r, ...(responses !== undefined ? { responses: responses.map(String) } : {}) })) } : {}),
       rulesets: Object.fromEntries(
@@ -353,7 +349,6 @@ interface RawConfig {
   access?: Record<string, Omit<AccessClass, "name">>;
   require?: Record<string, Omit<Requirement, "name" | "responses"> & { readonly responses?: readonly (string | number)[] }>;
   dictionary?: RawDictionary;
-  names?: RawDictionary;
   rulesets?: Record<string, RawRuleSet>;
   service?: { oauth2?: { issuer: string; audience: string; scopes?: string[] } };
   waivers?: string;

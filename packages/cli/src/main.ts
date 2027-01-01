@@ -84,11 +84,6 @@ async function main(argv: string[]): Promise<number> {
     return values.help || command === "help" ? 0 : 3;
   }
 
-  // What 0.68 called it
-  if (command === "names") {
-    process.stderr.write('"apiward names" is now "apiward dictionary"; the old name works until the next major version\n');
-    return runDictionary(rest, values);
-  }
   switch (command) {
     case "check":
       return runCheck(rest, values);
@@ -709,7 +704,6 @@ async function runDictionary(files: string[], opts: CheckFlags): Promise<number>
   const apis = await namedApis(files, opts);
   // As in `check`, files only use a config that is named too
   const config = files.length > 0 && opts.config === undefined ? undefined : await loadProject(opts);
-  if (config?.usesNames) process.stderr.write("In .apiward.yaml, names is now dictionary; the old name works until the next major version\n");
   const { namesText, readNames } = await import("./names.ts");
   const report = await readNames(apis, packs, host, config);
   // As in readNames: it takes all APIs to tell
@@ -765,9 +759,8 @@ async function runDictionaryWrite(files: string[], opts: CheckFlags): Promise<nu
   const isWhole = opts.api === undefined && files.length === 0 && about.every((a) => a.note === undefined);
   process.stdout.write(writtenText(isWhole ? written : { ...written, unused: [], unusedExcepts: [] }, path, loaded !== undefined));
   if (config !== undefined && config.dictionary === undefined) {
-    const key = config.usesNames ? "names" : "dictionary";
-    const isThere = at(config.doc.root, [key]) !== undefined;
-    process.stdout.write(`Next: add to ${isThere ? `${key} in ` : ""}.apiward.yaml, so that apiward check uses it:\n${isThere ? "" : "dictionary:\n"}  file: ${displayPath(uri, fileURLToPath(config.root))}\n`);
+    const isThere = at(config.doc.root, ["dictionary"]) !== undefined;
+    process.stdout.write(`Next: add to ${isThere ? "dictionary in " : ""}.apiward.yaml, so that apiward check uses it:\n${isThere ? "" : "dictionary:\n"}  file: ${displayPath(uri, fileURLToPath(config.root))}\n`);
   }
   return 0;
 }

@@ -388,8 +388,6 @@ function columns(rows: readonly (readonly [string, string])[]): string {
 export function commandIn(words: readonly string[]): string | undefined {
   const [first, second] = words;
   if (first === undefined) return undefined;
-  // What 0.68 called it
-  if (first === "names") return "dictionary";
   const names = Object.keys(COMMANDS);
   return names.find((n) => n === `${first} ${second}`) ?? names.find((n) => n === first) ?? names.find((n) => n.startsWith(`${first} `));
 }
