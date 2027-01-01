@@ -90,7 +90,7 @@ const waitFor = async (expression: string, what: string) => {
     if (r.exceptionDetails === undefined && Boolean(r.result.value)) return;
     await new Promise((r) => setTimeout(r, 100));
   }
-  throw new Error(`timed out waiting for ${what}; the list: ${await evaluate<string>(`${root}?.querySelector(".nav-list")?.textContent ?? "none"`)} ${await evaluate<string>(`${root}?.querySelector('.article')?.textContent ?? "none"`)}; errors: ${errors.join(" | ")}`);
+  throw new Error(`timed out waiting for ${what}; the list: ${await evaluate<string>(`${root}?.querySelector(".nav-list")?.textContent ?? "none"`)}; the docs: ${await evaluate<string>(`${root}?.querySelector('.article')?.textContent ?? "none"`)}; errors: ${errors.join(" | ")}`);
 };
 // Before a browser: a server imports it, and TypeScript reads its types
 const loaded = (await import(pathToFileURL(join(OUT, "apiward-docs.js")).href)) as object;
