@@ -43,7 +43,7 @@ for (const [service, forms] of Object.entries(SERVICES)) {
 describe("the names of our own services", () => {
   const read = (name: string) => readFileSync(new URL(`../../../contracts/${name}`, import.meta.url), "utf8");
   const { config } = loadConfig(read(".apiward.yaml"), "mem:///.apiward.yaml");
-  assert.ok(config !== undefined);
+  if (config === undefined) throw new Error("contracts/.apiward.yaml can't be read");
 
   it("are in our data dictionary with a meaning, each of them, and no others", async () => {
     const loaded = loadDictionary(read("dictionary.yaml"), "mem:///dictionary.yaml");
