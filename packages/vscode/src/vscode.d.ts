@@ -44,11 +44,14 @@ declare module "vscode" {
   }
   export interface DocumentFilter { readonly scheme?: string; readonly pattern?: string }
   export interface DefinitionProvider { provideDefinition(document: TextDocument, position: Position): Promise<Location | undefined> }
+  export interface ReferenceContext { readonly includeDeclaration: boolean }
+  export interface ReferenceProvider { provideReferences(document: TextDocument, position: Position, context: ReferenceContext): Promise<Location[] | undefined> }
   export namespace languages {
     function createDiagnosticCollection(name: string): DiagnosticCollection;
     function registerHoverProvider(selector: DocumentFilter, provider: HoverProvider): Disposable;
     function registerCodeActionsProvider(selector: DocumentFilter, provider: CodeActionProvider, metadata: { readonly providedCodeActionKinds: readonly CodeActionKind[] }): Disposable;
     function registerDefinitionProvider(selector: DocumentFilter, provider: DefinitionProvider): Disposable;
+    function registerReferenceProvider(selector: DocumentFilter, provider: ReferenceProvider): Disposable;
   }
   export namespace commands { function registerCommand(id: string, run: (...args: any[]) => unknown): Disposable }
   export namespace window {
