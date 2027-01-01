@@ -57,6 +57,7 @@ describe("a description that an agent checks", () => {
   it("can't do it with its rules, its config or its entry", { skip: process.platform === "win32" && "links need a right there" }, () => {
     const { dir, write } = folder();
     for (const name of ["project/rules", "node_modules/pack"]) mkdirSync(join(dir, name), { recursive: true });
+    mkdirSync(join(dir, "other/node_modules/x"), { recursive: true });
     const pack = (name: string) => `name: ${name}\nversion: 1.0.0\n`;
     write("secret.yaml", `a: ${SECRET}\n`);
     write("secret.js", `${SECRET} is not code`);
@@ -74,6 +75,19 @@ describe("a description that an agent checks", () => {
     assert.match(check(`extends: [../secret.yaml]\n${apis}`), /outside the project's folder/);
     assert.match(check(`extends: []\nrules:\n  acme/a: { module: ../secret.js }\n${apis}`), /outside the project's folder/);
     assert.match(check("apis:\n  a: { entry: ../secret.yaml }"), /a: outside the project's folder, so it isn't read/);
+    write("other/node_modules/x/settings.yaml", `a: ${SECRET}\n`);
+    write("other/node_modules/x/rule.js", `${SECRET} is not code`);
+    assert.match(check(`extends: [../other/node_modules/x/settings.yaml]\n${apis}`), /outside the project's folder/);
+    assert.match(check(`extends: []\nrules:\n  acme/a: { module: ../other/node_modules/x/rule.js }\n${apis}`), /outside the project's folder/);
+    write("project/b.graphql", "type Query { a: Int }\n");
+    for (const pattern of ["../*.yaml", `${dir}/*.yaml`, "../*.nothing", "up/*.yaml"]) {
+      if (pattern === "up/*.yaml") symlinkSync(dir, join(dir, "project/up"));
+      const all = check(`apis:\n  a: { files: [b.graphql, "${pattern}"] }`);
+      assert.match(all, /outside the project's folder/, pattern);
+      assert.doesNotMatch(all, /secret|internal error/, pattern);
+    }
+    write("project/rules/apiward-pack.yaml", `${pack("rules")}rules: "../../*.yaml"\n`);
+    assert.doesNotMatch(check(`extends: [./rules]\n${apis}`), /secret|internal error/);
     // A pack that is installed above, as in a repository with several packages
     write("node_modules/pack/package.json", { name: "pack", version: "1.0.0" });
     write("node_modules/pack/apiward-pack.yaml", pack("pack"));
@@ -158,6 +172,24 @@ describe("a description that an agent checks", () => {
         git("add", ".");
       }, "project");
       assert.match(all, /shared\/secret\.yaml is outside of the project/);
+    });
+
+    it("another scheme isn't a file, and the APIs are compared", () => {
+      const all = compared(({ write, git }) => {
+        write("project/a.yaml", api("urn:example:pet"));
+        git("add", ".");
+      });
+      assert.doesNotMatch(all, /internal error|outside/);
+      assert.match(all, /No breaking changes/);
+    });
+
+    it("a config that was outside can't tell which APIs are gone", () => {
+      const all = compared(({ write, git }) => {
+        write("shared/apiward.yaml", "apis:\n  a: { entry: a.yaml }\n  b: { entry: b.yaml }\n");
+        git("add", ".");
+        link(git, write, "project/.apiward.yaml", "../shared/apiward.yaml");
+      });
+      assert.match(all, /the config at HEAD is outside the project's folder/);
     });
 
     it("an entry that was outside isn't a new API", () => {

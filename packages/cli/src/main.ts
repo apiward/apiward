@@ -55,6 +55,7 @@ import { isTooLong } from "./too-long.ts";
 import { Inputs, nextChange } from "./watch.ts";
 import { apisOf, folderUri, pathOf, realPath, spellingsOf } from "./named-files.ts";
 import { ConfigProblem, discover, displayPath, findConfig, readConfig, readOptional, starterConfig, startOf } from "./project.ts";
+import { OutsideProject } from "./only-in.ts";
 
 class UsageError extends Error {}
 
@@ -1157,6 +1158,8 @@ main(process.argv.slice(2)).then(
     } else if (err instanceof UsageError) {
       const name = commandIn(process.argv.slice(2));
       process.stderr.write(`apiward: ${err.message}\nRun "apiward ${name === undefined ? "" : `${name} `}--help" for usage.\n`);
+    } else if (err instanceof OutsideProject) {
+      process.stderr.write(`apiward: ${err.message}\n`);
     } else if (isTooLong(err)) {
       process.stderr.write("apiward: the result is too large for one report (more than 512 MB). Choose fewer APIs or files at a time. As text on the screen, check and verify shorten long lists\n");
     } else {

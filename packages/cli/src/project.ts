@@ -45,7 +45,7 @@ import {
   type ProjectConfig,
   type Waiver,
 } from "@apiward/engine";
-import { canRead } from "./only-in.ts";
+import { canRead, OutsideProject, staysInside } from "./only-in.ts";
 
 const globAsync = promisify(glob) as (pattern: string | string[], options: { cwd: string; exclude?: (p: string) => boolean }) => Promise<string[]>;
 
@@ -99,7 +99,7 @@ export function findConfig(dir: string): string | undefined {
 
 export async function readConfig(path: string, options: { readonly settingsOnly?: boolean } = {}): Promise<ProjectConfig> {
   // A link can lead elsewhere, and the mistakes in it would be shown
-  if (!canRead(path)) throw new Error(`${path} is outside the project's folder, so it isn't read`);
+  if (!canRead(path)) throw new OutsideProject(path);
   const { config, errors } = loadConfig(await readFile(path, "utf8"), pathToFileURL(path).href, options);
   if (config === undefined) throw new ConfigProblem(errors);
   return config;
@@ -293,7 +293,10 @@ export async function expandGlobs(rootUri: string, patterns: readonly string[]):
       const skips = skipsFor(cwd, pattern);
       const named = new Set(startOf(pattern).split("/"));
       // It is also asked for names without their folder. Those only save time, and the paths decide
-      return globAsync(pattern, { cwd, exclude: (p) => (p.includes(sep) ? skips(resolve(cwd, p)) : IGNORED_DIRS.has(p) && !named.has(p)) }).then((found) => found.filter((f) => !skips(resolve(cwd, f))));
+      return globAsync(pattern, { cwd, exclude: (p) => (p.includes(sep) ? skips(resolve(cwd, p)) : IGNORED_DIRS.has(p) && !named.has(p)) }).then((found) => {
+        staysInside(pattern, cwd, found);
+        return found.filter((f) => !skips(resolve(cwd, f)));
+      });
     }),
   );
   return [...new Set(files.flat().map((f) => resolve(cwd, f)))].sort(byText).map((f) => pathToFileURL(f).href);

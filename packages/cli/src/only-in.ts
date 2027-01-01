@@ -21,8 +21,34 @@ export const inProject = (path: string): boolean => roots === undefined || roots
 /** Whether a file with this path can be read, if there is one: links can lead out of the project. */
 export const canRead = (path: string): boolean => roots === undefined || (inProject(path) && inProject(realOf(path)));
 
-/** The same for rules. Packs from npm can be installed in a folder above. */
-export const canReadRules = (path: string): boolean => canRead(path) || realOf(path).split(sep).includes("node_modules");
+/** The same for rules: packs from npm can be installed in a folder above, which Node looks in too. */
+export function canReadRules(path: string): boolean {
+  if (canRead(path)) return true;
+  const real = realOf(path);
+  return (roots ?? []).some((root) => {
+    for (let dir = root, above = dirname(root); above !== dir; dir = above, above = dirname(dir)) {
+      const modules = join(above, "node_modules");
+      // With pnpm and workspaces, that folder can be a link itself
+      if (!leavesFolder(relative(modules, real)) || !leavesFolder(relative(realOf(modules), real))) return true;
+    }
+    return false;
+  });
+}
+
+/** Something in the project leads out of it. */
+export class OutsideProject extends Error {
+  constructor(what: string) {
+    super(`${what} is outside the project's folder, so it isn't read`);
+  }
+}
+
+/** Stops when a pattern finds files outside, without their names. */
+export function staysInside(pattern: string, dir: string, found: readonly string[], can: (path: string) => boolean = canRead): void {
+  if (!isLimited()) return;
+  const start = pattern.split(/[*?[{]/, 1)[0] ?? "";
+  const folder = start === pattern ? pattern : dirname(`${start}x`);
+  if (!can(resolve(dir, folder)) || found.some((f) => !can(resolve(dir, f)))) throw new OutsideProject(`"${pattern}"`);
+}
 
 /** Where a path leads, also if nothing is there: otherwise the answer would tell. */
 function realOf(path: string, links = 0): string {

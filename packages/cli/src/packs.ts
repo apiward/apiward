@@ -7,6 +7,7 @@ import { promisify } from "node:util";
 import { byText, loadPackManifest, PACK_FILE, parseNpmRef, parseYaml, resolveUri, satisfies, toValue, viewPointer, type ConfigError, type Document, type PackManifest, type ProjectConfig } from "@apiward/engine";
 import { hasApiwardRules, namespaceOf, openapiPack, RulesetError, useRuleset, type RulesetInUse } from "@apiward/format-openapi";
 import { readFile, rulesetFiles } from "./spectral.ts";
+import { canReadRules, staysInside } from "./only-in.ts";
 
 const globAsync = promisify(glob) as (pattern: string | string[], options: { cwd: string }) => Promise<string[]>;
 
@@ -65,7 +66,14 @@ export interface PackFiles {
 
 const DISK: PackFiles = {
   read: readFile,
-  glob: (patterns, dir) => globAsync([...patterns], { cwd: dir }),
+  glob: async (patterns, dir) => {
+    const found = await Promise.all(patterns.map(async (pattern) => {
+      const files = await globAsync(pattern, { cwd: dir });
+      staysInside(pattern, dir, files, canReadRules);
+      return files;
+    }));
+    return [...new Set(found.flat())];
+  },
   installed: findNodeModule,
 };
 

@@ -31,7 +31,7 @@ import { diffConsumers } from "./consumers.ts";
 import { GitFiles } from "./git-files.ts";
 import { noSuchApi, expandGlobs, skipsFor } from "./project.ts";
 import { program } from "./programs.ts";
-import { inProject, isLimited } from "./only-in.ts";
+import { inProject, isLimited, OutsideProject } from "./only-in.ts";
 import { outside } from "./node-host.ts";
 
 const execFileAsync = promisify(execFile);
@@ -40,7 +40,7 @@ const OUTSIDE = "is outside of the git repository";
 const NOT_OURS = "is outside of the project";
 
 /** An agent can't read what is outside of the project, so nobody can say what it has. */
-const isRefused = (err: unknown) => isLimited() && err instanceof HostError && err.code === "denied";
+const isRefused = (err: unknown) => isLimited() && err instanceof HostError && err.code === "denied" && err.uri.startsWith("file:");
 
 /**
  * Reads files as they were at a git revision (`git show <rev>:<path>`), so
@@ -418,7 +418,9 @@ export function removedApis(
 export async function apisAtBase(config: Pick<ProjectConfig, "uri">, base: GitRevisionHost): Promise<readonly ApiConfig[]> {
   try {
     return loadConfig(await base.readText(config.uri), config.uri).config?.apis ?? [];
-  } catch {
+  } catch (err) {
+    // Nobody could say which APIs are gone
+    if (isRefused(err)) throw new OutsideProject(`the config at ${base.rev}`);
     return [];
   }
 }
