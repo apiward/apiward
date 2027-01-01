@@ -1,0 +1,41 @@
+name: Deprecate old versions
+
+# Marks the versions on npm that SECURITY.md calls too old, after each release.
+# Not a part of release.yml: a token that has expired doesn't make a release fail,
+# and this can be run again by hand.
+on:
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: deprecate
+  cancel-in-progress: false
+
+jobs:
+  deprecate:
+    name: Mark them on npm
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    # Only main can use it. Its token can't publish: it is for staging only, which includes deprecating.
+    # Trusted publishing, as in release.yml, doesn't cover npm deprecate.
+    environment: npm-deprecate
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      # No npm ci: nothing of other projects runs next to the token
+      - run: node scripts/deprecate.ts
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_DEPRECATE_TOKEN }}

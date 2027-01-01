@@ -48,17 +48,6 @@ export function checkOptions(args: readonly string[]): void {
   if (unknown !== undefined) throw new Error(`there is no option ${unknown}; there are --dry-run, --no-checks and --trailer=...`);
 }
 
-/** As SECURITY.md says: these minor releases have no warning on npm. */
-const KEPT = 5;
-const OUTDATED = "This version is outdated and gets no fixes. Update with: npm install -D apiward@latest. What changed: https://github.com/apiward/apiward/releases";
-
-/** What marks the versions that are too old now, for people to run: npm asks for a second factor. Undefined if there are none more than before. */
-export function deprecation(version: string): string | undefined {
-  const [, major, minor] = /^(\d+)\.(\d+)\.0$/.exec(version) ?? [];
-  const first = Number(minor) - KEPT + 1;
-  return major === undefined || !(first > 0) ? undefined : `npm deprecate "apiward@<${major}.${first}.0" "${OUTDATED}"`;
-}
-
 function main(args: readonly string[]): void {
   checkOptions(args);
   const dryRun = args.includes("--dry-run");
@@ -111,8 +100,6 @@ function main(args: readonly string[]): void {
   }
   git("switch", "--quiet", "main");
   console.log(`\n✔ ${url}\n  merges itself when CI passes. Then GitHub publishes and tags ${version}:\n  https://github.com/apiward/apiward/actions/workflows/release.yml`);
-  const old = deprecation(version);
-  if (old !== undefined) console.log(`\nOnce it is published, mark the versions that are too old now:\n  ${old}`);
 }
 
 if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
