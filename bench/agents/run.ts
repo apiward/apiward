@@ -15,6 +15,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { read, report } from "./score.ts";
 import { EXTEND, extend, REVIEW, review, yaml } from "./tasks.ts";
+import { program } from "../../packages/cli/src/programs.ts";
 
 const { values: o } = parseArgs({ options: { version: { type: "string" }, out: { type: "string" }, review: { type: "string" }, large: { type: "string" }, extend: { type: "string" }, model: { type: "string", default: "sonnet" }, "at-once": { type: "string", default: "6" }, "stop-at": { type: "string", default: "25" } } });
 if (o.version === undefined || o.out === undefined) throw new Error("give --version and --out");
@@ -24,7 +25,7 @@ const tool = join(out, "tool");
 if (!existsSync(join(tool, "node_modules", "apiward"))) {
   mkdirSync(tool, { recursive: true });
   writeFileSync(join(tool, "package.json"), "{}");
-  execFileSync("npm", ["install", "--silent", `apiward@${o.version}`], { cwd: tool });
+  execFileSync(program("npm"), ["install", "--silent", `apiward@${o.version}`], { cwd: tool });
 }
 const manifest = JSON.parse(readFileSync(join(tool, "node_modules/apiward/package.json"), "utf8"));
 const bin = join(tool, "node_modules/apiward", typeof manifest.bin === "string" ? manifest.bin : manifest.bin.apiward);
@@ -58,7 +59,7 @@ async function run({ task, n, arm, name }: (typeof jobs)[number]): Promise<void>
   }
   const mcpServers = arm === "with" ? { apiward: { command: process.execPath, args: [bin, "mcp", cwd] } } : {};
   const tools = "Bash,Read,Edit,Write,Grep,Glob";
-  const child = spawn("claude", ["-p", task === "extend" ? EXTEND : REVIEW, "--model", o.model, "--output-format", "stream-json", "--verbose", "--strict-mcp-config", "--mcp-config", JSON.stringify({ mcpServers }), "--setting-sources", "project", "--settings", settings, "--disable-slash-commands", "--no-session-persistence", "--tools", tools, "--allowedTools", "Bash,Read,Edit,Write,Grep,Glob,mcp__apiward", "--permission-mode", "acceptEdits", "--max-budget-usd", "2"], { cwd, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, CLAUDE_CODE_TMPDIR: temporary } });
+  const child = spawn(program("claude"), ["-p", task === "extend" ? EXTEND : REVIEW, "--model", o.model, "--output-format", "stream-json", "--verbose", "--strict-mcp-config", "--mcp-config", JSON.stringify({ mcpServers }), "--setting-sources", "project", "--settings", settings, "--disable-slash-commands", "--no-session-persistence", "--tools", tools, "--allowedTools", "Bash,Read,Edit,Write,Grep,Glob,mcp__apiward", "--permission-mode", "acceptEdits", "--max-budget-usd", "2"], { cwd, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, CLAUDE_CODE_TMPDIR: temporary } });
   const stop = setTimeout(() => child.kill(), 900_000);
   let text = "";
   let problem = "";

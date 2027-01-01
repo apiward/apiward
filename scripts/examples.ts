@@ -7,6 +7,7 @@ import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, wri
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { program } from "../packages/cli/src/programs.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 export const EXAMPLES = join(ROOT, "examples");
@@ -18,7 +19,7 @@ export const readmeOf = (name: string): string => readFileSync(join(EXAMPLES, na
 
 /** Its files without the README, with `/` in their paths. Only those in git: who tries the commands here leaves others. */
 export function filesOf(name: string): string[] {
-  const files = execFileSync("git", ["ls-files", "-z"], { cwd: join(EXAMPLES, name), encoding: "utf8" }).split("\0").filter((f) => f !== "" && f !== "README.md").sort();
+  const files = execFileSync(program("git"), ["ls-files", "-z"], { cwd: join(EXAMPLES, name), encoding: "utf8" }).split("\0").filter((f) => f !== "" && f !== "README.md").sort();
   if (files.length === 0) throw new Error(`examples/${name}: add its files to git first`);
   return files;
 }

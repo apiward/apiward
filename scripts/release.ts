@@ -9,6 +9,7 @@
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { program } from "../packages/cli/src/programs.ts";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 
@@ -56,8 +57,8 @@ function main(args: readonly string[]): void {
   const trailer = args.find((a) => a.startsWith("--trailer=")); // added to the commit message, e.g. a co-author
   if (step === undefined) throw new Error("say what to release: npm run release patch (or minor, major, or a version)");
 
-  const git = (...a: string[]) => execFileSync("git", a, { cwd: ROOT, encoding: "utf8" }).trim();
-  const npm = (...a: string[]) => execFileSync("npm", a, { cwd: ROOT, stdio: "inherit" });
+  const git = (...a: string[]) => execFileSync(program("git"), a, { cwd: ROOT, encoding: "utf8" }).trim();
+  const npm = (...a: string[]) => execFileSync(program("npm"), a, { cwd: ROOT, stdio: "inherit" });
   const read = (path: string) => readFileSync(`${ROOT}${path}`, "utf8");
 
   const current = (JSON.parse(read("packages/cli/package.json")) as { version: string }).version;
@@ -90,7 +91,7 @@ function main(args: readonly string[]): void {
   git("switch", "--quiet", "-c", branch);
   git("commit", "--quiet", "--all", "-m", `Release ${version}`, ...(trailer !== undefined ? [trailer] : []));
   git("push", "--quiet", "-u", "origin", branch);
-  const gh = (...a: string[]) => execFileSync("gh", a, { cwd: ROOT, encoding: "utf8" }).trim();
+  const gh = (...a: string[]) => execFileSync(program("gh"), a, { cwd: ROOT, encoding: "utf8" }).trim();
   let url: string;
   try {
     url = gh("pr", "create", "--base", "main", "--head", branch, "--title", `Release ${version}`, "--body", `Publishes ${version} once CI has passed and this is merged.`);

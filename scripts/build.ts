@@ -15,6 +15,7 @@ import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rm
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildDocs } from "./build-docs.ts";
+import { program } from "../packages/cli/src/programs.ts";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const OUT = join(ROOT, "build", "apiward");
@@ -112,6 +113,6 @@ const bytes = files.reduce((n, f) => n + statSync(f).size, 0);
 process.stdout.write(`✔ build/apiward: ${files.length} files, ${(bytes / 1024 / 1024).toFixed(1)} MB, ${rewritten} workspace imports rewritten\n✔ docs/apiward-docs.js: ${Math.round(docs.packed / 1024)} kB compressed\n`);
 
 if (process.argv.includes("--pack")) {
-  const out = execFileSync("npm", ["pack", "--pack-destination", join(ROOT, "build")], { cwd: OUT, encoding: "utf8" });
+  const out = execFileSync(program("npm"), ["pack", "--pack-destination", join(ROOT, "build")], { cwd: OUT, encoding: "utf8" });
   process.stdout.write(`✔ packed build/${out.trim().split("\n").pop()}\n`);
 }

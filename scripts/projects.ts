@@ -10,6 +10,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { availableParallelism } from "node:os";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { program } from "../packages/cli/src/programs.ts";
 
 interface Project {
   readonly name: string;
@@ -46,7 +47,7 @@ async function fetchAll(): Promise<void> {
   await each(4, async (p) => {
     const cwd = home(p);
     // No large-file filters or hooks: the projects' own git settings have no say here
-    const git = (...a: string[]) => exec("git", ["-c", "core.hooksPath=/dev/null", "-c", "filter.lfs.smudge=cat", "-c", "filter.lfs.process=", "-c", "filter.lfs.required=false", ...a], { cwd, maxBuffer: 1 << 26 });
+    const git = (...a: string[]) => exec(program("git"), ["-c", "core.hooksPath=/dev/null", "-c", "filter.lfs.smudge=cat", "-c", "filter.lfs.process=", "-c", "filter.lfs.required=false", ...a], { cwd, maxBuffer: 1 << 26 });
     if (!existsSync(`${cwd}/.git`)) {
       mkdirSync(cwd, { recursive: true });
       await git("init", "-q");

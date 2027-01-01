@@ -38,7 +38,7 @@ describe("the programs that we start", () => {
 
   it("are never started by their name alone", () => {
     const root = fileURLToPath(new URL("../../..", import.meta.url));
-    const files = globSync(["packages/*/src/**/*.ts", "action/src/**/*.ts"], { cwd: root });
+    const files = globSync(["packages/*/src/**/*.ts", "action/src/**/*.ts", "scripts/*.ts", "bench/**/*.ts"], { cwd: root });
     assert.ok(files.length > 100);
     const wrong = files.flatMap((file) => [...readFileSync(join(root, file), "utf8").matchAll(/(\w+)\(\s*"(?:git|gh|npm|npx|node|docker|taskkill)", *(?:\[|args)/g)].map((m) => `${file}: ${m[0]}`));
     assert.deepEqual(wrong, [], 'write program("git")');

@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { after, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
+import { program } from "../../packages/cli/src/programs.ts";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const MAIN = join(ROOT, "packages/cli/src/main.ts");
@@ -130,7 +131,7 @@ describe("docs: examples", () => {
   it("the getting-started walkthrough", () => {
     const at = join(dir, "bookshop");
     mkdirSync(at);
-    const git = (...a: string[]) => assert.equal(spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...a], { cwd: at }).status, 0);
+    const git = (...a: string[]) => assert.equal(spawnSync(program("git"), ["-c", "user.name=t", "-c", "user.email=t@example.com", ...a], { cwd: at }).status, 0);
     const page = read("docs/getting-started.md");
     const spec = blocks(page, "yaml").find((b) => b.startsWith("openapi: 3.1.0"))!;
     const shown = (command: string) => new RegExp(`^npx apiward ${command}\n\`\`\`\n\n\`\`\`\n([^]*?)^\`\`\``, "m").exec(page)![1]!;

@@ -13,11 +13,12 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { program } from "../packages/cli/src/programs.ts";
 
 const DECK = "kong/deck:v1.71.0";
 const KONG = "kong:3.9.1";
 const FIXTURES = fileURLToPath(new URL("../packages/format-openapi/test/fixtures/kong/", import.meta.url));
-const docker = (...args: string[]) => execFileSync("docker", args, { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"], maxBuffer: 1 << 26 });
+const docker = (...args: string[]) => execFileSync(program("docker"), args, { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"], maxBuffer: 1 << 26 });
 
 const specs = JSON.parse(readFileSync(join(FIXTURES, "specs.json"), "utf8")) as Record<string, unknown>;
 /** Each has the plugins (`yaml` where the notation matters), and optionally what differs in the description. `deckOnly`: Kong itself doesn't read it, decK does. */

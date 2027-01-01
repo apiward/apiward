@@ -8,6 +8,7 @@ import { after } from "node:test";
 import { fileURLToPath } from "node:url";
 import type { Manifest } from "../src/attest/manifest.ts";
 import type { Verified } from "../src/attest/verify.ts";
+import { program } from "../src/programs.ts";
 
 const MAIN = fileURLToPath(new URL("../src/main.ts", import.meta.url));
 // Without links on the way, such as /var on a Mac: the command sees its folder like that
@@ -40,7 +41,7 @@ export class Project {
     writeFileSync(join(this.dir, name), text);
   }
   git(...args: string[]): string {
-    return execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false", ...args], { cwd: this.dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    return execFileSync(program("git"), ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false", ...args], { cwd: this.dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
   }
   commit(): string {
     this.git("init", "-q");

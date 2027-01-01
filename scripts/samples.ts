@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { exampleNames } from "./examples.ts";
+import { program } from "../packages/cli/src/programs.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 
@@ -32,6 +33,6 @@ export function filesOfSample(name: string): Record<string, string> {
   if (source === undefined) throw new Error(`there is no sample ${name}`);
   const read = (path: string) => readFileSync(path, "utf8").replace(/\r\n/g, "\n");
   const path = join(ROOT, source);
-  const files = execFileSync("git", ["ls-files", "-z"], { cwd: path, encoding: "utf8" }).split("\0").filter((f) => f !== "" && !f.endsWith(".md")).sort();
+  const files = execFileSync(program("git"), ["ls-files", "-z"], { cwd: path, encoding: "utf8" }).split("\0").filter((f) => f !== "" && !f.endsWith(".md")).sort();
   return Object.fromEntries(files.map((f) => [f, read(join(path, f))]));
 }

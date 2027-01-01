@@ -70,7 +70,7 @@ for s in "${servers[@]}"; do
   [[ "$state" = healthy ]] || { echo "✖ $s is $state"; docker logs "$s"; exit 1; }
 done
 
-test "$(docker run --rm apiward:dev --version)" = "$(node -p 'require("./packages/cli/package.json").version')"
+[[ "$(docker run --rm apiward:dev --version)" = "$(node -p 'require("./packages/cli/package.json").version')" ]]
 docker stop -t 10 "$name" > /dev/null
-test "$(docker inspect -f '{{.State.ExitCode}}' "$name")" = 0
+[[ "$(docker inspect -f '{{.State.ExitCode}}' "$name")" = 0 ]]
 echo "✔ The image works, with the Kong example"

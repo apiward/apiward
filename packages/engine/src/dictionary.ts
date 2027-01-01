@@ -265,7 +265,7 @@ export function dictionaryRule(dictionary: Dictionary, packs: readonly Pick<Form
 }
 
 /** `customerIDsName` and `customer_ids_name` as `customer`, `ids` and `name`. */
-const wordsOf = (name: string): string[] => (name.match(/\p{Lu}{2,}s(?!\p{Ll})|\p{Lu}+(?!\p{Ll})|\p{Lu}?\p{Ll}+|\p{N}+|[^\p{Lu}\p{Ll}\P{L}]+/gu) ?? []).map((word) => word.toLowerCase());
+const wordsOf = (name: string): string[] => (name.match(/\p{Lu}+(?:(?<=\p{Lu}{2})s)?(?!\p{Ll})|\p{Lu}?\p{Ll}+|\p{N}+|[^\p{Lu}\p{Ll}\P{L}]+/gu) ?? []).map((word) => word.toLowerCase());
 
 const MOST_TEXT = 200;
 /** Characters. Each place can have a long pointer, and there can be thousands of places. */

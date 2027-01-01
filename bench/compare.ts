@@ -10,6 +10,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { changed } from "./changed.ts";
 import { median } from "./stopwatch.ts";
+import { program } from "../packages/cli/src/programs.ts";
 
 export interface Cost {
   readonly ms: number;
@@ -53,7 +54,7 @@ function main(): void {
   try {
     // Both in one folder: where a package is stored made a difference of 8% once
     mkdirSync(join(dir, "npm"));
-    execFileSync("npm", ["install", "--prefix", join(dir, "npm"), "--ignore-scripts", "--no-audit", "--no-fund", "--loglevel=error", `apiward@${values.with}`], { cwd: dir, stdio: ["ignore", "ignore", "inherit"], shell: process.platform === "win32" });
+    execFileSync(program("npm"), ["install", "--prefix", join(dir, "npm"), "--ignore-scripts", "--no-audit", "--no-fund", "--loglevel=error", `apiward@${values.with}`], { cwd: dir, stdio: ["ignore", "ignore", "inherit"], shell: process.platform === "win32" });
     renameSync(join(dir, "npm/node_modules/apiward"), join(dir, "old"));
     cpSync(join(root, "build/apiward"), join(dir, "new"), { recursive: true });
     const main = (which: string) => {
