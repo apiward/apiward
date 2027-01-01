@@ -10,6 +10,7 @@ The most useful contributions right now are reports from real APIs: a false alar
 - **Performance is a feature.** Changes must keep the `bench/` budgets.
 - **Tests share their setup.** A test that needs files or the CLI takes them from `packages/cli/test/folder.ts`.
 - **Every feature has to cope with every hostile description.** `packages/cli/test/hostile.ts` has small descriptions that are made to take long, such as one operation with thousands of parameters that thousands of paths share, and `hostile.test.ts` runs every feature on each of them. A new function of a format pack fails the tests until it is in `FEATURES` there. If you find another way to make one feature slow, add it to `hostile.ts`, and not only to a test of that feature.
+- **Every feature has to find what is written in another way.** `packages/cli/test/spellings.ts` has the ways to write a property, such as in `allOf` or behind a `$ref`, the places that can have a schema, and references that lead nowhere. `spellings.test.ts` asks every feature about each of them. What a feature leaves out on purpose is listed there with the reason.
 - **Every rule explains itself.** New rules need `why`, `docs` and `tests`.
 
 ## Development
