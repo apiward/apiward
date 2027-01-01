@@ -996,6 +996,12 @@ describe("openapi diff: anchors and references that can't be followed", () => {
   const severalT = (next: Spec) => small(request({ $dynamicRef: "#T", ...next }), { components: { schemas: { P: { $dynamicAnchor: "T", ...object({ a: string }) }, U: { $dynamicAnchor: "T", ...object({ a: string }) } } } });
   const manyT = severalT({});
   const oneU = (properties: Spec, next: Spec = {}) => small(request({ $dynamicRef: "#U", ...next }), { components: { schemas: { P: { $dynamicAnchor: "T", ...object({ a: string }) }, U: { $dynamicAnchor: "U", ...object(properties) } } } });
+  /** Each schema that #T can mean leads to all that #V can mean. */
+  const chain = (type: Spec) => small(request({ $dynamicRef: "#T", minProperties: 1 }), { components: { schemas: { A: { $dynamicAnchor: "T", $dynamicRef: "#V" }, B: { $dynamicAnchor: "T", $dynamicRef: "#V" }, C: { $dynamicAnchor: "V", ...type }, D: { $dynamicAnchor: "V", ...type } } } });
+  const inTwo = (schema: Spec, anchor: string) => {
+    const get = { responses: { "200": { description: "", content: { "application/json": { schema } } } } };
+    return JSON.stringify({ openapi: "3.1.0", info: { title: "A", version: "1" }, paths: { "/a": { get }, "/b": { get } }, components: { schemas: { P: { $dynamicAnchor: "T", ...object({ a: string }) }, U: { $dynamicAnchor: anchor, ...object({ a: string }) } } } });
+  };
   const kinds = ($dynamicRef: "#T" | "#U", age: Spec) => {
     const base = { ...object({ kind: string }), discriminator: { propertyName: "kind" } };
     return small(request({ $dynamicRef }), { components: { schemas: { P: { $dynamicAnchor: "T", ...base }, U: { $dynamicAnchor: $dynamicRef.slice(1), ...base }, Dog: { allOf: [{ $ref: "#/components/schemas/U" }, object({ age })] } } } });
@@ -1025,6 +1031,9 @@ describe("openapi diff: anchors and references that can't be followed", () => {
         [`what is next to a $dynamicRef to several is new: ${key}`, manyT, oneU({ a: string }, next), [`breaking ${key === "required" ? "property-became-required POST /p request application/json a" : "constraint-tightened POST /p request application/json"}`]],
       ];
     }),
+    ["next to a $dynamicRef to several, which lead to several others", chain(string), small(request({ type: "integer", minProperties: 1 }), {}), ["breaking type-changed POST /p request application/json"]],
+    ["the same, which lead to the right type", chain(string), small(request({ type: "string", minProperties: 1 }), {}), []],
+    ["what is next to a $dynamicRef to several goes, and a schema that is the same stays", inTwo({ $dynamicRef: "#T", required: ["a"] }, "T"), inTwo({ $dynamicRef: "#U" }, "U"), ["breaking property-became-optional GET /a response 200 application/json a", "breaking property-became-optional GET /b response 200 application/json a"]],
     ["a $dynamicRef to one becomes one to several", oneU({ a: string }), manyT, []],
     ["a $dynamicRef to several becomes another one", manyT, oneU({ a: integer }), ["breaking type-changed request schema U a"]],
     ["another one becomes a $dynamicRef to several", oneU({ a: integer }), manyT, ["breaking type-changed request schema P a", "breaking type-changed request schema U a"]],
