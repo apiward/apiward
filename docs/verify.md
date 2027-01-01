@@ -219,6 +219,7 @@ Exit codes: 0 no errors, 1 the API breaks its contract, 3 something couldn't be 
 
 - Send requests of its own. It only sees what your tests do; `traffic/not-covered` says what they don't, and [`apiward cases`](cases.md) makes requests for that.
 - Check credentials: recordings often leave them out. The same goes for required cookies if there is no `Cookie` header, and for a required `Set-Cookie`.
+- Compare more than the first 250,000 operations of an API. It says how many are left out, and then doesn't report requests that the contract doesn't have.
 - Look into multipart forms, XML, event streams and binary bodies. The report counts them.
 - Report `readOnly` fields that a request has, because a server may ignore them.
 - Report fields of an answer that the schema doesn't mention, unless it forbids them.

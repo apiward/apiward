@@ -42,6 +42,7 @@ export function trafficOpenApi(graph: ApiGraph, family: Family): ApiTraffic {
     sites: [...groups.values()].map(({ servers, paths }) => siteOf(places, servers, [...paths].map(([path, operations]) => template(path, operations)))),
     usage: () => new Usage(places, family, all),
     paths: { uri: places.root.uri, pointer: ["paths"] },
+    ...(places.left > 0 ? { incomplete: true as const } : {}),
     problems: places.lost().map(({ uri, message }) => ({ uri, message: message.replace("the mock doesn't have what it stands for", "what it stands for isn't compared").replace("the mock doesn't check it", "it isn't checked") })),
   };
 }
