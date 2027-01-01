@@ -30,7 +30,7 @@ const site = (arg("--url") ?? here).replace(/\/$/, "");
 const origin = `${site}/playground`;
 const { page: s, evaluate, callWith, errors, close } = await openChrome(arg("--chrome"));
 /** Where the page is, and what it has loaded: says whether files are missing when it waits for something that never comes. */
-const LOADED = `(() => { const all = performance.getEntriesByType('resource'); return [location.pathname + location.search, document.readyState, document.visibilityState, all.length + ' files', ...all.slice(-3).map((r) => r.name.replace(location.origin, '') + ' ' + r.responseStatus + ' ' + Math.round(r.responseEnd) + ' ms')].join(', '); })()`;
+const LOADED = `(() => { const all = performance.getEntriesByType('resource'); return [location.pathname + location.search, document.readyState, document.visibilityState, Math.round(performance.now()) + ' ms old', all.length + ' files', ...all.slice(-3).map((r) => r.name.replace(location.origin, '') + ' ' + r.responseStatus + ' ' + Math.round(r.responseEnd) + ' ms')].join(', '); })()`;
 const waitFor = async (expression: string, what: string, ms = 20_000) => {
   const end = Date.now() + ms;
   for (;;) {
