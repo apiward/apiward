@@ -159,7 +159,7 @@ export class DocsView {
       this.toggle(false);
       this.aside.scrollIntoView();
     });
-    this.search.addEventListener("input", () => this.renderList());
+    this.search.addEventListener("input", () => ((this.openFirst = false), this.renderList()));
     this.keys();
     this.article.addEventListener("toggle", () => this.sayFields(), true);
     this.exportFor(page.exports ?? (Object.keys(COLLECTIONS) as CollectionKind[]));
@@ -453,7 +453,12 @@ export class DocsView {
         e.preventDefault();
         if (to < 0) this.search.focus();
         else all[to]?.focus();
-      } else if (e.key === "Enter" && inSearch && this.search.value.trim() !== "") this.list.querySelector<HTMLElement>(".op")?.click();
+      } else if (e.key === "Enter" && inSearch && this.search.value.trim() !== "") {
+        const first = this.list.querySelector<HTMLElement>(".op");
+        if (first !== null) first.click();
+        // What is inside operations is still on its way
+        else this.openFirst = true;
+      }
     });
   }
 
@@ -507,7 +512,12 @@ export class DocsView {
     const say = () => (button.textContent = groups().every((g) => g.open) ? "Close all groups" : "Open all groups");
     button.addEventListener("click", () => {
       const open = !groups().every((g) => g.open);
-      for (const g of groups()) g.open = open;
+      let links = 0;
+      for (const [i, g] of groups().entries()) {
+        if (open && links >= MOST_LINKS) break;
+        if (open && !g.open) links += this.overview?.groups[i]?.operations.length ?? 0;
+        g.open = open;
+      }
       say();
     });
     this.list.addEventListener("toggle", say, { capture: true, signal: this.groupsGone() });
@@ -515,6 +525,8 @@ export class DocsView {
     return button;
   }
 
+  /** Somebody pressed Enter before there was a result. */
+  private openFirst = false;
   private listing = new AbortController();
   /** For what listens to the groups of this list, until there is another one. */
   private groupsGone(): AbortSignal {
@@ -532,13 +544,19 @@ export class DocsView {
     // Not at each key of a word
     await new Promise((done) => setTimeout(done, 120));
     if (!box.isConnected) return;
+    // The first time, all texts are read
+    const slow = setTimeout(() => box.replaceChildren(h("p", { class: "empty small" }, "Searching inside operations…")), 300);
     const found = await this.source.find(this.api, text).catch((): undefined => undefined);
+    clearTimeout(slow);
     if (!box.isConnected) return;
     if (found === undefined) return box.replaceChildren(h("p", { class: "empty small" }, "The search inside operations failed. Change the text to try again."));
+    box.replaceChildren();
     if (found.hits.length === 0) none();
     else box.replaceChildren(h("h2", { class: "section" }, "Inside operations"), ...found.hits.map((hit) => this.hit(overview, hit, text)));
     const rest = [found.more > 0 && `${found.more} more operations have it. Type more to find fewer.`, found.partial && "This API is too large to search all of it."].filter(Boolean).join(" ");
     if (rest !== "") box.append(h("p", { class: "empty small" }, rest));
+    if (this.openFirst && this.search.matches(":focus")) box.querySelector<HTMLElement>(".op")?.click();
+    this.openFirst = false;
   }
 
   private hit(overview: DocsOverview, hit: DocsHit, text: string): HTMLElement {
@@ -579,7 +597,7 @@ export class DocsView {
       if (turn !== this.turn) return;
     }
     // Its text can be inside
-    const inside = here !== undefined && here !== this.article && !hasWord(here, text) ? here.querySelector<HTMLDetailsElement>(":scope > details.more") : null;
+    const inside = here !== undefined && here !== this.article && !hasWords(here, text) ? here.querySelector<HTMLDetailsElement>(":scope > details.more") : null;
     if (inside !== null) await this.openBox(inside);
     if (turn !== this.turn) return;
     if (here !== undefined && here !== this.article) here.scrollIntoView({ block: "center" });
@@ -729,10 +747,13 @@ export class DocsView {
     open.addEventListener("click", async () => {
       const { turn } = this;
       let left = MOST_BOXES;
-      for (let next = closed(); next.length > 0 && left > 0; next = closed()) {
-        await Promise.all(next.slice(0, left).map((box) => this.openBox(box)));
-        if (turn !== this.turn) return;
-        left -= next.length;
+      let rows = 0;
+      for (let next = closed(); next.length > 0 && left > 0 && rows < MOST_ROWS; next = closed()) {
+        for (const box of next) {
+          if (left-- <= 0 || rows >= MOST_ROWS) break;
+          rows += (await this.openBox(box)).querySelectorAll("[data-at]").length;
+          if (turn !== this.turn) return;
+        }
       }
       said.textContent = closed().length > 0 ? "There is more inside. Press again to open more." : "";
       this.sayFields();
@@ -851,10 +872,17 @@ export class DocsView {
   }
 }
 
-const hasWord = (place: HTMLElement, text: string) => text.toLowerCase().split(/\s+/).some((w) => w !== "" && place.textContent.toLowerCase().includes(w));
+/** Without what opens. */
+function hasWords(row: HTMLElement, text: string): boolean {
+  const shown = [...row.children].map((c) => (c.tagName === "DETAILS" ? "" : (c.textContent ?? ""))).join(" ").toLowerCase();
+  return text.toLowerCase().split(/\s+/).every((w) => shown.includes(w));
+}
 
-/** "Open all fields" stops there. */
+/** "Open all fields" stops there, and goes on when it is pressed again. */
 const MOST_BOXES = 200;
+const MOST_ROWS = 3000;
+/** The same for "Open all groups". */
+const MOST_LINKS = 5000;
 
 /** Marks the words, where the browser can without changing the text. */
 function highlight(place: HTMLElement, text: string): void {

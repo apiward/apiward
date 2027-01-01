@@ -33,7 +33,7 @@ type Visit = (name: string, text: () => string, way: Way | undefined) => void;
 
 /** The texts of an operation, or of a schema that opens on its own. Each place has a line: its name, a tab, and its text. */
 interface Unit {
-  readonly of: { readonly index: number } | { readonly key: string };
+  readonly of: { readonly index: number } | { readonly key: string; /** Of the field that opens it. */ readonly name: string };
   readonly lines: string;
 }
 
@@ -117,7 +117,7 @@ export class Finder {
   private async read(): Promise<Read> {
     const units: Unit[] = [];
     const from = new Map<string, { unit: number; way: Way | undefined }[]>();
-    const later: string[] = [];
+    const later: { readonly key: string; readonly name: string }[] = [];
     let left = MOST_TEXT;
     let cut = false;
     let since = performance.now();
@@ -139,7 +139,7 @@ export class Finder {
         const known = from.get(key);
         if (known !== undefined) return void known.push({ unit: units.length, way });
         from.set(key, [{ unit: units.length, way }]);
-        later.push(key);
+        later.push({ key, name: way?.step.startsWith("p:") === true ? way.step.slice(2) : "" });
       });
       left -= unsearched * EACH;
       units.push({ of, lines: lines.join("\n").toLowerCase() });
@@ -147,7 +147,7 @@ export class Finder {
     };
     for (const index of this.docs.overview().operations.keys()) await add({ index });
     // It grows on the way
-    for (const key of later) await add({ key });
+    for (const schema of later) await add(schema);
     return { units, from, partial: cut || left <= 0 };
   }
 
@@ -170,7 +170,7 @@ export class Finder {
       const schema = this.docs.schema(of.key);
       if (schema === undefined) return 0;
       // Where there are very many fields, each has its text only here
-      visit("", () => clip(textsOf(schema)), undefined);
+      visit(of.name, () => clip(textsOf(schema)), undefined);
       inside(schema, undefined);
       return 0;
     }

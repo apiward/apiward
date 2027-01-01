@@ -58,8 +58,8 @@ const FIND = (() => {
   return {
     openapi: "3.1.0",
     info: { title: "Find", version: "1" },
-    paths: { "/a": { get: { tags: ["one"], responses: { 200: json({ type: "string" }), 404: json(schema) } } }, "/b": { get: { tags: ["two"], summary: "Second", responses: { 200: json({ $ref: "#/components/schemas/Tree" }), 400: { description: "No treasure here" } } } }, "/many": { get: { tags: ["two"], responses: { 200: json({ type: "object", properties: Object.fromEntries(Array.from({ length: 400 }, (_, i) => [`f${i}`, { type: "string", description: i === 390 ? "A rare pearl" : "x" }])) }) } } } },
-    components: { schemas: { Tree: tree } },
+    paths: { "/a": { get: { tags: ["one"], responses: { 200: json({ type: "string" }), 404: json(schema) } } }, "/b": { get: { tags: ["two"], summary: "Second", responses: { 200: json({ $ref: "#/components/schemas/Tree" }), 400: { description: "No treasure here" } } } }, "/big": { get: { tags: ["two"], responses: { 200: json({ $ref: "#/components/schemas/Big" }) } } }, "/many": { get: { tags: ["two"], responses: { 200: json({ type: "object", properties: Object.fromEntries(Array.from({ length: 400 }, (_, i) => [`f${i}`, { type: "string", description: i === 390 ? "A rare pearl, f390 of them" : "x" }])) }) } } } },
+    components: { schemas: { Tree: tree, Big: { type: "object", properties: Object.fromEntries(Array.from({ length: 400 }, (_, i) => [`b${i}`, { $ref: "#/components/schemas/Big" }])) } } },
   };
 })();
 PAGES["/find"] = `<!doctype html><html><body style="margin:0"><apiward-docs id="docs" style="height: 100vh"></apiward-docs><script>
@@ -90,7 +90,7 @@ const waitFor = async (expression: string, what: string) => {
     if (r.exceptionDetails === undefined && Boolean(r.result.value)) return;
     await new Promise((r) => setTimeout(r, 100));
   }
-  throw new Error(`timed out waiting for ${what}; the docs: ${await evaluate<string>(`${root}?.querySelector('.article')?.textContent ?? "none"`)}; errors: ${errors.join(" | ")}`);
+  throw new Error(`timed out waiting for ${what}; the list: ${await evaluate<string>(`${root}?.querySelector(".nav-list")?.textContent ?? "none"`)} ${await evaluate<string>(`${root}?.querySelector('.article')?.textContent ?? "none"`)}; errors: ${errors.join(" | ")}`);
 };
 // Before a browser: a server imports it, and TypeScript reads its types
 const loaded = (await import(pathToFileURL(join(OUT, "apiward-docs.js")).href)) as object;
@@ -184,10 +184,18 @@ try {
   await waitFor(`CSS.highlights.get('apiward-found')?.size === 1`, "the place in the layout of a client");
   expect(await evaluate<boolean>(`[...CSS.highlights.get('apiward-found')][0].getBoundingClientRect().height > 0`), "shows the place in the layout of a client too");
   await evaluate(`${root}.querySelector('[data-layout=docs]').click()`);
-  await search("pearl");
-  await waitFor(`${root}.querySelector('.inside .place')?.textContent === '200 · f390'`, "one of very many fields");
-  await evaluate(`CSS.highlights.clear(), ${root}.querySelector('.inside .op').click()`);
-  await waitFor(`CSS.highlights.get('apiward-found')?.size === 1`, "its text");
+  // Enter comes before the results, and one of the words is also in the name
+  await evaluate(`CSS.highlights.clear(), ${root}.querySelector('input[type=search]').focus()`);
+  await search("f390 pearl");
+  await press("Enter", "Enter", "\r");
+  await waitFor(`CSS.highlights.get('apiward-found')?.size === 3`, "the text of one of very many fields");
+  expect((await now()) === "GET /many", "Enter waits for the results, and the text that was found is open", await now());
+  await evaluate("document.querySelector('apiward-docs').operation = 'GET /big'");
+  await waitFor(`${heading} === '/big'`, "the large schema");
+  await evaluate(`${root}.querySelector('[data-fields=open]').click()`);
+  await waitFor(`${root}.querySelector('.all [role=status]').textContent !== ''`, "some of the fields");
+  const rows = await evaluate<number>(`${root}.querySelectorAll('.article [data-at]').length`);
+  expect(rows > 1000 && rows < 8000, "stops when very many fields are open", rows);
   await search("treasure");
   await waitFor(`${root}.querySelectorAll('.inside .op').length === 2`, "the results once more");
   await evaluate("document.querySelector('apiward-docs').operation = 'GET /a'");

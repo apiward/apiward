@@ -62,7 +62,9 @@ describe("finding text inside operations", () => {
 
   it("finds the text of one of very many fields", async () => {
     const properties = Object.fromEntries(Array.from({ length: 400 }, (_, i) => [`p${i}`, text(`Number ${i}.`)]));
-    assert.deepEqual(await brief({ paths: { "/a": { post: { requestBody: json({ type: "object", properties }), responses: {} } } } }, "number 399."), [[0, "Body · p399", "Number 399.", "body/media:0/p:p399"]]);
+    const api = { paths: { "/a": { post: { requestBody: json({ type: "object", properties }), responses: {} } } } };
+    assert.deepEqual((await brief(api, "p399 number")).map((h) => h[1]), ["Body · p399"]);
+    assert.deepEqual(await brief(api, "number 399."), [[0, "Body · p399", "Number 399.", "body/media:0/p:p399"]]);
   });
 
   it("stays small when many fields share a long text", async () => {
