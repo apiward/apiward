@@ -100,6 +100,18 @@ describe("a description that an agent checks", () => {
     write("packages/own/apiward-pack.yaml", pack("own"));
     const own = `extends: ["npm:own@^1.0.0"]\n${apis}`;
     assert.doesNotMatch(check(own), /outside/);
+    // pnpm has the packages in a folder of its own, and links to them in each project
+    for (const name of ["node_modules/.pnpm/far@1.0.0/node_modules/far", "project/node_modules"]) mkdirSync(join(dir, name), { recursive: true });
+    write("node_modules/.pnpm/far@1.0.0/node_modules/far/package.json", { name: "far", version: "1.0.0" });
+    write("node_modules/.pnpm/far@1.0.0/node_modules/far/apiward-pack.yaml", pack("far"));
+    symlinkSync(join(dir, "node_modules/.pnpm/far@1.0.0/node_modules/far"), join(dir, "project/node_modules/far"));
+    assert.doesNotMatch(check(`extends: ["npm:far@^1.0.0"]\n${apis}`), /outside/);
+    // But the project can't link to anything else this way
+    mkdirSync(join(dir, "elsewhere"));
+    write("elsewhere/package.json", { name: "bad", version: "1.0.0" });
+    write("elsewhere/apiward-pack.yaml", pack("bad"));
+    symlinkSync(join(dir, "elsewhere"), join(dir, "project/node_modules/bad"));
+    assert.match(check(`extends: ["npm:bad@^1.0.0"]\n${apis}`), /outside the project's folder/);
     symlinkSync(join(dir, "secret.yaml"), join(dir, "project/apiward.lock"));
     assert.match(check(own), /apiward\.lock is outside the project's folder/);
 
@@ -115,6 +127,19 @@ describe("a description that an agent checks", () => {
     write("a.yaml", api("#/info"));
     write(".apiward.yaml", 'extends: []\nrules:\n  acme/a: { module: "https://example.com/rule.js" }\napis:\n  a: { entry: a.yaml }\n');
     for (const all of [run("check").all, asTool(dir, "check")]) assert.doesNotMatch(all, /internal error/);
+  });
+
+  it("isn't compared when one of two files leads out", () => {
+    const { dir, write, run } = folder();
+    for (const name of ["project", "v1", "v2"]) mkdirSync(join(dir, name));
+    write("v1/common.yaml", "a: { type: object, properties: { b: { type: string } } }\n");
+    write("v2/common.yaml", "a: { type: object, properties: { b: { type: integer } } }\n");
+    write("project/old.yaml", api("../v1/common.yaml#/a"));
+    write("project/new.yaml", api("../v2/common.yaml#/a"));
+    const all = asTool(join(dir, "project"), "diff", "old.yaml", "new.yaml");
+    assert.match(all, /v1\/common\.yaml is outside of the project/);
+    assert.doesNotMatch(all, /No breaking changes/);
+    assert.match(run("diff", "project/old.yaml", "project/new.yaml").all, /1 breaking/);
   });
 
   it("can use what is next to a config above, and a person can use everything", () => {

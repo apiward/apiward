@@ -30,11 +30,13 @@ export function canReadRules(path: string): boolean {
     // Not in the project itself: whoever wrote that could link to anything
     for (let dir = root, above = dirname(root); above !== dir; dir = above, above = dirname(dir)) {
       const modules = join(above, "node_modules");
+      // With pnpm, the project's own node_modules has links to there
+      if (!leavesFolder(relative(realOf(modules), real))) return true;
       const inModules = relative(modules, path);
       if (leavesFolder(inModules)) continue;
       const names = inModules.split(sep);
       const installed = join(modules, ...names.slice(0, names[0]?.startsWith("@") === true ? 2 : 1));
-      return !leavesFolder(relative(realOf(installed), real));
+      if (!leavesFolder(relative(realOf(installed), real))) return true;
     }
     return false;
   });

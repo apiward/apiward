@@ -39,6 +39,8 @@ const execFileAsync = promisify(execFile);
 const OUTSIDE = "is outside of the git repository";
 const NOT_OURS = "is outside of the project";
 
+const isUnread = (d: { readonly ruleId: string }) => d.ruleId.endsWith("/file-unreadable");
+
 /** An agent can't read what is outside of the project, so nobody can say what it has. */
 const isRefused = (err: unknown) => isLimited() && err instanceof HostError && err.code === "denied" && err.uri.startsWith("file:");
 
@@ -248,7 +250,7 @@ export async function loadAtBase(pack: FormatPack, base: GitRevisionHost, head: 
   const graph = await loadGraph(pack, noting, entry, files);
   const named = (uri: string) => (uri.startsWith(root) ? uri.slice(root.length) : fileURLToPath(uri));
   // Not one that was only a guess, which the graph says nothing about
-  const first = [...refused].find((uri) => graph.diagnostics.some((d) => d.uri === uri && d.ruleId.endsWith("/file-unreadable")));
+  const first = [...refused].find((uri) => graph.diagnostics.some((d) => d.uri === uri && isUnread(d)));
   if (first !== undefined) return { graph, lost: `${named(first)} ${NOT_OURS}` };
   for (const uri of missing) {
     const why = base.unknownAt(uri);
@@ -443,8 +445,12 @@ export async function diffFiles(packs: readonly FormatPack[], host: Host, a: str
   if (pack === undefined) return { api: b, note: "not a recognized API description", failed: true };
   const name = (uri: string) => relative(fileURLToPath(root), fileURLToPath(uri)).split(sep).join("/") || uri;
   const base: BaseApi = { id: name(a), pack, graph: await pack.assemble(a, host) };
+  const now = await pack.assemble(b, host);
+  // "No changes" could be wrong
+  const outside = [...base.graph.diagnostics, ...now.diagnostics].find((d) => isUnread(d) && !canReadUri(d.uri));
+  if (outside !== undefined) return { api: name(b), note: `${name(outside.uri)} ${NOT_OURS}`, failed: true };
   const usage = (await observe?.([base]))?.get(base);
-  const result = diffApis(base.graph, await pack.assemble(b, host), pack, { lineage, today, root, descriptions, trace, ...(usage !== undefined ? { usage } : {}) });
+  const result = diffApis(base.graph, now, pack, { lineage, today, root, descriptions, trace, ...(usage !== undefined ? { usage } : {}) });
   return { api: name(b), result, ...trafficOf(usage) };
 }
 
