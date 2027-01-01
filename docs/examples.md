@@ -20,6 +20,7 @@ Small projects to copy. Each page has the files, the commands and what they prin
 | [Check a Swagger 2.0 description](../examples/swagger/README.md) | `check` |
 | [What is new in OpenAPI 3.2](../examples/openapi-3-2/README.md) | `check` |
 | [Go to a later OpenAPI version](../examples/upgrade/README.md) | `upgrade`, `diff` |
+| [An API to try the mock and the docs with](../examples/mock-and-docs/README.md) | `check`, `mock` |
 | [Test cases from a contract](../examples/test-cases/README.md) | `cases` |
 | [How much an AI agent has to read](../examples/tools-for-agents/README.md) | `tools` |
 | [Start with an API that has problems already](../examples/baseline/README.md) | `check`, `baseline` |

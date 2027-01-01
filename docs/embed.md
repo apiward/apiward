@@ -51,7 +51,7 @@ All you need is a page and a description. Save this as `index.html` in a new fol
 Then get an example, or put your own `openapi.yaml` next to the page, and start a web server in that folder:
 
 ```bash
-curl -o openapi.yaml https://raw.githubusercontent.com/apiward/apiward/main/packages/web/samples/coffee-3.1.yaml
+curl -o openapi.yaml https://raw.githubusercontent.com/apiward/apiward/main/examples/mock-and-docs/coffee-3.1.yaml
 python3 -m http.server 8123 --bind 127.0.0.1
 ```
 

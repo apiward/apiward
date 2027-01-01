@@ -6,7 +6,7 @@
 npx apiward mock openapi.yaml
 ```
 
-If you have no description at hand, take our example: `curl -o openapi.yaml https://raw.githubusercontent.com/apiward/apiward/main/packages/web/samples/coffee-3.1.yaml`. Then ask the mock for something, from another terminal:
+If you have no description at hand, take our example: `curl -o openapi.yaml https://raw.githubusercontent.com/apiward/apiward/main/examples/mock-and-docs/coffee-3.1.yaml`. Then ask the mock for something, from another terminal:
 
 ```bash
 curl http://127.0.0.1:4010/v1/drinks/flat-white
