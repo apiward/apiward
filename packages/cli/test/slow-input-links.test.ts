@@ -45,3 +45,13 @@ it("finds the references of a GraphQL schema with very many types, directives an
   });
   assert.equal(uses.length, 3);
 });
+
+it("looks at very many GraphQL operations with long lists of directives", async () => {
+  const count = 20_000;
+  const uses = Array.from({ length: count }, (_, i) => `@d${i}`).join(" ");
+  const text = `type Query ${uses} {\n${Array.from({ length: count }, (_, i) => ` q${i}(a: Int): Int @x`).join("\n")}\n many: Int ${uses}\n}\n`;
+  const graph = await graphqlPack.assemble("mem:///a.graphql", new MemoryHost({ "mem:///a.graphql": text }));
+  let missing = 0;
+  quick("attributes", () => graphqlPack.attributes!(graph, "2025", (o) => void (o.directive!("auth") || missing++), () => {}, new Set(["query"])));
+  assert.equal(missing, count + 1);
+});

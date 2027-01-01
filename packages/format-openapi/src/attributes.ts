@@ -318,7 +318,7 @@ export function attributesOf(graph: ApiGraph, family: Family, visit: (operation:
   };
 
   const all: Found[] = [];
-  const unread: Readonly<Record<OperationSource, string>> = { paths: "the $ref of some paths can't be read", webhooks: "the $ref of some webhooks can't be read", callbacks: "the $ref of some callbacks can't be read" };
+  const unread = { paths: "the $ref of some paths can't be read", webhooks: "the $ref of some webhooks can't be read", callbacks: "the $ref of some callbacks can't be read" };
   for (const source of ["paths", "webhooks"] as const) {
     if (source === "webhooks" && family !== "3.1" && family !== "3.2") continue;
     // Operations of both can have callbacks

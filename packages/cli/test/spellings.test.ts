@@ -55,7 +55,7 @@ const FINDS = {
   names: async (input: Input) => (await issuesOf(input, dictionaryRule(dictionary, [pack]))).some((i) => i.message.includes(NAME)),
   attributes: async (input: Input) => {
     const entry = input.place.request ? { name: "a" } : { name: "a", responses: ["2XX", "default"] };
-    const has = async (property: string) => (await issuesOf(input, requireRule([{ ...entry, property: [property] }], pack.attributes))).length === 0;
+    const has = async (property: string) => (await issuesOf(input, requireRule([{ ...entry, property: [property] }], [pack]))).length === 0;
     return (await has(NAME)) && !(await has("another"));
   },
   diff: ({ graph, other }: Input) => diffApis(graph, other, pack).changes.length > 0,

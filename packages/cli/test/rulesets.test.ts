@@ -226,6 +226,17 @@ describe("rule sets in the service", () => {
     assert.equal((await call("/v1/rules?ruleset=king")).status, 404);
   });
 
+  it("asks for the name only if an entry of require is for this format", async () => {
+    const sources = { openapi: 'openapi: 3.1.0\ninfo: { title: A, version: "1" }\npaths: {}\n', graphql: "type Query { a: Int }\n" };
+    for (const [entry, format] of [["field: [x-owner]", "openapi"], ["in: [query], argument: [b]", "graphql"]] as const) {
+      const call = await serve({ ".apiward.yaml": `extends: []\nrequire: { owned: { only: { apis: [shop] }, ${entry} } }\n` });
+      for (const [other, spec] of Object.entries(sources)) {
+        const { status, body } = await call("/v1/check", { spec });
+        assert.deepEqual([status, body.code], other === format ? [400, "MISSING_FIELD"] : [200, undefined], `${format} ${other}`);
+      }
+    }
+  });
+
   it("uses the access policy, and asks for the name if it depends on that", async () => {
     const policy = (more: string) => ({ ".apiward.yaml": `extends: []\naccess:\n${more}  rest: { needs: credentials }\n` });
     const open = SPEC().replace("security: [{ key: [] }]", "security: []");

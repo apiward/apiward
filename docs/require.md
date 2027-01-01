@@ -86,4 +86,31 @@ access:
 
 A [waiver](configuration.md#waivers) can accept a single operation, and a [baseline](configuration.md#baselines) all that are there today. For everything that `require` doesn't have, [write a rule](rules.md). Which names are right at all is a matter of the [data dictionary](dictionary.md).
 
-GraphQL schemas aren't checked so far.
+## GraphQL
+
+With `query`, `mutation` or `subscription` in `in`, an entry is for the operations of your GraphQL schemas:
+
+```yaml
+require:
+  protected:
+    in: [mutation]
+    except: { paths: [/login] }
+    directive: [auth]
+  paged:
+    in: [query]
+    only: { paths: ["/list*"] }
+    argument: [first]
+    required: true
+  described:
+    in: [query, mutation, subscription]
+    field: [description]
+    severity: warn
+```
+
+| Field | Where it has to be |
+|---|---|
+| `directive` | On the operation, or on the whole type, such as `type Mutation @auth` |
+| `argument` | In the arguments of the operation. With `required: true`, it needs a `!` and no default value |
+| `field` | Only `description` |
+
+`paths` takes the name of an operation with a `/` before it. An entry is either for OpenAPI or for GraphQL.

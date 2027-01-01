@@ -1027,7 +1027,7 @@ An operation that asks for less than it should is open to people who shouldn't u
 
 ## What you require
 
-It runs for each OpenAPI description if `.apiward.yaml` has `require`. See [What every operation needs](require.md).
+It runs for each OpenAPI description and GraphQL schema that an entry is for, if `.apiward.yaml` has `require`. See [What every operation needs](require.md).
 
 | Rule | Severity | Category |
 |---|---|---|

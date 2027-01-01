@@ -1,5 +1,6 @@
 import { secretRules, withoutQuery, type FormatPack } from "@apiward/engine";
 import { assembleFiles } from "./assemble.ts";
+import { attributesOf } from "./attributes.ts";
 import { graphqlConcepts, graphqlResolveName } from "./concepts.ts";
 import { graphqlDiff } from "./diff/index.ts";
 import { linksOf } from "./links.ts";
@@ -103,6 +104,7 @@ export const graphqlPack: FormatPack = {
   recommended: () => recommendedRules,
   optional: { agents: () => agentRules, secrets: secretRules },
   diff: graphqlDiff,
+  attributes: attributesOf,
   links: linksOf,
   names: namesOf,
   traffic: (graph, _version, options) => trafficGraphql(graph, options),

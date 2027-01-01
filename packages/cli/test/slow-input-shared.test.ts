@@ -15,7 +15,7 @@ describe("text made to be slow: what thousands of operations share", () => {
     const answer = { description: "", headers: map(() => ({})), content };
     const item = { parameters: Array.from({ length: count }, (_, i) => ({ name: name(i), in: "query" })), get: { tags: Array.from({ length: count }, (_, i) => name(i)), requestBody: { content }, responses: Object.fromEntries(Array.from({ length: 400 }, (_, i) => [String(200 + i), { $ref: "#/components/responses/A" }])) } };
     const doc = { openapi: "3.1.0", info: { title: "A", version: "1" }, paths: Object.fromEntries(Array.from({ length: count }, (_, i) => [`/p${i}`, { $ref: "#/components/pathItems/X" }])), components: { schemas, responses: { A: answer }, pathItems: { X: item } } };
-    const rule = requireRule([{ name: "a", only: { tags: ["none", "n1"] }, query: ["x"], property: ["x"] }, { name: "b", responses: ["4XX"], property: ["x"], responseHeader: ["x"] }], openapiPack.attributes);
+    const rule = requireRule([{ name: "a", only: { tags: ["none", "n1"] }, query: ["x"], property: ["x"] }, { name: "b", responses: ["4XX"], property: ["x"], responseHeader: ["x"] }], [openapiPack]);
     const start = cpuTime();
     const { issues } = await check([{ id: "a", entry: "mem:///a.json" }], { host: new MemoryHost({ "mem:///a.json": JSON.stringify(doc) }), packs: [openapiPack], rules: [rule] });
     within(cpuTime() - start, 15_000);
@@ -27,7 +27,7 @@ describe("text made to be slow: what thousands of operations share", () => {
     const each = <T>(make: (i: number) => [string, T]) => Object.fromEntries(Array.from({ length: count }, (_, i) => make(i)));
     const run = async (doc: object, requirement: object) => {
       const start = cpuTime();
-      const { issues } = await check([{ id: "a", entry: "mem:///a.json" }], { host: new MemoryHost({ "mem:///a.json": JSON.stringify(doc) }), packs: [openapiPack], rules: [requireRule([{ name: "a", ...requirement }], openapiPack.attributes)] });
+      const { issues } = await check([{ id: "a", entry: "mem:///a.json" }], { host: new MemoryHost({ "mem:///a.json": JSON.stringify(doc) }), packs: [openapiPack], rules: [requireRule([{ name: "a", ...requirement }], [openapiPack])] });
       within(cpuTime() - start, 15_000);
       return issues.filter((i) => i.ruleId === "apiward/required").map((i) => i.message);
     };

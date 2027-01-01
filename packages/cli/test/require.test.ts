@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { check, loadConfig, MemoryHost, requireRule } from "@apiward/engine";
+import { graphqlPack } from "@apiward/format-graphql";
 import { openapiPack } from "@apiward/format-openapi";
 import { folder } from "./folder.ts";
 
@@ -17,7 +18,7 @@ async function issues(require: string, description: object, id = "shop") {
   const { config, errors } = loadConfig(`extends: []\nrequire:\n${require}`, "mem:///.apiward.yaml");
   assert.ok(config?.require !== undefined, errors.map((e) => e.message).join("\n"));
   const host = new MemoryHost({ "mem:///a.json": JSON.stringify(description) });
-  const result = await check([{ id, entry: "mem:///a.json" }], { packs: [openapiPack], host, rules: [requireRule(config.require, openapiPack.attributes)] });
+  const result = await check([{ id, entry: "mem:///a.json" }], { packs: [openapiPack], host, rules: [requireRule(config.require, [openapiPack])] });
   return result.issues.filter((i) => i.ruleId === "apiward/required");
 }
 const found = async (...args: Parameters<typeof issues>) => (await issues(...args)).map((i) => `${i.severity} ${i.message}`);
@@ -259,12 +260,45 @@ describe("what every operation needs", () => {
     assert.deepEqual(await found("  p: { required: true, query: [page] }\n", shop), ["/no", "/some", "/maybe"].map((p) => `error GET ${p} needs the query parameter page to be required, not optional, as require.p says`));
   });
 
+  it("is for GraphQL operations if the entry says so", async () => {
+    const a = `directive @auth(role: String) on FIELD_DEFINITION | OBJECT
+type Query { "All of them" orders(first: Int!, after: String): [Order] order(id: ID!, first: Int! = 5): Order }
+type Mutation { login(name: String!): Order addOrder(key: ID!): Order @auth }
+type Order { id: ID! }
+`;
+    const files = { "mem:///a.graphql": a, "mem:///b.graphql": 'extend type Mutation { removeOrder(id: ID!): Order }\ntype Subscription @auth { added: Order }\n' };
+    const asks = async (entries: string) => {
+      const { config, errors: wrong } = loadConfig(`extends: []\napis: { g: { format: graphql, files: ["*.graphql"] } }\nrequire:\n${entries}`, "mem:///.apiward.yaml");
+      assert.deepEqual(wrong, []);
+      const result = await check([{ id: "g", format: "graphql", files: Object.keys(files) }], { packs: [openapiPack, graphqlPack], host: new MemoryHost(files), rules: [requireRule(config!.require!, [openapiPack, graphqlPack])] });
+      return result.issues.filter((i) => i.ruleId === "apiward/required").map((i) => `${i.location.uri.slice(-9, -8)}${i.location.range.start.line} ${i.message}`);
+    };
+    const auth = (name: string) => `mutation ${name} needs the directive @auth, as require.x says`;
+    assert.deepEqual(await asks("  x: { in: [mutation], directive: [auth] }\n"), [`a3 ${auth("login")}`, `b1 ${auth("removeOrder")}`]);
+    assert.deepEqual(await asks('  x: { in: [mutation, subscription], except: { paths: [/login] }, directive: ["@auth"] }\n'), [`b1 ${auth("removeOrder")}`]);
+    assert.deepEqual(await asks("  x: { in: [query], argument: [first] }\n"), []);
+    assert.deepEqual(await asks("  x: { in: [query], argument: [first], required: true }\n"), ["a2 query order needs the argument first to be required, not optional, as require.x says"]);
+    assert.deepEqual(await asks("  x: { in: [query], only: { paths: ['/orders'] }, argument: [last] }\n"), ["a2 query orders needs the argument last, as require.x says"]);
+    assert.deepEqual(await asks("  x: { in: [query], field: [description] }\n"), ["a2 query order needs the field description, as require.x says"]);
+  });
+
+  it("keeps entries for OpenAPI and GraphQL apart", () => {
+    const wrong = (entry: string) => errors(`require: { a: ${entry} }\n`);
+    assert.deepEqual(wrong("{ in: [paths, query], argument: [x] }"), ["require.a.in: query, mutation and subscription are GraphQL, and the others are OpenAPI: make an entry for each"]);
+    assert.deepEqual(wrong("{ in: [query], argument: [x], header: [X] }"), ["require.a.header: GraphQL operations don't have this"]);
+    assert.deepEqual(wrong("{ in: [query], only: { methods: [GET] }, argument: [x] }"), ["require.a.only.methods: GraphQL operations don't have this: say their names in paths, such as /login"]);
+    assert.deepEqual(wrong("{ in: [query], field: [x-owner] }"), ["require.a.field: of GraphQL operations, this can only be description"]);
+    assert.deepEqual(wrong("{ directive: [auth] }"), ["require.a.directive: this is for GraphQL: say in: [query, mutation], or one of them"]);
+    assert.deepEqual(wrong("{ in: [query], field: [description], required: true }"), ["require.a.required: this is about argument, which isn't there"]);
+    assert.deepEqual(wrong("{ in: [query] }"), ["require.a: it has to name something that operations need: directive, argument or field"]);
+  });
+
   it("says what is wrong with an entry", () => {
     assert.match(errors("require: { a: { only: { paths: [/a] } } }\n")[0] ?? "", /^require\.a: it has to name something that operations need/);
     assert.match(errors("require: { a: { field: [x], responses: [404] } }\n")[0] ?? "", /^require\.a\.responses: this needs property or responseHeader/);
     for (const wrong of ["{ a: { field: [] } }", "{ a: { field: [x], only: {} } }", "{ a: { property: [x], responses: ['40X'] } }", "{ a: { property: [x], responses: [99] } }", "{ a: { feild: [x] } }"]) assert.ok(errors(`require: ${wrong}\n`).length > 0, wrong);
     const { config } = loadConfig("apis: { g: { files: [g.graphql] } }\nrequire: { a: { field: [x], except: { apis: [shpo] } } }\n", "mem:///.apiward.yaml");
-    assert.deepEqual(config?.unmatched, ["require: all APIs are GraphQL, and it only checks OpenAPI so far", 'require.a: no API is called "shpo"']);
+    assert.deepEqual(config?.unmatched, ["require.a: all APIs are GraphQL, and this entry is for OpenAPI: say in: [query, mutation], or one of them", 'require.a: no API is called "shpo"']);
   });
 
   it("keeps an error that another entry warns of, and a baseline when the message changes", async () => {
@@ -279,7 +313,7 @@ describe("what every operation needs", () => {
     const { config } = loadConfig("require: { e: { field: [x-owner] } }", "mem:///.apiward.yaml");
     const at = async (paths: object) => {
       const host = new MemoryHost({ "mem:///a.json": JSON.stringify(api(paths)), "mem:///orders.json": JSON.stringify({ get: { responses }, delete: { responses } }) });
-      const result = await check([{ id: "a", entry: "mem:///a.json" }], { packs: [openapiPack], host, rules: [requireRule(config!.require!, openapiPack.attributes)] });
+      const result = await check([{ id: "a", entry: "mem:///a.json" }], { packs: [openapiPack], host, rules: [requireRule(config!.require!, [openapiPack])] });
       return result.issues.filter((i) => i.ruleId === "apiward/required").map((i) => `${i.location.uri.slice(7)}${i.location.pointer}`).sort();
     };
     assert.deepEqual(await at({ "/a": { $ref: "orders.json" } }), ["orders.json/delete", "orders.json/get"]);
@@ -287,7 +321,7 @@ describe("what every operation needs", () => {
   });
 
   it("only remembers the APIs of the project", async () => {
-    const rule = requireRule([{ name: "e", field: ["x-owner"] }], openapiPack.attributes, ["shop"]);
+    const rule = requireRule([{ name: "e", field: ["x-owner"] }], [openapiPack], ["shop"]);
     const host = new MemoryHost({ "mem:///a.json": JSON.stringify(api({})) });
     for (const id of ["shop", "other"]) await check([{ id, entry: "mem:///a.json" }], { packs: [openapiPack], host, rules: [rule] });
     assert.deepEqual([...rule.used.apis], ["shop"]);
@@ -321,6 +355,24 @@ describe("what every operation needs", () => {
       assert.deepEqual([one.status, /checks nothing/.test(one.out)], [0, false]);
     }
     assert.match(run().out, /checks nothing/);
+    // An entry for GraphQL, without and with a schema that it fits
+    for (const [apis, sdl, idle] of [["", "", true], [", g: { files: [s.graphql] }", "type Query { a: Int }", true], [", g: { files: [s.graphql] }", "type Mutation { a: Int }\ntype Query { a: Int }", false]] as const) {
+      write("s.graphql", sdl);
+      write(".apiward.yaml", `extends: []\napis: { a: { entry: a.json }${apis} }\nrequire: { gql: { in: [mutation], argument: [a] }, rest: { severity: info, field: [x-owner] } }\n`);
+      const { out } = run();
+      assert.equal(/require\.gql in \.apiward\.yaml checks nothing/.test(out), idle, out);
+      assert.equal(/mutation a needs the argument a/.test(out), !idle, out);
+      assert.doesNotMatch(out, /require\.rest in/);
+    }
+    // Nobody knows what wasn't read
+    write("unread.json", "{");
+    write(".apiward.yaml", "extends: []\napis: { a: { entry: a.json }, u: { entry: unread.json } }\nrequire: { gql: { in: [mutation], argument: [a] } }\n");
+    for (const args of [[], ["--api", "a"]]) assert.doesNotMatch(run(...args).out, /require\.gql in/);
+    // A mandatory rule that has nothing for this kind of API
+    for (const [entry, other, name] of [["in: [mutation], argument: [a]", "a: { entry: a.json", "OpenAPI"], ["field: [x-owner]", "a: { files: [s.graphql]", "GraphQL"]] as const) {
+      write(".apiward.yaml", `extends: []\napis: { ${other}, gate: { mandatory: [apiward/required] } } }\nrequire: { e: { ${entry} } }\n`);
+      assert.match(run().out, new RegExp(`"apiward/required" checks nothing for ${name}`));
+    }
     config("gate: { mandatory: [apiward/required] }\n");
     assert.match(run().out, /checks nothing without require in the config/);
   });

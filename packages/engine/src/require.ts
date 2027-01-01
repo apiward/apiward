@@ -10,7 +10,9 @@ export const PARAMETER_PLACES = ["header", "query", "path", "cookie"] as const;
 export type ParameterPlace = (typeof PARAMETER_PLACES)[number];
 type Names = readonly string[];
 /** Where an operation is described. The API itself calls those of webhooks and callbacks. */
-export const OPERATION_SOURCES = ["paths", "webhooks", "callbacks"] as const;
+/** Those of GraphQL. */
+export const ROOT_TYPES = ["query", "mutation", "subscription"] as const;
+export const OPERATION_SOURCES = ["paths", "webhooks", "callbacks", ...ROOT_TYPES] as const;
 export type OperationSource = (typeof OPERATION_SOURCES)[number];
 
 /** All of these together, for the operations that fit `only` and not `except`. */
@@ -26,7 +28,10 @@ export interface Requirement extends Readonly<Partial<Record<ParameterPlace, Nam
   readonly property?: Names;
   readonly responses?: Names;
   readonly responseHeader?: Names;
-  /** An optional parameter isn't enough. */
+  /** Of GraphQL operations. A directive can also be on the whole type. */
+  readonly directive?: Names;
+  readonly argument?: Names;
+  /** An optional parameter or argument isn't enough. */
   readonly required?: boolean;
   readonly message?: string;
   readonly severity?: Severity | "off";
@@ -49,7 +54,7 @@ export interface AnswerAttributes extends BodyAttributes {
 export interface OperationAttributes extends AttributePlace {
   readonly source: OperationSource;
   readonly method: string;
-  /** The name of a webhook or callback. */
+  /** The name of a webhook, callback or GraphQL operation. */
   readonly path: string;
   /** Of a callback: the same for the same operation, which can have several names. */
   readonly same?: object;
@@ -59,6 +64,9 @@ export interface OperationAttributes extends AttributePlace {
   readonly field: (name: string) => boolean;
   /** What nobody can read counts as `required`, so that only what is surely wrong is reported. */
   readonly parameter: (where: ParameterPlace, name: string) => "required" | "optional" | "missing";
+  /** Only GraphQL has these two. */
+  readonly directive?: (name: string) => boolean;
+  readonly argument?: (name: string) => "required" | "optional" | "missing";
   readonly request: () => BodyAttributes | undefined;
   /** Also of answers that can't be read. */
   readonly statuses: () => readonly string[];
@@ -70,7 +78,7 @@ export const REQUIRED: RuleMeta = {
   id: "apiward/required",
   category: "design",
   severity: "error",
-  formats: ["openapi"],
+  formats: ["openapi", "graphql"],
   why: "What every operation should have is easily forgotten in a new one, and nobody misses it until it is needed.",
   howToFix: "Add it to the operation. If this operation doesn't need it, add it to except of this entry of require in .apiward.yaml, so that the decision is seen in a review.",
   docs: guide("require"),
@@ -86,14 +94,17 @@ export interface RequireRule extends Rule {
   };
 }
 
+/** Each entry is for one of the two, which `in` says. */
+export const isForGraphql = ({ in: sources }: Pick<Requirement, "in">): boolean => sources?.some((s) => (ROOT_TYPES as readonly string[]).includes(s)) ?? false;
+
 /** The entries whose `only` or `in` fitted no operation of `apis`. None before all of these were checked. */
-export function unusedRequirements(rules: readonly Rule[], apis: readonly string[]): string[] {
+export function unusedRequirements(rules: readonly Rule[], apis: readonly { readonly id: string; /** Undefined if only the file says it, and it wasn't read. */ readonly isGraphql: boolean | undefined }[]): string[] {
   const used = rules.flatMap((r) => ("used" in r ? [(r as RequireRule).used] : []));
-  if (apis.length === 0 || !apis.every((api) => used.some((u) => u.apis.has(api)))) return [];
-  // Another note is about `apis` that fit none
-  const hasApi = ({ only }: Requirement) => only?.apis === undefined || only.apis.some((pattern) => apis.some((api) => fitsName(pattern, api)));
+  const wasChecked = (r: Requirement) => apis.every((a) => a.isGraphql === !isForGraphql(r) || used.some((u) => u.apis.has(a.id)));
+  // Other notes are about `apis` that fit none, and about OpenAPI entries where all is GraphQL
+  const hasApi = (r: Requirement) => apis.some(({ id, isGraphql }) => (isForGraphql(r) || isGraphql !== true) && (r.only?.apis?.some((pattern) => fitsName(pattern, id)) ?? true));
   const entries = new Map(used.flatMap((u) => u.requirements).map((r) => [r.name, r]));
-  return [...entries.values()].filter((r) => (r.only !== undefined || r.in !== undefined) && hasApi(r) && !used.some((u) => u.names.has(r.name))).map((r) => r.name);
+  return [...entries.values()].filter((r) => (r.only !== undefined || r.in !== undefined) && hasApi(r) && wasChecked(r) && !used.some((u) => u.names.has(r.name))).map((r) => r.name);
 }
 
 const sourcesOf = (r: Requirement): readonly OperationSource[] => r.in ?? ["paths"];
@@ -101,13 +112,13 @@ const severityOf = ({ severity }: Requirement): Severity => (severity === undefi
 const ORDER: readonly Severity[] = ["error", "warn", "info"];
 
 /** `apis` are those of the project. */
-export function requireRule(requirements: readonly Requirement[], read: FormatPack["attributes"], apis: readonly string[] = []): RequireRule {
+export function requireRule(requirements: readonly Requirement[], packs: readonly Pick<FormatPack, "id" | "attributes">[], apis: readonly string[] = []): RequireRule {
   const known = new Set(apis);
   const all = requirements.filter((r) => r.severity !== "off");
   const used = { requirements: all, apis: new Set<string>(), names: new Set<string>() };
   return {
     used,
-    meta: REQUIRED,
+    meta: { ...REQUIRED, formats: [...(all.length === 0 || !all.every(isForGraphql) ? ["openapi"] : []), ...(all.some(isForGraphql) ? ["graphql"] : [])] },
     create: (ctx) => ({
       visit: {},
       end: () => {
@@ -118,7 +129,8 @@ export function requireRule(requirements: readonly Requirement[], read: FormatPa
         const isKnown = known.has(ctx.api.id);
         if (isKnown) used.apis.add(ctx.api.id);
         const isUsed = (r: Requirement) => void (isKnown && used.names.add(r.name));
-        const mine = filters.filter((f) => only.filters.includes(f.only));
+        const isGraphql = ctx.api.format === "graphql";
+        const mine = filters.filter((f) => only.filters.includes(f.only) && isForGraphql(f.requirement) === isGraphql);
         if (mine.length === 0) return;
         /** With the highest severity of the entries that they are about. */
         const problems = new Map<string, Severity>();
@@ -150,7 +162,7 @@ export function requireRule(requirements: readonly Requirement[], read: FormatPa
           before?.add(shared);
           return true;
         };
-        read?.(graph, ctx.api.version, (operation) => {
+        packs.find((p) => p.id === ctx.api.format)?.attributes?.(graph, ctx.api.version, (operation) => {
           const { method, path, tags } = operation;
           const [wanted, unwanted] = [only.path(path), except.path(path)];
           for (const { requirement: r, only: yes, except: no } of mine) {
@@ -169,10 +181,15 @@ export function requireRule(requirements: readonly Requirement[], read: FormatPa
             };
             // Several paths can share an operation, and what one of them may do the other may not
             const place = operation.isShared ? { uri: graph.entry?.uri ?? "", pointer: [operation.source, path] } : operation;
-            const who = `${method} ${KIND[operation.source]}${wanted.name}`;
+            const who = isGraphql ? `${method} ${cut(path.slice(1))}` : `${method} ${KIND[operation.source]}${wanted.name}`;
             for (const where of PARAMETER_PLACES) for (const name of r[where] ?? []) {
               const is = operation.parameter(where, name);
               if (is === "missing" || (is === "optional" && r.required === true)) report(place, who, WHAT[where], name, is === "optional");
+            }
+            for (const name of r.directive ?? []) if (operation.directive?.(name.replace(/^@/, "")) === false) report(place, who, "directive", `@${name.replace(/^@/, "")}`);
+            for (const name of r.argument ?? []) {
+              const is = operation.argument?.(name);
+              if (is === "missing" || (is === "optional" && r.required === true)) report(place, who, "argument", name, is === "optional");
             }
             for (const name of r.field ?? []) if (!operation.field(name)) report(place, who, "field", name);
             if (r.property !== undefined && r.responses === undefined) {
@@ -196,7 +213,7 @@ export function requireRule(requirements: readonly Requirement[], read: FormatPa
           asking = undefined;
         }, problem, new Set(mine.flatMap((f) => sourcesOf(f.requirement))));
         // The number makes it another problem for a baseline once there are others
-        const whole = [getEntry(graph.entry?.root, "swagger") === undefined ? "openapi" : "swagger"];
+        const whole = isGraphql ? [] : [getEntry(graph.entry?.root, "swagger") === undefined ? "openapi" : "swagger"];
         for (const [text, severity] of problems) add(graph.entry?.uri ?? "", whole, `require can't be checked everywhere: ${text}`, severity);
         for (const [severity, n] of more) add(graph.entry?.uri ?? "", whole, `require finds ${n.toLocaleString("en-US")} more problems (${severity}) than can be listed`, severity);
       },
@@ -204,7 +221,7 @@ export function requireRule(requirements: readonly Requirement[], read: FormatPa
   };
 }
 
-const KIND: Readonly<Record<OperationSource, string>> = { paths: "", webhooks: "webhook ", callbacks: "callback " };
+const KIND: Readonly<Record<OperationSource, string>> = { paths: "", webhooks: "webhook ", callbacks: "callback ", query: "", mutation: "", subscription: "" };
 const WHAT: Readonly<Record<ParameterPlace, string>> = { header: "header", query: "query parameter", path: "path parameter", cookie: "cookie" };
 /** `4XX` stands for all of them. */
 const fitsStatus = (pattern: string, status: string, described: ReadonlySet<string>): boolean => {
