@@ -6,7 +6,6 @@ import {
   HostError,
   isString,
   resolveUri,
-  toValue,
   type ApiGraph,
   type Diagnostic,
   type Document,
@@ -248,7 +247,8 @@ export function dynamicTargets(graph: ApiGraph, from: Document, schema: Node): {
   if (anchors === undefined) return undefined;
   const target = graph.resolve(from, ref.value, ref);
   // To a pointer or an `$anchor` it is the same as `$ref`
-  const dynamic = target === undefined ? uriPart === "" : toValue(get(target.node, "$dynamicAnchor") ?? target.node) === fragment;
+  const name = target && (get(target.node, "$dynamicAnchor") ?? target.node);
+  const dynamic = target === undefined ? uriPart === "" : isString(name) && name.value === fragment;
   if (dynamic && anchors.length > 0) return { targets: anchors, anchor: fragment };
   return { targets: target === undefined ? [] : [target] };
 }

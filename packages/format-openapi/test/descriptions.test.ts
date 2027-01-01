@@ -239,6 +239,18 @@ describe("changed descriptions", () => {
     assert.deepEqual((await told(before, of({ User: one("One user"), Pet: one("One pet") }))).sort(), ['schema Pet: The description of schema "Pet" changed from "A pet" to "One pet"', 'schema User: The description of schema "User" changed from "A user" to "One user"']);
   });
 
+  it("are compared for each pair of what two $dynamicRefs meant and mean", async () => {
+    const one = (anchor: string, description: string) => ({ $dynamicAnchor: anchor, type: "object", description });
+    const of = (second: string, User: object) => api(answer({ type: "object", properties: { a: { $dynamicRef: "#T" }, b: { $dynamicRef: second }, c: { $dynamicRef: "#T" } } }), { schemas: { Pet: one("T", "A pet"), User } });
+    const found = await told(of("#T", one("T", "A user")), of("#U", one("U", "One user")));
+    assert.deepEqual(found.filter((text) => text.includes("description")), ['schema User: The description of schema "User" changed from "A user" to "One user"']);
+  });
+
+  it("are all found when thousands of $dynamicRefs lead to thousands of schemas", async () => {
+    const of = (anchors: number, description: string) => api({ description, ...answer({ type: "object", properties: Object.fromEntries(Array.from({ length: 2000 }, (_, i) => [`p${i}`, { $dynamicRef: "#T" }])) }) }, { schemas: Object.fromEntries(Array.from({ length: 5000 }, (_, i) => [`S${i}`, i < anchors ? { $dynamicAnchor: "T", type: "object" } : { type: "object" }])) });
+    assert.deepEqual((await told(of(1, "Old"), of(5000, "New"))).filter((text) => text.includes("description")), ['GET /tasks/{}: The description of GET /tasks/{id} changed from "Old" to "New"']);
+  });
+
   it("added to a shared part of Swagger 2.0 are told once", async () => {
     const make = (more: object) => ({ swagger: "2.0", info: { title: "T", version: "1" }, paths: Object.fromEntries(["/a", "/b", "/c"].map((p) => [p, { post: { parameters: [{ $ref: "#/parameters/B" }], responses: { 400: { $ref: "#/responses/E" } } } }])), parameters: { B: { name: "b", in: "body", schema: { type: "object" }, ...more } }, responses: { E: { description: "", ...more } } });
     assert.equal((await changes(make({}), make({ description: "New" }))).length, 2);

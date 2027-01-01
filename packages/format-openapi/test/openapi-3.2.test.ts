@@ -241,6 +241,10 @@ describe("OpenAPI 3.2: diff", () => {
     assert.deepEqual([await changes(api(more), api(plain)), await changes(api(plain), api(more))], [[], []]);
     const inline = (type: string) => api(`schema: { type: ${type} }`);
     assert.deepEqual(await changes(api(more), api(more, "integer")), await changes(inline("string"), inline("integer")));
+    // Through two of them
+    const two = (type: string, to = "N") => `${api(more, "string").split("components:")[0]}components: { mediaTypes: { M: { $ref: "#/components/mediaTypes/${to}", x-b: 1 }, N: { schema: { type: ${type} } } } }\n`;
+    assert.deepEqual(await changes(two("string"), two("integer")), await changes(inline("string"), inline("integer")));
+    for (const to of ["Gone", "M"]) assert.match(String(await changes(two("string"), two("string", to))), to === "M" ? /^$/ : /reference-lost/);
     assert.match(String(await changes(api(plain), api('$ref: "#/components/mediaTypes/Gone"'))), /doesn't lead anywhere|reference-lost/);
   });
 

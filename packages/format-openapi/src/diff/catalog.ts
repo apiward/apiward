@@ -1601,14 +1601,19 @@ function paramSchema(graph: ApiGraph, p: Located): Located | undefined {
   const e = content.entries[0];
   if (e === undefined) return undefined;
   let media = derefPure(graph, loc(p, ["content", e.key], e.value));
-  // Comparing the schemas says that it leads nowhere
-  if (lostRef(graph, media) !== undefined) return media;
-  // There is more next to the reference
-  const ref = get(media.node, "$ref");
-  const target = isString(ref) ? graph.resolve(media.doc, ref.value, media.node) : undefined;
-  if (target !== undefined) media = derefPure(graph, target);
-  const cs = get(media.node, "schema");
-  return cs === undefined ? undefined : loc(media, ["schema"], cs);
+  // There can be more next to each reference
+  for (const passed = new Set<Node>(); !passed.has(media.node); ) {
+    passed.add(media.node);
+    const cs = get(media.node, "schema");
+    if (cs !== undefined) return loc(media, ["schema"], cs);
+    // Comparing the schemas says that it leads nowhere
+    if (lostRef(graph, media) !== undefined) return media;
+    const ref = get(media.node, "$ref");
+    const target = isString(ref) ? graph.resolve(media.doc, ref.value, media.node) : undefined;
+    if (target === undefined) return undefined;
+    media = derefPure(graph, target);
+  }
+  return undefined;
 }
 
 function label(op: Operation): string {

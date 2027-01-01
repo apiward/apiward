@@ -37,6 +37,10 @@ describe("documentation of an API", () => {
     const pet = { properties: { name: { type: "string" } } };
     const list = await shown({ type: "array", items: pet, if: { minItems: 2 }, then: { description: "Many" } });
     assert.deepEqual([list?.properties?.map((p) => [p.name, p.schema.properties?.[0]?.name]), list?.variants?.length], [[["(each item)", "name"]], 1]);
+    for (const choice of [{ oneOf: [{ title: "a" }, { title: "b" }] }, { $dynamicRef: "#t" }]) {
+      const both = await shown({ type: "array", items: pet, ...choice }, { A: { $dynamicAnchor: "t" }, B: { $dynamicAnchor: "t" } });
+      assert.deepEqual([both?.properties?.map((p) => p.name), both?.variants?.map((v) => v.list.length)], [["(each item)"], [2]]);
+    }
     const bank = await shown({ type: "object", properties: { iban: {} }, if: {}, then: { required: ["iban"] }, else: false });
     assert.deepEqual(bank?.variants?.map((v) => [v.list[0]?.type, v.list[0]?.facts]), [["object", ["requires iban"]], ["nothing", ["not allowed"]]]);
   });
@@ -46,6 +50,8 @@ describe("documentation of an API", () => {
     const item = await shown({ $dynamicRef: "#T" }, { Pets: one("pet"), Orders: one("order") });
     assert.equal(item?.properties, undefined);
     assert.deepEqual(item?.variants?.map((v) => [v.how, v.list.map((s) => s.properties?.[0]?.name)]), [["Depending on where it is used, one of", ["pet", "order"]]]);
+    const twice = await shown({ allOf: [{ $dynamicRef: "#T" }, { $dynamicRef: "#T" }] }, { Pets: one("pet"), Orders: one("order") });
+    assert.deepEqual(twice?.variants?.map((v) => v.list.length), [2]);
     assert.match((await shown({ $dynamicRef: "#gone" }))?.problem ?? "", /"\$dynamicRef": "#gone" leads nowhere/);
   });
 

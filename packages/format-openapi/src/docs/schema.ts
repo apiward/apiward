@@ -119,9 +119,10 @@ export class SchemaDocs {
       const dependent = step(p, "dependentSchemas");
       if (isObj(dependent?.value)) for (const name of Object.keys(dependent.value)) more(`With "${name}", also`, step(dependent, name));
     }
-    const count = choices.reduce((n, c) => n + c.list.length, properties.size);
-    if (count === 0) {
+    const others = [...choices, ...conditions];
+    if (properties.size === 0) {
       const items = itemsOf(parts);
+      const more = typeof items?.value === "boolean" ? undefined : items;
       const first = firstItems(parts);
       if (first !== undefined) {
         const least = parts.map((p) => p.value["minItems"]).find((n) => typeof n === "number") ?? 0;
@@ -129,19 +130,15 @@ export class SchemaDocs {
           properties.set(`[${i}]`, place);
           if (i < least) required.add(`[${i}]`);
         });
-        if (items !== undefined && typeof items.value !== "boolean") properties.set("(each further item)", items);
-        return this.listed(schema, properties, conditions, required, depth);
-      }
-      if (conditions.length > 0) {
-        if (items !== undefined && typeof items.value !== "boolean") properties.set("(each item)", items);
-        return this.listed(schema, properties, conditions, required, depth);
-      }
-      if (items === undefined || typeof items.value === "boolean") return {};
+        if (more !== undefined) properties.set("(each further item)", more);
+      } else if (others.length > 0) {
+        if (more !== undefined) properties.set("(each item)", more);
+      } else if (more === undefined) return {};
       // A list in a list in a list … ends with a key
-      if (depth > DEPTH + 3 || this.left <= 0) return this.key(items);
-      return this.inside(items, this.partsOf(items).parts, depth + 0.5);
+      else if (depth > DEPTH + 3 || this.left <= 0) return this.key(more);
+      else return this.inside(more, this.partsOf(more).parts, depth + 0.5);
     }
-    return this.listed(schema, properties, [...choices, ...conditions], required, depth);
+    return this.listed(schema, properties, others, required, depth);
   }
 
   private listed(schema: Place, properties: ReadonlyMap<string, Place>, choices: readonly { readonly how: string; readonly list: readonly Place[] }[], required: ReadonlySet<unknown>, depth: number): Pick<DocsSchema, "properties" | "variants" | "more"> {
@@ -176,7 +173,7 @@ export class SchemaDocs {
     const parts: Part[] = [];
     const seen = new Set<unknown>();
     const next: Place[] = [schema];
-    const several: (readonly Place[])[] = [];
+    const several = new Set<readonly Place[]>();
     let lost: string | undefined;
     for (let place = next.shift(); place !== undefined && parts.length < MOST_PARTS; place = next.shift()) {
       const { value } = place;
@@ -194,12 +191,12 @@ export class SchemaDocs {
       const dynamic = "$dynamicRef" in value ? this.places.dynamicOf(place) : undefined;
       if (dynamic?.length === 0) lost ??= `"$dynamicRef": ${JSON.stringify(value["$dynamicRef"])}`;
       else if (dynamic?.length === 1) inside.push(...dynamic);
-      else if (dynamic !== undefined) several.push(dynamic);
+      else if (dynamic !== undefined) several.add(dynamic);
       const all = step(place, "allOf");
       if (Array.isArray(all?.value)) inside.push(...all.value.slice(0, MOST_PARTS).map((_, i) => step(all, i) as Place));
       next.unshift(...inside);
     }
-    return { parts, several, ...(lost !== undefined ? { lost } : {}) };
+    return { parts, several: [...several], ...(lost !== undefined ? { lost } : {}) };
   }
 
   private typeOf(schema: Place, depth: number): string {

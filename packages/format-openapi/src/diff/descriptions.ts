@@ -67,8 +67,8 @@ export class DescriptionDiffer {
   private readonly compared = new Map<Node, Set<Node>>();
   private readonly seen = new Map<Node, Set<Node>>();
   private readonly words = new Map<Node, string>();
-  /** What `$dynamicRef`s with several targets lead to, if it was compared. */
-  private readonly targets = new WeakSet<object>();
+  /** What `$dynamicRef`s lead to, if it was compared. */
+  private readonly targets = new Map<unknown, Set<unknown>>();
   private readonly signatures = new Map<Node, readonly string[]>();
   private readonly left: Pair[] = [];
   private steps = 0;
@@ -241,9 +241,7 @@ export class DescriptionDiffer {
       }
     }
     const [xs, ys] = [dynamicTargets(this.before.graph, b.doc, b.node)?.targets, dynamicTargets(this.after.graph, a.doc, a.node)?.targets];
-    // Thousands of references can lead to the same many places, which are compared once
-    if (xs !== undefined && ys !== undefined && !(xs.length > 1 && this.targets.has(xs))) {
-      this.targets.add(xs);
+    if (xs !== undefined && ys !== undefined && this.isNewPair(xs, ys)) {
       this.spend(xs.length + ys.length);
       const { matched, moved } = samePlaces(this.before.graph, this.after.graph, xs, ys);
       for (const [p, q] of [...matched, ...moved]) {
@@ -253,6 +251,15 @@ export class DescriptionDiffer {
     }
     // Together, as `oneOf` can become `anyOf`
     if (!own) for (const [x, y] of this.pairUp(parts(b), parts(a))) next(x, y);
+  }
+
+  /** Thousands of `$dynamicRef`s can lead to the same many places, which are compared once. */
+  private isNewPair(xs: readonly Located[], ys: readonly Located[]): boolean {
+    // The list of several is the same one each time, and that of one isn't
+    const [x, y] = [xs, ys].map((list) => (list.length === 1 ? list[0]?.node : list));
+    const done = this.targets.get(x) ?? new Set();
+    this.targets.set(x, done);
+    return !done.has(y) && done.add(y) !== undefined;
   }
 
   /** Which members of an `allOf` and such are the same one: a new one can be anywhere. */
