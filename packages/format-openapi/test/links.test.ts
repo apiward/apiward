@@ -106,6 +106,7 @@ Parts:
   requestBodies:
     default: { content: { application/json: { schema: { $ref: "#/Cat" } } } }
   other: { $ref: "#/Alias" }
+  links: { default: { operationRef: "#/Parts" } }
   example: { $ref: "#/Cat" }
 `,
     };
@@ -114,6 +115,7 @@ Parts:
     const uses = (needle: string) => usesOf(all, definitionAt(all, "mem:///shared.yaml", shared.indexOf(needle) + 1)!).map((l) => encodePointer(pointerOf(l))).sort();
     assert.deepEqual(uses("Key:"), ["/get/security/0/..~1shared.yaml#~1Key"]);
     assert.deepEqual(uses("One:"), ["/components/examples/one/$ref"]);
+    assert.deepEqual(uses("Parts:"), ["/Parts/links/default/operationRef"]);
     const cat = ["/Any/discriminator/defaultMapping", "/Any/discriminator/mapping/cat", "/Parts/other/$ref", "/Parts/requestBodies/default/content/application~1json/schema/$ref"];
     assert.deepEqual([uses("Cat:"), uses("Alias:")], [cat, cat], "an alias is the same definition");
   });

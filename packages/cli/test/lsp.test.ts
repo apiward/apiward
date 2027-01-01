@@ -231,6 +231,16 @@ test("finds all references to a definition, in each API that reads the file", as
   await e.stop();
 });
 
+test("finds no references in a part of a project whose configuration has a mistake", async () => {
+  const dir = folder({ ".apiward.yaml": "apis: 5\n", "openapi.yaml": SPEC, "schemas.yaml": SCHEMAS });
+  const e = new Editor();
+  await e.start();
+  const uri = url(dir, "schemas.yaml");
+  e.open(uri, SCHEMAS);
+  await assert.rejects(e.request("textDocument/references", { textDocument: { uri }, position: { line: 0, character: 1 }, context: { includeDeclaration: true } }), /configuration of Apiward has a mistake/);
+  await e.stop();
+});
+
 test("goes to what a discriminator names", async () => {
   const text = `${SPEC}components:
   schemas:

@@ -234,6 +234,16 @@ try {
   expect(one === two, "goes back from one use to the one before", JSON.stringify([one, two]));
   await evaluate("document.getElementById('ref-back').click()");
   expect(await evaluate<boolean>("document.getElementById('ref-back').hidden && !document.getElementById('text').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', code: /Mac/.test(navigator.platform) ? 'Minus' : 'ArrowLeft', altKey: !/Mac/.test(navigator.platform), ctrlKey: /Mac/.test(navigator.platform), bubbles: true, cancelable: true }))"), "the key for back never leaves the page");
+  // The line that one came from is another one now, and the same text is elsewhere
+  await sampleOf("petstore");
+  await cursor("#/components/schemas/");
+  const first = await evaluate<number>("(() => { const t = document.getElementById('text'); return t.value.slice(0, t.selectionStart).split('\\n').length; })()");
+  await keyIn("F12");
+  await waitFor("!document.getElementById('ref-back').hidden", "the definition once more");
+  await evaluate("(() => { const t = document.getElementById('text'); t.value = t.value.replace('#/components/schemas/', '#/components/schemas/Other'); t.dispatchEvent(new Event('input')); document.getElementById('ref-back').click(); })()");
+  expect((await evaluate<string>("document.getElementById('cursor').textContent")).startsWith(`Ln ${first},`), "goes back to a line that was changed", await evaluate("document.getElementById('cursor').textContent"));
+  expect(await evaluate<boolean>("!document.getElementById('ref-go').hidden"), "offers the definition also without a key or a click");
+  await sampleOf("petstore");
   // Back to the same line, after lines were added above it
   await cursor("#/components/schemas/");
   await keyIn("F12");
