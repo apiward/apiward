@@ -1,5 +1,6 @@
 /** What each operation takes as a tool of an AI agent: its name, texts and input schema, as compact JSON. */
-import { get, isArray, isObject, isString, type ApiGraph, type ApiTools, type Node, type RuleContext, type ToolSize } from "@apiward/engine";
+import { get, isArray, isObject, isString, type ApiGraph, type ApiTools, type Node, type RuleContext, type Target, type ToolSize } from "@apiward/engine";
+import { dynamicTargets } from "./assemble.ts";
 import { child, entries, follow, text, type Place } from "./kong/api.ts";
 import { costOf, operationsOfParts, partsOf, partsWithContent } from "./path-item.ts";
 import { familyOf } from "./types.ts";
@@ -21,9 +22,20 @@ const ABOUT = new Set(["description"]);
 const NOT_PARAMETERS = /^(?:accept|content-type|authorization)$/i;
 
 /** A part as JSON, and the schemas that it refers to. */
+/** What a part leads to. */
+interface Uses {
+  readonly refs: Place[];
+  /** Its schemas that a `$dynamicRef` can mean. */
+  readonly anchors: Set<Node>;
+  /** For each `$dynamicRef` that can mean several schemas, all of them. */
+  readonly several: Set<readonly Target[]>;
+}
+
 interface Part {
   readonly length: number;
   readonly refs: readonly Place[];
+  readonly anchors: ReadonlySet<Node>;
+  readonly several: ReadonlySet<readonly Target[]>;
 }
 
 export function toolsOf(graph: ApiGraph, version: string): ApiTools | undefined {
@@ -82,29 +94,41 @@ export function toolsOf(graph: ApiGraph, version: string): ApiTools | undefined 
     return found;
   };
 
-  const schema = (p: Place, refs: Place[], leaveOut?: ReadonlySet<string>): number => {
+  const schema = (p: Place, uses: Uses, leaveOut?: ReadonlySet<string>): number => {
     step();
     if (!isObject(p.node)) return json(p.node);
     let n = 1;
     const ref = get(p.node, "$ref");
     const at = (name: string, node: Node, ...more: (string | number)[]): Place => ({ doc: p.doc, pointer: [...p.pointer, name, ...more], node });
     const answers = answersIn(p);
+    if (!old && get(p.node, "$dynamicAnchor") !== undefined) uses.anchors.add(p.node);
+    const defs = !old ? entries(get(p.node, "$defs")) : [];
+    step(defs.length);
+    for (const e of defs) if (get(e.value, "$dynamicAnchor") !== undefined) uses.refs.push(at("$defs", e.value, e.key));
     for (const { key: name, value } of p.node.entries) {
       if (LEFT_OUT.test(name) || leaveOut?.has(name) || (old && ref !== undefined && name !== "$ref")) continue;
       let size: number;
       if (name === "$ref" && isString(value)) {
         const t = ctx.resolve(p.doc, p.node);
-        if (t !== undefined) refs.push({ doc: t.doc, pointer: t.pointer, node: t.node });
+        if (t !== undefined) uses.refs.push({ doc: t.doc, pointer: t.pointer, node: t.node });
         else lost.add(p.node);
         size = t === undefined ? quoted(value.value) : quoted(`#/$defs/${nameOf(t)}`);
+      } else if (name === "$dynamicRef" && isString(value)) {
+        const dynamic = dynamicTargets(ctx.graph, p.doc, p.node);
+        const targets = dynamic?.lost === true ? [] : dynamic?.targets;
+        const [t] = targets ?? [];
+        if (targets !== undefined && targets.length > 1) uses.several.add(targets);
+        else if (t !== undefined) uses.refs.push({ doc: t.doc, pointer: t.pointer, node: t.node });
+        if (targets?.length === 0) lost.add(p.node);
+        size = quoted(value.value);
       } else if (name === "required" && isArray(value) && answers.size > 0) {
         step(value.items.length);
         const left = value.items.filter((v) => !answers.has(text(v) ?? ""));
         if (left.length === 0) continue;
         size = 1 + left.reduce((sum, v) => sum + json(v) + 1, 0);
-      } else if (MAPS.has(name) && isObject(value)) size = Math.max(2, 1 + value.entries.filter((e) => name !== "properties" || !answers.has(e.key)).reduce((sum, e) => sum + key(e.key) + schema(at(name, e.value, e.key), refs) + 1, 0));
-      else if (LISTS.has(name) && isArray(value)) size = Math.max(2, 1 + value.items.reduce((sum, v, i) => sum + schema(at(name, v, i), refs) + 1, 0));
-      else if (SINGLE.has(name) && isObject(value)) size = schema(at(name, value), refs);
+      } else if (MAPS.has(name) && isObject(value)) size = Math.max(2, 1 + value.entries.filter((e) => name !== "properties" || !answers.has(e.key)).reduce((sum, e) => sum + key(e.key) + schema(at(name, e.value, e.key), uses) + 1, 0));
+      else if (LISTS.has(name) && isArray(value)) size = Math.max(2, 1 + value.items.reduce((sum, v, i) => sum + schema(at(name, v, i), uses) + 1, 0));
+      else if (SINGLE.has(name) && isObject(value)) size = schema(at(name, value), uses);
       else size = json(value);
       n += key(name) + size + 1;
     }
@@ -113,22 +137,22 @@ export function toolsOf(graph: ApiGraph, version: string): ApiTools | undefined 
 
   /** Many operations share parameters, bodies and schemas. */
   const parts = new Map<Node, Part>();
-  const measured = (p: Place, measure: (refs: Place[]) => number): Part => {
+  const measured = (p: Place, measure: (uses: Uses) => number): Part => {
     step();
     const known = parts.get(p.node);
     if (known !== undefined) return known;
-    const refs: Place[] = [];
-    const part = { length: measure(refs), refs };
+    const uses: Uses = { refs: [], anchors: new Set(), several: new Set() };
+    const part = { length: measure(uses), ...uses };
     parts.set(p.node, part);
     return part;
   };
 
   /** `"name":{…},` */
   const parameter = (p: Place): Part =>
-    measured(p, (refs) => {
+    measured(p, (uses) => {
       const inner = child(p, "schema") ?? first(child(p, "content"));
       const about = get(p.node, "description");
-      const own = family === "2.0" ? schema(p, refs, OF_PARAMETER) : inner === undefined ? 2 : schema(inner, refs, isString(about) ? ABOUT : undefined);
+      const own = family === "2.0" ? schema(p, uses, OF_PARAMETER) : inner === undefined ? 2 : schema(inner, uses, isString(about) ? ABOUT : undefined);
       // The text goes into the schema, instead of the schema's own
       return key(text(get(p.node, "name")) ?? "") + own + (isString(about) ? key("description") + json(about) + (own > 2 ? 1 : 0) : 0) + 1;
     });
@@ -142,9 +166,9 @@ export function toolsOf(graph: ApiGraph, version: string): ApiTools | undefined 
     return child(target({ doc: content.doc, pointer: [...content.pointer, chosen.key], node: chosen.value }), "schema");
   };
   const body = (p: Place): Part =>
-    measured(p, (refs) => {
+    measured(p, (uses) => {
       const inner = family === "2.0" ? child(p, "schema") : first(child(p, "content"));
-      return key("body") + (inner === undefined ? 2 : schema(inner, refs)) + 1;
+      return key("body") + (inner === undefined ? 2 : schema(inner, uses)) + 1;
     });
 
   const listed = new Map<Node, Map<string, Place>>();
@@ -200,15 +224,31 @@ export function toolsOf(graph: ApiGraph, version: string): ApiTools | undefined 
     // Each shared schema once, whatever refers to it
     const seen = new Set<Node>();
     const open = used.flatMap((p) => p.refs);
+    const anchors = new Set<Node>();
+    const several = new Set<readonly Target[]>();
+    const learn = (part: Part) => {
+      step(part.anchors.size + part.several.size);
+      for (const a of part.anchors) anchors.add(a);
+      for (const targets of part.several) several.add(targets);
+    };
+    used.forEach(learn);
     let shared = 0;
-    for (let p = open.pop(); p !== undefined; p = open.pop()) {
+    /** Which of several schemas it is, those that lead there say, mostly in their `$defs`. If none does, it can be each of them. */
+    const unsaid = () => {
+      const left = [...several].filter((targets) => (step(targets.length), !targets.some((t) => anchors.has(t.node))));
+      several.clear();
+      for (const t of left.flat()) open.push({ doc: t.doc, pointer: t.pointer, node: t.node });
+      return open.pop();
+    };
+    for (let p = open.pop() ?? unsaid(); p !== undefined; p = open.pop() ?? unsaid()) {
       step();
       if (seen.has(p.node)) continue;
       seen.add(p.node);
       const place = p;
-      const part = measured(place, (refs) => schema(place, refs));
+      const part = measured(place, (uses) => schema(place, uses));
       shared += key(nameOf(place)) + part.length + 1;
       for (const r of part.refs) open.push(r);
+      learn(part);
     }
     return n + (seen.size > 0 ? `,"$defs":{}`.length + shared - 1 : 0);
   };

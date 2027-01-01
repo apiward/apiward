@@ -13,6 +13,8 @@ export interface DocsOverview {
   readonly security: readonly { readonly name: string; readonly how: string; readonly about?: string }[];
   readonly groups: readonly DocsGroup[];
   readonly operations: readonly DocsEntry[];
+  /** Paths with a reference that leads nowhere or to a remote file that wasn't loaded, so that operations can be missing. */
+  readonly lost?: readonly string[];
   /** Whom to ask, and what is allowed. Addresses are as they are written, and can be anything. */
   readonly contact?: { readonly name?: string; readonly url?: string; readonly email?: string };
   readonly license?: { readonly name: string; readonly url?: string };
@@ -39,6 +41,8 @@ export interface DocsEntry {
 }
 
 export interface DocsOperation extends DocsEntry {
+  /** References that lead nowhere or to remote files that weren't loaded. What is behind them is missing. */
+  readonly lost?: readonly string[];
   readonly about?: string;
   readonly id?: string;
   /** More to read elsewhere. */

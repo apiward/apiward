@@ -235,6 +235,27 @@ describe("OpenAPI 3.2: diff", () => {
     assert.deepEqual(await changes(response("application/jsonl", `{ schema: ${item} }`, "3.1.0"), response("application/jsonl", `{ itemSchema: ${event("id: { type: integer }")} }`)), ["breaking type-changed GET /a response 200 application/jsonl id"]);
   });
 
+  it("reads the media type of a parameter, also with more next to its reference", async () => {
+    const api = (media: string, type = "string") => `${HEAD}paths: { /a: { get: { parameters: [{ name: q, in: query, content: { application/json: { ${media} } } }], responses: {} } } }\ncomponents: { mediaTypes: { M: { schema: { type: ${type} } } } }\n`;
+    const [plain, more] = ['$ref: "#/components/mediaTypes/M"', '$ref: "#/components/mediaTypes/M", x-a: 1'];
+    assert.deepEqual([await changes(api(more), api(plain)), await changes(api(plain), api(more))], [[], []]);
+    const inline = (type: string) => api(`schema: { type: ${type} }`);
+    assert.deepEqual(await changes(api(more), api(more, "integer")), await changes(inline("string"), inline("integer")));
+    // Through two of them
+    const two = (type: string, to = "N") => `${api(more, "string").split("components:")[0]}components: { mediaTypes: { M: { $ref: "#/components/mediaTypes/${to}", x-b: 1 }, N: { schema: { type: ${type} } } } }\n`;
+    assert.deepEqual(await changes(two("string"), two("integer")), await changes(inline("string"), inline("integer")));
+    for (const to of ["Gone", "M"]) assert.match(String(await changes(two("string"), two("string", to))), to === "M" ? /^$/ : /reference-lost/);
+    assert.match(String(await changes(api(plain), api('$ref: "#/components/mediaTypes/Gone"'))), /doesn't lead anywhere|reference-lost/);
+  });
+
+  it("follows a media type with more next to its reference, in bodies and answers", async () => {
+    const api = (type: string, more: string) => `${HEAD}paths: { /a: { post: { requestBody: { content: { application/json: { $ref: "#/components/mediaTypes/M"${more} } } }, responses: { "200": { description: OK, content: { application/json: { $ref: "#/components/mediaTypes/M"${more} } } } } } } }\ncomponents: { mediaTypes: { M: { schema: { type: ${type} } } } }\n`;
+    const plain = await changes(api("string", ""), api("integer", ""));
+    assert.equal(plain.length, 2);
+    assert.deepEqual(await changes(api("string", ", x-a: 1"), api("integer", ", x-a: 1")), plain);
+    assert.deepEqual(await changes(api("string", ", x-a: 1"), api("string", "")), []);
+  });
+
   it("follows shared media types", async () => {
     const shared = (type: string) => response("application/json", '{ $ref: "#/components/mediaTypes/M" }') + `components: { mediaTypes: { M: { schema: ${event(`id: { type: ${type} }`)} } } }\n`;
     assert.deepEqual(await changes(response("application/json", `{ schema: ${event("id: { type: string }")} }`), shared("string")), []);

@@ -231,6 +231,49 @@ describe("changed descriptions", () => {
     assert.equal(found.filter((c) => c.text !== undefined).length, 1);
   });
 
+  it("are compared for each schema that a $dynamicRef can mean, by where they are", async () => {
+    const one = (description: string) => ({ $dynamicAnchor: "T", type: "object", description });
+    const of = (schemas: object) => api(answer({ type: "array", items: { $dynamicRef: "#T" } }), { schemas });
+    const before = of({ Pet: one("A pet"), User: one("A user") });
+    assert.deepEqual(await told(before, of({ Order: one("An order"), Pet: one("A pet of the shop"), User: one("A user") })), ['schema Pet: The description of schema "Pet" changed from "A pet" to "A pet of the shop"']);
+    assert.deepEqual((await told(before, of({ User: one("One user"), Pet: one("One pet") }))).sort(), ['schema Pet: The description of schema "Pet" changed from "A pet" to "One pet"', 'schema User: The description of schema "User" changed from "A user" to "One user"']);
+  });
+
+  it("are compared for each pair of what two $dynamicRefs meant and mean", async () => {
+    const one = (anchor: string, description: string) => ({ $dynamicAnchor: anchor, type: "object", description });
+    const of = (second: string, User: object) => api(answer({ type: "object", properties: { a: { $dynamicRef: "#T" }, b: { $dynamicRef: second }, c: { $dynamicRef: "#T" } } }), { schemas: { Pet: one("T", "A pet"), User } });
+    const found = await told(of("#T", one("T", "A user")), of("#U", one("U", "One user")));
+    assert.deepEqual(found.filter((text) => text.includes("description")), ['schema User: The description of schema "User" changed from "A user" to "One user"']);
+  });
+
+  it("stay the same when variants with a $dynamicRef change their order", async () => {
+    const one = (anchor: string, description: string) => ({ $dynamicAnchor: anchor, type: "object", description });
+    const of = (...anchors: string[]) => api(answer({ oneOf: anchors.map((a) => ({ $dynamicRef: `#${a}` })) }), { schemas: { A: one("a", "A cat"), B: one("b", "A dog") } });
+    assert.deepEqual((await told(of("a", "b"), of("b", "a"))).filter((text) => text.includes("description")), []);
+  });
+
+  it("stay the same when a $ref becomes a $dynamicRef to the same schema, and back", async () => {
+    const of = (schema: object) => api(answer({ type: "object", properties: { a: schema } }), { schemas: { A: { $dynamicAnchor: "t", type: "object", description: "Same" } } });
+    const [plain, dynamic] = [of({ $ref: "#/components/schemas/A" }), of({ $dynamicRef: "#t" })];
+    assert.deepEqual([...(await told(plain, dynamic)), ...(await told(dynamic, plain))].filter((text) => text.includes("description")), []);
+  });
+
+  it("are told next to a $dynamicRef, and behind one that becomes one of several", async () => {
+    const one = (anchor: string, description: string) => ({ $dynamicAnchor: anchor, type: "object", description });
+    const of = (a: object, cat = "A cat") => api(answer({ type: "object", properties: { a } }), { schemas: { A: one("T", "x"), B: one("T", "y"), Cat: one("cat", cat) } });
+    const texts = async (before: object, after: object) => (await told(before, after)).filter((text) => text.includes("description")).map((text) => text.replace(/^.*?: /, ""));
+    const [plain, described] = [of({ $dynamicRef: "#T" }), of({ $dynamicRef: "#T", description: "The owner" })];
+    const what = 'The description of property "a" of the schema of the 200 response of GET /tasks/{id} was';
+    assert.deepEqual([await texts(plain, described), await texts(described, plain)], [[`${what} added: "The owner"`], [`${what} removed. It was "The owner"`]]);
+    const cat = { $dynamicRef: "#cat" };
+    assert.deepEqual(await texts(of(cat), of({ anyOf: [cat, { $ref: "#/components/schemas/B" }] }, "A dog")), ['The description of schema "Cat" changed from "A cat" to "A dog"']);
+  });
+
+  it("are all found when thousands of $dynamicRefs lead to thousands of schemas", async () => {
+    const of = (anchors: number, description: string) => api({ description, ...answer({ type: "object", properties: Object.fromEntries(Array.from({ length: 2000 }, (_, i) => [`p${i}`, { $dynamicRef: "#T" }])) }) }, { schemas: Object.fromEntries(Array.from({ length: 5000 }, (_, i) => [`S${i}`, i < anchors ? { $dynamicAnchor: "T", type: "object" } : { type: "object" }])) });
+    assert.deepEqual((await told(of(1, "Old"), of(5000, "New"))).filter((text) => text.includes("description")), ['GET /tasks/{}: The description of GET /tasks/{id} changed from "Old" to "New"']);
+  });
+
   it("added to a shared part of Swagger 2.0 are told once", async () => {
     const make = (more: object) => ({ swagger: "2.0", info: { title: "T", version: "1" }, paths: Object.fromEntries(["/a", "/b", "/c"].map((p) => [p, { post: { parameters: [{ $ref: "#/parameters/B" }], responses: { 400: { $ref: "#/responses/E" } } } }])), parameters: { B: { name: "b", in: "body", schema: { type: "object" }, ...more } }, responses: { E: { description: "", ...more } } });
     assert.equal((await changes(make({}), make({ description: "New" }))).length, 2);

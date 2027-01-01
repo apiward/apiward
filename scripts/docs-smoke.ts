@@ -114,6 +114,14 @@ try {
   await evaluate("document.querySelector('apiward-docs').src = 'missing.yaml'");
   await waitFor(`/HTTP 404/.test(${root}.querySelector('[role=alert]')?.textContent)`, "the reason why there are none");
   expect(true, "shows another description, and says why it can't");
+  const gone = (i: number) => ({ $ref: `#/components/x/${i}` });
+  const lost = { openapi: "3.1.0", info: { title: "Lost", version: "1" }, paths: { "/a": { get: { parameters: Array.from({ length: 7 }, (_, i) => gone(i)), responses: {} } }, "/gone": gone(8) } };
+  const says = (text: string) => waitFor(`${root}.querySelector('.article .problem')?.textContent === ${JSON.stringify(text)}`, "what is missing");
+  await evaluate(`document.querySelector('apiward-docs').spec = ${JSON.stringify(lost)}`);
+  await says("Operations can be missing here, as the $ref of a path can't be followed: /gone.");
+  await evaluate("document.querySelector('apiward-docs').operation = 'GET /a'");
+  await says(`Something is missing here, as a $ref can't be followed: ${[0, 1, 2, 3, 4].map((i) => gone(i).$ref).join(", ")} and 2 more.`);
+  expect(true, "says what is missing behind references that lead nowhere");
   errors.length = 0;
 
   await page("Page.navigate", { url: `${origin}/script` });
