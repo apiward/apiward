@@ -514,7 +514,8 @@ paths:
   p = await page();
   expect(p.files.length === 4 && p.issues.some((i) => i.startsWith("apiward/dictionary")), "checks the names of two APIs with one dictionary", p.issues.join("\n    "));
   await evaluate("document.getElementById('mode-docs').click()");
-  await evaluate(`${D}.querySelector('[data-operation="GET /orders"]')?.click()`);
+  await waitFor(`${D}.querySelector('[data-operation="GET /orders"]')`, "the orders");
+  await evaluate(`${D}.querySelector('[data-operation="GET /orders"]').click()`);
   await waitFor(`${D}.querySelector('.article')?.textContent.includes('The customer in the CRM')`, "what a name means, in the docs");
   await evaluate("document.getElementById('mode-check').click()");
   await evaluate("document.querySelector('[data-sample=cinema]').click()");
