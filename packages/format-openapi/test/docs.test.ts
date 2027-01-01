@@ -104,6 +104,14 @@ describe("documentation of an API", () => {
     assert.equal(api.schema(body?.more ?? "")?.properties?.length, 1000);
   });
 
+  it("names the definition of a schema, and of what a list has", async () => {
+    const ref = { $ref: "#/components/schemas/Pet" };
+    const properties = { one: ref, all: { type: "array", items: { type: "array", items: ref } }, own: { type: "string" }, state: { $ref: "#/components/schemas/State" } };
+    const d = await docs({ openapi: "3.1.0", info, paths: { "/a": { get: { responses: { 200: { description: "OK", content: { "application/json": { schema: { type: "object", properties } } } } } } } }, components: { schemas: { Pet: { type: "object" }, State: { type: "string" } } } });
+    const shown = d.operation(0)?.responses[0]?.media[0]?.schema?.properties ?? [];
+    assert.deepEqual(shown.map((p) => [p.name, p.schema.type, p.schema.from?.name, p.schema.from?.pointer.join("/")]), [["one", "Pet", "Pet", "components/schemas/Pet"], ["all", "array of array of Pet", "Pet", "components/schemas/Pet"], ["own", "string", undefined, undefined], ["state", "string", "State", "components/schemas/State"]]);
+  });
+
   it("is the same for Swagger 2.0 and every version of OpenAPI", async () => {
     const three = (openapi: string) => ({
       openapi,
@@ -123,9 +131,10 @@ describe("documentation of an API", () => {
       definitions: { Pet: pet },
       securityDefinitions: { key: { type: "apiKey", in: "header", name: "X-Key" } },
     };
-    const schema = { type: "Pet", facts: [], properties: [{ name: "id", required: true, schema: { type: "integer", about: "The number", facts: [] } }, { name: "name", required: false, schema: { type: "string", facts: ["at most 20 characters"] } }] };
     for (const spec of [two, ...["3.0.0", "3.0.4", "3.1.0", "3.1.2", "3.2.0"].map(three)]) {
       const d = await docs(spec);
+      const from = { name: "Pet", uri: "file:///api.json", pointer: [...("swagger" in spec ? ["definitions"] : ["components", "schemas"]), "Pet"] };
+      const schema = { type: "Pet", from, facts: [], properties: [{ name: "id", required: true, schema: { type: "integer", about: "The number", facts: [] } }, { name: "name", required: false, schema: { type: "string", facts: ["at most 20 characters"] } }] };
       const { format, ...overview } = d.overview();
       const entry = { method: "PUT", path: "/pets/{id}", title: "Change a pet", deprecated: true, webhook: false };
       const how = 'API key in the header "X-Key"';

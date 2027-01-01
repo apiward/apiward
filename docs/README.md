@@ -6,6 +6,7 @@ Apiward checks API descriptions, OpenAPI and GraphQL: whether they are correct, 
 
 - **[Getting started](getting-started.md)**: check your first API, adopt it on an existing one, and add it to CI
 - **[Flows](flows.md)**: which command, when, from the first draft to the gateway
+- [Examples](examples.md): small projects to copy, with the commands and what they print
 - [Spectral rulesets](from-spectral.md): use yours as it is, or convert it
 
 ## Write and check

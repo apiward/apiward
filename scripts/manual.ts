@@ -1,5 +1,6 @@
 /** The manual on the website: a page for each command, made from what `--help` prints. build-web.ts writes it to build/site/manual/, with each merge and not only for a release. */
 import { COMMANDS, type CommandHelp } from "../packages/cli/src/help.ts";
+import { examplesOf, fileOfExample } from "./examples.ts";
 import { entry, esc, flow, page } from "./page.ts";
 
 const fileOf = (command: string) => `${command.replace(/ /g, "-")}.html`;
@@ -27,6 +28,16 @@ ${rows.map(([flag, about]) => `<dt id="${anchorOf(flag)}"><a href="#${anchorOf(f
 `;
 }
 
+/** Whole projects with this command, and what it prints there. */
+function projects(name: string): string {
+  const all = [...examplesOf(name)];
+  return all.length === 0 ? "" : `<p>With files to copy, and what it prints:</p>
+<ul>
+${all.map(([example, title]) => `<li><a href="../guides/${fileOfExample(example)}">${esc(title)}</a></li>`).join("\n")}
+</ul>
+`;
+}
+
 function commandPage(name: string, { takes, short, about, options = [], examples, exit, guide }: CommandHelp, css: string, version: string): string {
   const usage = `apiward ${name}${takes === undefined ? "" : ` ${takes}`}${options.length > 0 ? " [options]" : ""}`;
   return page({
@@ -41,7 +52,7 @@ function commandPage(name: string, { takes, short, about, options = [], examples
 <pre><code>${esc(usage)}</code></pre>
 ${about === undefined ? "" : `<p>${flow(about)}</p>\n`}${list("Options", options.filter(([flag]) => !isVariable(flag)))}${list("Environment variables", options.filter(([flag]) => isVariable(flag)))}<h2>Examples</h2>
 ${examples.map(([command, what]) => `<p class="what">${flow(what)}</p>\n<pre><code>${esc(command)}</code></pre>`).join("\n")}
-<h2>Exit codes</h2>
+${projects(name)}<h2>Exit codes</h2>
 ${exits(exit)}
 <p><a href="${guideAt(guide)}">Read the guide</a></p>`,
   });

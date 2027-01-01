@@ -105,7 +105,7 @@ A name that is registered is always fine, also if a pattern fits it. So if `cust
 
 ### One dictionary for several APIs
 
-All APIs in `.apiward.yaml` use the same dictionary, so one file is enough:
+All APIs in `.apiward.yaml` use the same dictionary, so one file is enough. [This example](../examples/data-dictionary/README.md) has two APIs that share one:
 
 ```yaml
 # .apiward.yaml

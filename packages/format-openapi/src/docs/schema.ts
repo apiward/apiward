@@ -98,8 +98,10 @@ export class SchemaDocs {
     // Also in a list of lists
     const each = lists > 2 ? undefined : itemsOf(parts);
     const items = each?.value === false ? undefined : each && this.own(each, lists + 1);
+    const from = this.fromOf(parts);
     return {
       type: this.typeOf(schema, 0),
+      ...(from !== undefined ? { from } : {}),
       ...(about !== undefined ? { about } : {}),
       facts: [...factsOf(parts), ...requiredOnly(parts)],
       ...(values !== undefined || fixed !== undefined ? { values: (values ?? [fixed?.value["const"]]).slice(0, MOST_VALUES).map(json) } : {}),
@@ -179,11 +181,26 @@ export class SchemaDocs {
     if (depth >= DEPTH || (many && depth > 0)) return this.key(schema);
     this.spare -= choices.reduce((n, c) => n + c.list.length, properties.size);
     // Very many of them: each is there, and opens on its own
-    const show = (place: Place): DocsSchema => (many ? { type: this.typeOf(place, 0), facts: [], ...this.key(place) } : this.view(place, depth + 1));
+    const show = (place: Place): DocsSchema => (many ? { type: this.typeOf(place, 0), facts: [], ...this.named(place), ...this.key(place) } : this.view(place, depth + 1));
     return {
       ...(properties.size > 0 ? { properties: [...properties].map(([name, place]) => ({ name, required: required.has(name), schema: show(place) })) } : {}),
       ...(choices.length > 0 ? { variants: choices.map(({ how, list }) => ({ how, list: list.map(show) })) } : {}),
     };
+  }
+
+  private named(place: Place): Pick<DocsSchema, "from"> {
+    const from = this.fromOf(this.partsOf(place).parts);
+    return from === undefined ? {} : { from };
+  }
+
+  /** The definition with a name, also of the items of lists. */
+  private fromOf(parts: readonly Part[], lists = 0): DocsSchema["from"] {
+    for (const part of parts) {
+      const name = nameOf(part);
+      if (name !== undefined) return { name, uri: part.uri, pointer: part.pointer };
+    }
+    const items = lists > 3 ? undefined : itemsOf(parts);
+    return items && this.fromOf(this.partsOf(items).parts, lists + 1);
   }
 
   private key(place: Place): { readonly more: string } {

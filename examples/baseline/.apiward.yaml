@@ -1,0 +1,9 @@
+extends: []
+apis:
+  shop: { entry: openapi.yaml }
+rules:
+  shop/get-has-summary:
+    message: Every GET needs a summary
+    severity: error
+    given: { type: Operation, method: get }
+    then: { field: summary, function: truthy }

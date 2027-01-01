@@ -88,10 +88,18 @@ export interface DocsSchema {
   readonly variants?: readonly { readonly how: string; readonly list: readonly DocsSchema[] }[];
   /** What is known about each item of a list. What is inside of the items is in `properties` and `variants`. */
   readonly items?: DocsSchema;
+  /** Where the definition is that it, or each of its items, refers to by name. */
+  readonly from?: DocsFrom;
   /** There is more inside: ask for the schema with this key. */
   readonly more?: string;
   /** Why it can't be shown. */
   readonly problem?: string;
+}
+
+export interface DocsFrom {
+  readonly name: string;
+  readonly uri: string;
+  readonly pointer: readonly PointerSegment[];
 }
 
 export interface ApiDocs {

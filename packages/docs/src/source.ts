@@ -1,5 +1,5 @@
 /** Where the view gets its data: from this page, or from a worker. */
-import type { DocsOperation, DocsSchema } from "@apiward/engine";
+import type { DocsFrom, DocsOperation, DocsSchema } from "@apiward/engine";
 import type { CollectionFile, CollectionKind } from "./collection.ts";
 import type { DocsFound } from "./find.ts";
 import type { DocumentedApi, MockAsk, Session } from "./session.ts";
@@ -14,13 +14,14 @@ export interface DocsSource {
 }
 
 /** A question about the documentation, as a message. */
-export type DocsWant = { readonly list: true } | { readonly operation: { readonly api: string; readonly index: number } } | { readonly schema: { readonly api: string; readonly key: string } } | { readonly collection: { readonly api: string; readonly kind: CollectionKind } } | { readonly find: { readonly api: string; readonly text: string } } | { readonly at: { readonly path: string; readonly line: number } };
+export type DocsWant = { readonly list: true } | { readonly operation: { readonly api: string; readonly index: number } } | { readonly schema: { readonly api: string; readonly key: string } } | { readonly collection: { readonly api: string; readonly kind: CollectionKind } } | { readonly find: { readonly api: string; readonly text: string } } | { readonly lineOf: { readonly api: string; readonly what: string | DocsFrom } } | { readonly at: { readonly path: string; readonly line: number } };
 
-export function answerDocs(session: Session, want: DocsWant): readonly DocumentedApi[] | DocsOperation | DocsSchema | CollectionFile | Promise<DocsFound> | ReturnType<Session["at"]> {
+export function answerDocs(session: Session, want: DocsWant): readonly DocumentedApi[] | DocsOperation | DocsSchema | CollectionFile | Promise<DocsFound> | ReturnType<Session["at"]> | ReturnType<Session["lineOf"]> {
   if ("list" in want) return session.docs();
   if ("operation" in want) return session.api(want.operation.api)?.operation(want.operation.index);
   if ("collection" in want) return session.collection(want.collection.api, want.collection.kind);
   if ("find" in want) return session.find(want.find.api, want.find.text);
+  if ("lineOf" in want) return session.lineOf(want.lineOf.api, want.lineOf.what);
   if ("at" in want) return session.at(want.at.path, want.at.line);
   return session.api(want.schema.api)?.schema(want.schema.key);
 }

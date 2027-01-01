@@ -1,16 +1,17 @@
 /**
  * The guides on the website, made from the Markdown files in docs/. docs/README.md
  * says which ones there are, in which groups and order: a guide that is linked
- * there has a page. build-web.ts writes them to build/site/guides/.
+ * there has a page, and so has each folder of examples/. build-web.ts writes them to build/site/guides/.
  */
 import { readFileSync } from "node:fs";
 import { type Block, type Inline, parseMarkdown } from "../packages/docs/src/markdown.ts";
 import { diagram } from "./diagrams.ts";
+import { exampleNames, fileOfExample, filesOf } from "./examples.ts";
 import { entry, esc, page } from "./page.ts";
 
-const DOCS = new URL("../docs/", import.meta.url);
+const ROOT = new URL("../", import.meta.url);
 /** Links start from here, so that those to files without a page lead to GitHub. */
-const ONLINE = "https://github.com/apiward/apiward/blob/main/docs/";
+const ONLINE = "https://github.com/apiward/apiward/blob/main/";
 /** From here on, the index is about how Apiward is made. */
 const DESIGN = "How Apiward is designed";
 
@@ -18,13 +19,17 @@ const fileOf = (name: string) => (name === "README" ? "index.html" : `${name}.ht
 const textOf = (list: readonly Inline[]): string => list.map((n) => (typeof n === "string" ? n : "list" in n ? textOf(n.list) : n.kind === "break" ? " " : n.text)).join("");
 /** The same as on GitHub, as people link to them. */
 const anchorOf = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, "").trim().replace(/ /g, "-");
-const parse = (name: string, text: string) => parseMarkdown(text, `${ONLINE}${name}.md`);
-const read = (name: string) => readFileSync(new URL(`${name}.md`, DOCS), "utf8").replace(/\r\n/g, "\n");
+const EXAMPLES = new Map(exampleNames().map((name) => [fileOfExample(name).slice(0, -5), name]));
+/** Where the text of a page is, from the root. */
+export const sourceOf = (name: string) => (EXAMPLES.has(name) ? `examples/${EXAMPLES.get(name)}/README.md` : `docs/${name}.md`);
+const parse = (name: string, text: string) => parseMarkdown(text, `${ONLINE}${sourceOf(name)}`);
+const read = (name: string) => readFileSync(new URL(sourceOf(name), ROOT), "utf8").replace(/\r\n/g, "\n");
 /** The guide that an address on GitHub is for, and the place in it. */
 function guideAt(href: string): { readonly name: string; readonly hash: string } | undefined {
   if (!href.startsWith(ONLINE)) return undefined;
-  const m = /^([\w-]+)\.md(#.*)?$/.exec(href.slice(ONLINE.length));
-  return m === null ? undefined : { name: m[1] as string, hash: m[2] ?? "" };
+  const m = /^(?:docs\/([\w-]+)\.md|examples\/([\w-]+)\/README\.md)(#.*)?$/.exec(href.slice(ONLINE.length));
+  if (m === null) return undefined;
+  return { name: m[1] ?? fileOfExample(m[2] as string).slice(0, -5), hash: m[3] ?? "" };
 }
 
 type Group = { readonly title: string; readonly guides: readonly { readonly name: string; readonly label: string }[] };
@@ -78,7 +83,7 @@ class Guide {
       const until = (end: string) => {
         const from = i;
         while (i < lines.length && (i === from || lines[i] !== end)) i++;
-        if (i === lines.length) throw new Error(`docs/${this.name}.md:${from + 1}: this has no end`);
+        if (i === lines.length) throw new Error(`${sourceOf(this.name)}:${from + 1}: this has no end`);
         return lines.slice(from + 1, i);
       };
       if (line === "```mermaid") {
@@ -100,7 +105,7 @@ class Guide {
   private picture(source: string): string {
     const [dark, light] = [/srcset="images\/([\w.-]+)"/, /src="images\/([\w.-]+)"/].map((r) => r.exec(source)?.[1]);
     const alt = /alt="([^"]*)"/.exec(source)?.[1];
-    if (dark === undefined || light === undefined || alt === undefined) throw new Error(`docs/${this.name}.md: a picture needs one for dark, one for light, and a text`);
+    if (dark === undefined || light === undefined || alt === undefined) throw new Error(`${sourceOf(this.name)}: a picture needs one for dark, one for light, and a text`);
     return `<picture><source media="(prefers-color-scheme: dark)" srcset="${this.pictures}${dark}"><img src="${this.pictures}${light}" alt="${alt}"></picture>`;
   }
 
@@ -116,7 +121,7 @@ class Guide {
         if (typeof n === "string") return esc(n).replace(/&lt;(\/?)kbd&gt;/g, "<$1kbd>");
         if (n.kind === "code") return `<code>${esc(n.text)}</code>`;
         if (n.kind === "break") return "<br>";
-        if (n.kind === "image") throw new Error(`docs/${this.name}.md: write a picture as <picture>, for light and dark`);
+        if (n.kind === "image") throw new Error(`${sourceOf(this.name)}: write a picture as <picture>, for light and dark`);
         if (n.kind === "link") return `<a href="${esc(this.address(n.href))}">${this.inline(n.list)}</a>`;
         return `<${n.kind}>${this.inline(n.list)}</${n.kind}>`;
       })
@@ -169,23 +174,29 @@ class Guide {
   }
 }
 
+/** The files of an example, which GitHub shows in its folder. */
+const filesIn = (example: string) => `
+<h2 id="files">Files</h2>
+${filesOf(example).map((f) => `<h3>${esc(f)}</h3>\n<pre><code>${esc(readFileSync(new URL(`examples/${example}/${f}`, ROOT), "utf8").replace(/\r\n/g, "\n"))}</code></pre>`).join("\n")}`;
+
 const shortened = (text: string) => (text.length <= 160 ? text : `${text.slice(0, 160).replace(/\s+\S*$/, "")} …`);
 
 /** File name → HTML. `files` is the folder with manual.css and the pictures, from the folder of the pages. */
 export function guidePages(files: string, version: string): Map<string, string> {
   const all = groups();
-  const names = ["README", ...new Set(all.flatMap((g) => g.guides.map(({ name }) => name)))];
+  const names = ["README", ...new Set(all.flatMap((g) => g.guides.map(({ name }) => name))), ...EXAMPLES.keys()];
   const known = new Set(names);
   return new Map(
     names.map((name): [string, string] => {
       const guide = new Guide(name, known, files);
-      const body = guide.html();
+      const example = EXAMPLES.get(name);
+      const body = `${guide.html()}${example === undefined ? "" : filesIn(example)}`;
       const menu = `<nav aria-label="Guides"><ul>
 ${entry("index.html", "Overview", name === "README")}
 </ul>
-${all.map((g) => `<h2>${esc(g.title)}</h2>\n<ul>\n${g.guides.map((o) => entry(fileOf(o.name), esc(o.label), o.name === name)).join("\n")}\n</ul>`).join("\n")}
+${all.map((g) => `<h2>${esc(g.title)}</h2>\n<ul>\n${g.guides.map((o) => entry(fileOf(o.name), esc(o.label), o.name === name || (o.name === "examples" && example !== undefined))).join("\n")}\n</ul>`).join("\n")}
 </nav>`;
-      const footer = `Written for the newest code. The last release is ${esc(version)}, and something new here can come with the next one. <a href="${ONLINE}${name}.md">This page on GitHub</a>`;
+      const footer = `Written for the newest code. The last release is ${esc(version)}, and something new here can come with the next one. <a href="${ONLINE}${sourceOf(name)}">This page on GitHub</a>`;
       return [fileOf(name), page({ title: name === "README" ? guide.title : `${guide.title} · Apiward guides`, about: shortened(guide.about ?? ""), css: `${files}manual.css`, part: "Guides", menu, body, footer })];
     }),
   );

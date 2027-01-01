@@ -1,7 +1,7 @@
 /** The documentation and the mocks of loaded descriptions. No server: each request is answered here. */
 import { collectionOf, type CollectionFile, type CollectionKind } from "./collection.ts";
 import { Finder, type DocsFound } from "./find.ts";
-import { ApiTooLarge, at, decodePointer, markOf, positionAt, type ApiDocs, type ApiGraph, type ApiMock, type DocsOverview, type FormatPack, type MockAnswer, type MockBody, type MockField, type MockForm, type MockPart, type MockRequest } from "@apiward/engine";
+import { ApiTooLarge, at, decodePointer, markOf, positionAt, type ApiDocs, type ApiGraph, type ApiMock, type DocsFrom, type DocsOverview, type FormatPack, type MockAnswer, type MockBody, type MockField, type MockForm, type MockPart, type MockRequest } from "@apiward/engine";
 
 export interface MockedApi {
   readonly id: string;
@@ -71,6 +71,8 @@ export interface Session {
   /** The operation that is written at a line, or the first one of the path there. */
   at(path: string, line: number): { readonly api: string; readonly operation: string } | undefined;
   form(api: string, operation: number): MockForm | undefined;
+  /** Where an operation, such as "GET /pets", or a definition is written, for an editor. */
+  lineOf(api: string, what: string | DocsFrom): { readonly path: string; readonly line: number; readonly column: number } | undefined;
   /** Text inside the operations. */
   find(api: string, text: string): Promise<DocsFound>;
   /** The operations as a file for another tool. */
@@ -166,6 +168,15 @@ export function openSession(apis: readonly SessionApi[], pathOf: (uri: string) =
         if (best !== undefined) return { api: best.api, operation: best.operation };
       }
       return undefined;
+    },
+    lineOf(api, what) {
+      const docs = docsOf(api);
+      const index = typeof what === "string" ? (docs?.overview().operations.findIndex((o) => `${o.method} ${o.path}` === what) ?? -1) : -1;
+      const place = typeof what === "string" ? docs?.writtenAt(index)[0] : what;
+      const doc = place && graphs.get(api)?.documents.get(place.uri);
+      if (place === undefined || doc === undefined) return undefined;
+      const { line, column } = markOf(doc, place.pointer).start;
+      return { path: pathOf(doc.uri), line, column };
     },
     async find(api, text) {
       const docs = docsOf(api);

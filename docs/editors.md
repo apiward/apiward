@@ -68,6 +68,8 @@ The editor of the [playground](https://apiward.github.io/apiward/playground/) fo
 | Back, step by step | **← Back** | <kbd>Alt+←</kbd> (<kbd>Ctrl+-</kbd> on a Mac) |
 | All that refers to the definition at the cursor | **Find uses** | <kbd>Shift+F12</kbd> |
 
+**Docs** leads to the text too: the name of a schema opens its definition in the editor, and **Open in editor** the operation. **Open in Docs** goes the other way.
+
 ## Other editors
 
 Without any setup, `npx apiward check --watch` in a terminal checks again each time you save.
@@ -78,7 +80,7 @@ Any editor with a Language Server Protocol client can run the server in the npm 
 npx apiward lsp
 ```
 
-It speaks LSP over stdin and stdout. Start it for YAML, JSON and GraphQL files. For example, in Neovim 0.11 or later, with `npm install --global apiward`:
+It speaks LSP over stdin and stdout, with or without `--stdio`. The exit code is 0 when the editor stops it, and 1 when the editor goes away without saying so. Start it for YAML, JSON and GraphQL files. For example, in Neovim 0.11 or later, with `npm install --global apiward`:
 
 ```lua
 vim.lsp.config("apiward", {

@@ -1,0 +1,20 @@
+# yaml-language-server: $schema=https://cdn.jsdelivr.net/npm/apiward/schema/dictionary-v1.json
+terms:
+  customerID:
+    means: The customer in the CRM. Never changes
+    schema: { type: string, format: uuid }
+    insteadOf: [custId]
+    extended: error
+  orderID:
+    means: The number on the invoice
+    schema: { type: string }
+  limit:
+    means: The most entries of one page
+    schema: { type: integer }
+
+allow:
+  - { pattern: "^is[A-Z]", means: A yes or no }
+
+flag:
+  - pattern: "(Str|Obj)$"
+    message: Leave the technical type out of the name

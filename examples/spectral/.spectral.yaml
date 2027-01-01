@@ -1,0 +1,6 @@
+rules:
+  get-has-summary:
+    message: Every GET needs a summary
+    severity: error
+    given: $.paths[*].get
+    then: { field: summary, function: truthy }
