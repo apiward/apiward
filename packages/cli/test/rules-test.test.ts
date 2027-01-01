@@ -79,6 +79,9 @@ describe("POST /v1/rules/test", () => {
     const { body } = await ask("/v1/rules/test", { rules: `${entry}  t: { field: [x-team] }\n`, specs: [{ api: "a", spec: both }] });
     assert.equal(body.apis[0].result, "newly-fails");
     assert.deepEqual(body.apis[0].newIssues.map((i: Json) => i.message), ["GET /a needs the field x-team, as require.t says"]);
+    // Another wording is no new finding
+    const reworded = await ask("/v1/rules/test", { rules: entry.replace("severity: warn", "severity: warn, message: Who helps"), specs: [{ api: "a", spec: both }] });
+    assert.equal(reworded.body.apis[0].newIssueCount, 0);
   });
 
   it("knows gates, severities and what passes again", async () => {

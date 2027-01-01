@@ -90,6 +90,9 @@ describe("what every operation needs", () => {
       ["/components/responses/Error", "The answer Error needs the header X-Id, as require.e says"], ["/components/responses/Error", "The answer Error needs the property code, as require.e says"],
     ].sort((a, b) => ((all[0]?.message ?? "") === a[1] ? -1 : (all[0]?.message ?? "") === b[1] ? 1 : 0)));
     assert.deepEqual(await found("  e: { responses: [default], property: [code] }\n", shop), ["error The answer default of GET /b needs the property code, as require.e says"]);
+    // 5XX describes a 503 that has no answer of its own
+    assert.deepEqual(await found("  e: { responses: [503], property: [x] }\n", shop), ["error The answer 5XX of GET /a needs the property x, as require.e says"]);
+    assert.deepEqual(await found("  e: { responses: [503], property: [x] }\n", api({ "/a": { get: { responses: { 503: json({ properties: { x: text } }), "5XX": json({}) } } } })), []);
     assert.deepEqual(await found("  e: { only: { paths: [/c] }, responseHeader: [X-Id] }\n", shop), ["error The answer 204 of GET /c needs the header X-Id, as require.e says"]);
   });
 
@@ -97,6 +100,8 @@ describe("what every operation needs", () => {
     const code = { type: "object", properties: { code: text } };
     const schemas = {
       Nullable: { anyOf: [code, { type: "null" }] },
+      Enum: { anyOf: [code, { enum: [null] }] },
+      Const: { anyOf: [code, { const: null }] },
       Circle: { oneOf: [code, { type: "array", items: { $ref: "#/components/schemas/Circle" } }] },
       Remote: { $ref: "https://schemas.example.com/common.json#/Error" },
       A: { allOf: [{ $ref: "#/components/schemas/B" }, code] },
@@ -146,6 +151,7 @@ describe("what every operation needs", () => {
     // OpenAPI 3.2 describes the items of a stream
     assert.equal(await of({ "application/json-seq": { itemSchema: code } }, "3.2.0"), 0);
     assert.equal(await of({ "application/json-seq": { itemSchema: { type: "object" } } }, "3.2.0"), 1);
+    assert.equal(await of({ "application/vnd.acme.error.json": { schema: { type: "object" } } }), 1);
     // A file
     assert.equal(await of({ "*/*": { schema: { type: "string", format: "binary" } } }), 0);
     assert.equal(await of({ "*/*": { schema: { type: "object" } } }), 1);
@@ -156,6 +162,7 @@ describe("what every operation needs", () => {
     const shop = { ...api({ "/a": { get: { parameters: [q(["limit"])], responses } }, "/b": { get: { parameters: [q(["page"])], responses } } }), openapi: "3.2.0" };
     assert.deepEqual(await found("  e: { query: [limit] }\n", shop), ["error GET /b needs the query parameter limit, as require.e says"]);
     assert.deepEqual(await found("  e: { header: [X-Id] }\n", api({ "/a": { $ref: "https://x.example.com/p.json", get: { responses } } })), ["error require can't be checked everywhere: the $ref of some paths can't be read"]);
+    for (const more of [{}, { get: { responses } }]) assert.deepEqual(await found("  e: { header: [X-Id] }\n", api({ "/a": { $ref: "#/components/pathItems/X", ...more } }, { pathItems: { X: { $ref: "https://x.example.com/p.json" } } })), ["error require can't be checked everywhere: the $ref of some paths can't be read"]);
     // Only an entry that can be about the path
     const remote = api({ "/a": { $ref: "https://x.example.com/p.json" }, "/b": { get: { responses } } });
     assert.deepEqual(await found("  e: { only: { paths: [/b] }, field: [responses] }\n  f: { except: { paths: [/a] }, field: [responses] }\n", remote), []);
@@ -248,8 +255,11 @@ describe("what every operation needs", () => {
     assert.match(run().out, /require\.typo in \.apiward\.yaml checks nothing: its only fits no operation/);
     assert.doesNotMatch(run().out, /require\.ok/);
     write(".apiward.yaml", "extends: []\napis: { a: { entry: a.json }, b: { entry: other.json } }\nrequire: { typo: { only: { paths: [/ordrs] }, field: [x-owner] } }\n");
-    const one = spawnSync(process.execPath, [MAIN, "check", "--api", "a", "--strict-config"], { cwd: dir, encoding: "utf8" });
-    assert.deepEqual([one.status, /checks nothing/.test(one.stderr + one.stdout), /checks nothing/.test(run().out)], [0, false, true]);
+    for (const args of [["--api", "a"], ["a.json", "--config", ".apiward.yaml"]]) {
+      const one = spawnSync(process.execPath, [MAIN, "check", ...args, "--strict-config"], { cwd: dir, encoding: "utf8" });
+      assert.deepEqual([one.status, /checks nothing/.test(one.stderr + one.stdout)], [0, false]);
+    }
+    assert.match(run().out, /checks nothing/);
     config("gate: { mandatory: [apiward/required] }\n");
     assert.match(run().out, /checks nothing without require in the config/);
   });

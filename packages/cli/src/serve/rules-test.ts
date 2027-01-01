@@ -81,8 +81,8 @@ export async function testRules(request: unknown, service: Service, snapshot: Sn
   return { body, pass };
 }
 
-/** All entries of `require` are one rule, and several can find something at the same operation. */
-const keyOf = (i: Checked["issues"][number]) => `${i.rule}\0${i.file}\0${i.pointer}${i.rule === REQUIRED.id ? `\0${i.message}` : ""}`;
+/** All entries of `require` are one rule, and several can find something at the same operation. Their own text comes after "says". */
+const keyOf = (i: Checked["issues"][number]) => `${i.rule}\0${i.file}\0${i.pointer}${i.rule === REQUIRED.id ? `\0${`${i.message}: `.split(" says: ", 1)[0]}` : ""}`;
 
 // ---------------------------------------------------------------------------
 // Input

@@ -165,8 +165,9 @@ export function requireRule(requirements: readonly Requirement[], read: FormatPa
             if (r.responses === undefined && r.responseHeader === undefined) continue;
             const answers = operation.answers();
             if (!isNew(r, answers)) continue;
+            const described = new Set(r.responses === undefined ? [] : answers.map((a) => a.status));
             for (const answer of answers) {
-              if (r.responses?.some((pattern) => fitsStatus(pattern, answer.status)) === false) continue;
+              if (r.responses?.some((pattern) => fitsStatus(pattern, answer.status, described)) === false) continue;
               if (answer.shared !== undefined && !isNew(r, answer.property)) continue;
               const from = answer.shared !== undefined ? `The answer ${cut(answer.shared)}` : `The answer ${answer.status} of ${who}`;
               for (const name of (r.responses !== undefined ? r.property : undefined) ?? []) if (!answer.property(name)) report(answer, from, "property", name);
@@ -186,7 +187,13 @@ export function requireRule(requirements: readonly Requirement[], read: FormatPa
 
 const WHAT: Readonly<Record<ParameterPlace, string>> = { header: "header", query: "query parameter", path: "path parameter", cookie: "cookie" };
 /** `4XX` stands for all of them. */
-const fitsStatus = (pattern: string, status: string): boolean => pattern.toUpperCase() === status.toUpperCase() || (/^[1-5]xx$/i.test(pattern) && /^\d{3}$/.test(status) && pattern[0] === status[0]);
+const fitsStatus = (pattern: string, status: string, described: ReadonlySet<string>): boolean => {
+  if (pattern.toUpperCase() === status.toUpperCase()) return true;
+  const isRange = (s: string) => /^[1-5]xx$/i.test(s);
+  const isOne = (s: string) => /^\d{3}$/.test(s);
+  // An API that has no 404 of its own describes it with 4XX
+  return pattern[0] === status[0] && ((isRange(pattern) && isOne(status)) || (isOne(pattern) && isRange(status) && !described.has(pattern)));
+};
 
 const MOST_TEXT = 200;
 /** Characters. Each place can have a long pointer, and there can be thousands of places. */

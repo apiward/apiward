@@ -10,8 +10,9 @@ const MOST_FOR_ONE = 10_000;
 const MOST_STEPS = 500_000;
 /** Far more than any real API has. Paths can share operations, so a short file can have endlessly many. */
 const MOST_OPERATIONS = 50_000;
+const MOST_HOPS = 32;
 /** Other forms of a body, such as an image, have no names. */
-const HAS_NAMES = /[/+](?:x-)?(?:nd)?json(?:l(?:ines)?)?\b|^application\/(?:\*|xml|x-www-form-urlencoded|[\w.-]+\+xml)|^multipart\/|^\*\/\*|^text\/xml/i;
+const HAS_NAMES = /[/+.-](?:x-)?(?:nd)?json(?:l(?:ines)?)?\b|^application\/(?:\*|xml|x-www-form-urlencoded|[\w.-]+\+xml)|^multipart\/|^\*\/\*|^text\/xml/i;
 /** These say nothing about the form: it can be a file too. */
 const ANY_FORM = /^(?:\*|application)\/\*/;
 /** OpenAPI 3 ignores header parameters with these names. Where it says it instead. */
@@ -138,6 +139,10 @@ export function attributesOf(graph: ApiGraph, family: Family, visit: (operation:
     if (among(below("then", "else"), name, depth, "one") === "yes") return "yes";
     const dependent = step(schema, "dependentSchemas");
     if (isObj(dependent?.value)) for (const key in dependent.value) if (isOver() || has(step(dependent, key), name, depth) === "yes") return "yes";
+    // Values, such as only null
+    const values = Object.hasOwn(value, "const") ? [value["const"]] : Array.isArray(value["enum"]) ? value["enum"] : [];
+    steps += values.length >> 6;
+    if (values.length > 0 && values.every((v) => typeof v !== "object" || v === null)) return "neither";
     if (types.length > 0 && !types.includes("object") && !types.includes("array")) return "neither";
     return value["properties"] === undefined && results.length > 0 && results.every((v) => v === "neither") ? "neither" : "no";
   };
@@ -228,11 +233,17 @@ export function attributesOf(graph: ApiGraph, family: Family, visit: (operation:
     return found;
   };
 
-  /** Whether more about a path is in a file that can't be read. */
-  const isPartly = (items: readonly Place[]) => items.some((item) => {
-    const ref = isObj(item.value) ? item.value["$ref"] : undefined;
-    return typeof ref === "string" && places.resolve(item.uri, ref, item.pointer) === undefined;
-  });
+  /** Whether more about a path is in a file that can't be read. One reference can lead to the next. */
+  const isPartly = (item: Place | undefined): boolean => {
+    for (let at = item, hops = 0; at !== undefined && hops < MOST_HOPS; hops++) {
+      const ref = isObj(at.value) ? at.value["$ref"] : undefined;
+      if (typeof ref !== "string") return false;
+      const next = places.resolve(at.uri, ref, at.pointer);
+      if (next === undefined) return true;
+      at = next;
+    }
+    return false;
+  };
 
   const answers = { named: new Map<unknown, readonly AnswerAttributes[]>(), other: new Map<unknown, readonly AnswerAttributes[]>() };
   const answersOf = (operation: Place): readonly AnswerAttributes[] => {
@@ -257,7 +268,7 @@ export function attributesOf(graph: ApiGraph, family: Family, visit: (operation:
     return found;
   };
 
-  const requestOf = (items: readonly Place[], operation: Place): BodyAttributes | undefined => {
+  const requestOf = (items: readonly Place[], operation: Place, isUnsure: boolean): BodyAttributes | undefined => {
     if (family !== "2.0") {
       const body = places.at(operation, "requestBody");
       return body === undefined ? undefined : { uri: body.uri, pointer: body.pointer, ...nameOf(body, operation, "requestBody"), property: propertyOf(body, true) };
@@ -266,14 +277,20 @@ export function attributesOf(graph: ApiGraph, family: Family, visit: (operation:
     const body = all.find((p) => p.body !== undefined)?.body;
     if (body !== undefined) return { uri: body.uri, pointer: body.pointer, ...nameOf(body, operation, "body"), property: propertyOf(body, canHaveNames(operation, "consumes")) };
     if (all.every((p) => p.fields.size === 0)) return undefined;
-    return { uri: operation.uri, pointer: operation.pointer, property: (name) => isPartly(items) || all.some((p) => p.isUnsure || p.fields.has(name)) };
+    return { uri: operation.uri, pointer: operation.pointer, property: (name) => isUnsure || all.some((p) => p.isUnsure || p.fields.has(name)) };
   };
 
   const all = pathsIn(places, family);
   const unread = "the $ref of some paths can't be read";
-  const readable = new Set(all.map((p) => p.path));
-  const paths = places.at(places.root, "paths")?.value;
-  if (isObj(paths)) for (const path in paths) if (path.startsWith("/") && !readable.has(path) && isObj(paths[path]) && typeof paths[path]["$ref"] === "string") problem(unread, path);
+  const partly = new Set<string>();
+  const paths = places.at(places.root, "paths");
+  if (paths !== undefined && isObj(paths.value)) {
+    for (const path in paths.value) {
+      if (!path.startsWith("/") || !isPartly(step(paths, path))) continue;
+      partly.add(path);
+      problem(unread, path);
+    }
+  }
   /** What several paths lead to. */
   const once = new Set<unknown>();
   const several = new Set<unknown>();
@@ -287,7 +304,7 @@ export function attributesOf(graph: ApiGraph, family: Family, visit: (operation:
   let count = 0;
   let more = 0;
   for (const { path, items, operations } of all) {
-    if (isPartly(items)) problem(unread, path);
+    const isUnsure = partly.has(path);
     if (count >= MOST_OPERATIONS) {
       more += operations.length;
       continue;
@@ -311,11 +328,11 @@ export function attributesOf(graph: ApiGraph, family: Family, visit: (operation:
           const key = parameterKey(where, name);
           if (instead !== undefined) return true;
           const all = [operation, ...items].map(parametersOf);
-          if (all.some((p) => p.isUnsure || p.keys.has(key)) || isPartly(items)) return true;
+          if (all.some((p) => p.isUnsure || p.keys.has(key)) || isUnsure) return true;
           const query = where === "query" ? all.find((p) => p.query !== undefined)?.query : undefined;
           return query !== undefined && propertyOf(query, true)(name);
         },
-        request: () => requestOf(items, operation),
+        request: () => requestOf(items, operation, isUnsure),
         answers: () => answersOf(operation),
       });
     }

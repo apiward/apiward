@@ -46,7 +46,7 @@ Without `only` and `except`, an entry is for all operations. Both take the same 
 | `field` | In the operation itself, and not empty: `summary`, `operationId`, or one of your own such as `x-owner` |
 | `property` | In the body of the request, or of the answers in `responses` |
 | `responseHeader` | In the headers of all answers, or of those in `responses` |
-| `responses` | Which answers: a status such as `404`, all of a kind such as `4XX`, or `default` |
+| `responses` | Which answers: a status such as `404`, all of a kind such as `4XX`, or `default`. `404` also means a `4XX` in the description, if there is no `404` beside it |
 
 It follows every `$ref`. A property can be in `properties`, `required` or `patternProperties`. It can come from `allOf`, has to be in each variant of `oneOf` and `anyOf`, and in the items if the body is a list. Only JSON, XML and forms have properties, so an image is fine without them.
 
