@@ -262,11 +262,13 @@ components:
 it("makes valid names of long ones in linear time, and never an empty one", async () => {
   const uri = "file:///p/a.json";
   const long = `a${"_".repeat(1_000_000)}x`;
-  const definitions = { [`${long} y`]: { type: "string" }, "__ __": { type: "string" } };
+  const many = Object.fromEntries(Array.from({ length: 20_000 }, (_, i) => [String.fromCodePoint(0x4e00 + i), { type: "string" }]));
+  const definitions = { [`${long} y`]: { type: "string" }, "__ __": { type: "string" }, ...many };
   const host = new MemoryHost({ [uri]: JSON.stringify({ swagger: "2.0", info: { title: "T", version: "1" }, paths: {}, definitions }) });
   const start = cpuTime();
   const { files } = await upgradeOpenApi(uri, host, "3.0");
   within(cpuTime() - start, 5000, "a name with many underscores");
   const names = Object.keys((JSON.parse(files[0]?.after ?? "") as { components: { schemas: object } }).components.schemas);
-  assert.ok(names.length === 2 && names[0] === `${long}_y` && names[1] === "_");
+  assert.ok(names.length === 20_002 && names[0] === `${long}_y`);
+  assert.deepEqual([names[1], names[2], names.at(-1)], ["_", "__2", "__20001"]);
 });

@@ -216,11 +216,15 @@ function moveList(c: Conversion, owner: Node, isOperation: boolean): void {
 function newNames(map: ObjectNode): Map<string, string> {
   const taken = new Set(map.entries.map((e) => e.key));
   const out = new Map<string, string>();
+  /** The last number of each one: thousands of names in another script are all "_". */
+  const last = new Map<string, number>();
   for (const { key } of map.entries) {
     if (/^[\w.-]+$/.test(key)) continue;
     const base = key.replace(/[^\w.-]+/g, "_").replace(/^_+(?=.)|(?<=[^_])_+$/g, "");
     let name = base;
-    for (let i = 2; taken.has(name); i++) name = `${base}_${i}`;
+    let i = last.get(base) ?? 1;
+    while (taken.has(name)) name = `${base}_${++i}`;
+    last.set(base, i);
     taken.add(name);
     out.set(key, name);
   }

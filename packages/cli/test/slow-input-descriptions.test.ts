@@ -24,7 +24,7 @@ describe("text made to be slow: descriptions and configs", () => {
     quick("template", () => normalizeTemplate("{".repeat(MB)));
     quick("prefixes", () => findPrefixes([`/${"{".repeat(MB)}`], ["/a"]));
     quick("range", () => parseRange(`${" ".repeat(MB)}x`));
-    for (const text of ['"\\'.repeat(MB / 2), '"'.repeat(MB), `${'"""'.repeat(MB / 3)}${"#".repeat(MB)}`, `${"\n".repeat(MB)}x`])
+    for (const text of ['"\\'.repeat(MB / 2), '"'.repeat(MB), `${'"""'.repeat(MB / 3)}${"#".repeat(MB)}`, ...["\n", "\r", "\u2028"].map((end) => `${end.repeat(MB)}x`)])
       for (const pack of packs) quick(`${pack.id} file role`, () => pack.fileRole?.(text));
   });
 
