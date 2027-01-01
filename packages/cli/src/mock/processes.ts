@@ -22,6 +22,12 @@ export interface ProcessOptions {
   readonly error: (text: string) => void;
 }
 
+/** A promise that can fail before somebody asks for it. Who asks gets the error. */
+function handled<T>(promise: Promise<T>): Promise<T> {
+  promise.catch(() => undefined);
+  return promise;
+}
+
 /** A description that can't be used. */
 export class NotUsable extends Error {}
 /** The description may be fine: there was no process for it. */
@@ -66,7 +72,7 @@ export class Running {
   constructor(name: string, text: string, options: ProcessOptions, gone: () => void) {
     this.options = options;
     this.process = fork(CHILD, [], { execArgv: [`--max-old-space-size=${MEMORY_MB}`], stdio: ["ignore", "ignore", "inherit", "ipc"], serialization: "advanced" });
-    this.loaded = new Promise((resolve, reject) => {
+    this.loaded = handled(new Promise((resolve, reject) => {
       let over = false;
       // A process that can't be started has an "error", and no "exit"
       const ended = (code: number | null, signal: string | null) => {
@@ -103,8 +109,7 @@ export class Running {
         if (this.process.pid === undefined) ended(null, null);
       });
       this.process.on("exit", ended);
-    });
-    void this.loaded.catch(() => undefined); // who asks for it gets it
+    }));
     this.watch();
     this.send({ load: { name, text, seed: options.seed, invalidStatus: options.invalidStatus, ...(options.strict === true ? { strict: true } : {}) } });
   }
