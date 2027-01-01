@@ -1,5 +1,5 @@
 /** `apiward explain`: what a rule checks, why, and how to fix what it finds. */
-import { similarRules, type Rule, type RuleMeta, type SeveritySetting } from "@apiward/engine";
+import { byText, similarRules, type Rule, type RuleMeta, type SeveritySetting } from "@apiward/engine";
 import { displayPath, readConfig } from "./project.ts";
 import { builtInRules, otherExplanations, packRules, prepare, withProjectRules } from "./runner.ts";
 import { sandboxUnsupported } from "./sandbox/index.ts";
@@ -34,7 +34,7 @@ export async function explainRule(id: string | undefined, config: string | undef
     process.stdout.write(describe(mine.meta, mine.severities, mine.files));
     return 0;
   }
-  const all = [...new Set([...builtIn.keys(), ...own.keys()])].sort();
+  const all = [...new Set([...builtIn.keys(), ...own.keys()])].sort(byText);
   if (id === undefined) {
     process.stdout.write(`${all.join("\n")}\n`);
     return 0;

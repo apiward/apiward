@@ -1,5 +1,5 @@
 /** Answers requests as an OpenAPI description says (ADR 0008). */
-import { ApiTooLarge, Effort, type Like, type MockIssue, type Schemas, type ApiGraph, type ApiMock, type MockAnswer, type MockForm, type MockListing, type MockOperation, type MockOptions, type MockRequest } from "@apiward/engine";
+import { byText, ApiTooLarge, Effort, type Like, type MockIssue, type Schemas, type ApiGraph, type ApiMock, type MockAnswer, type MockForm, type MockListing, type MockOperation, type MockOptions, type MockRequest } from "@apiward/engine";
 import type { Family } from "../types.ts";
 import { HTTP_METHODS } from "../types.ts";
 import { FormOf } from "./form.ts";
@@ -47,7 +47,7 @@ export function mockOpenApi(graph: ApiGraph, family: Family, options: MockOption
       }
       const allow = new Set(found.flatMap((f) => [...f.target.keys()]));
       if (allow.has("GET")) allow.add("HEAD");
-      return { allow: [...allow].sort() };
+      return { allow: [...allow].sort(byText) };
     },
   };
 }

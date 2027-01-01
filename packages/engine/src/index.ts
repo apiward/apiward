@@ -6,6 +6,7 @@ export * from "./name-types.ts";
 export { DICTIONARY, dictionaryRule, meaningsFor, meaningsIn, problemsWith, statusIn, unusedExcepts, type Dictionary, type NameProblem } from "./dictionary.ts";
 export { loadDictionary } from "./project/dictionary.ts";
 export * from "./issue.ts";
+export * from "./order.ts";
 export * from "./host.ts";
 export * from "./format.ts";
 export * from "./rules.ts";

@@ -2,8 +2,7 @@
  * The playground's check: in-memory files in, plain serializable results out.
  * No DOM and no Node APIs, so it runs in a Web Worker and in Node tests alike.
  */
-import {
-  resolveUri,
+import { byText, resolveUri,
   withoutQuery,
   at,
   check,
@@ -61,8 +60,7 @@ import {
   type ProjectConfig,
   type Rule,
   type SeveritySetting,
-  type Waiver,
-} from "@apiward/engine";
+  type Waiver, } from "@apiward/engine";
 import { hasApiwardRules, namespaceOf, openapiPack, planUpgrade, RulesetError, upgradesFrom, useRuleset, type RulesetFiles } from "@apiward/format-openapi";
 
 /** Files are addressed by these URIs; paths shown to people are relative to it. */
@@ -424,7 +422,7 @@ export async function run(input: RunInput, packs: readonly FormatPack[], toolVer
         if (api.files !== undefined) {
           const base = pathOf(config.root);
           const matchers = api.files.map((g) => globRegex(joinPath(base, g)));
-          spec.files = Object.keys(input.files).filter((p) => matchers.some((m) => m.test(p))).sort().map(uriOf);
+          spec.files = Object.keys(input.files).filter((p) => matchers.some((m) => m.test(p))).sort(byText).map(uriOf);
         }
         if (r.rules.length > 0) spec.rules = r.rules;
         if (r.overrides.size > 0) spec.overrides = r.overrides;
@@ -453,7 +451,7 @@ export async function run(input: RunInput, packs: readonly FormatPack[], toolVer
       notes.push("No OpenAPI document or GraphQL schema found in the loaded files.");
     }
     // Without a config, the ruleset that Spectral would use
-    const ruleset = Object.keys(input.files).filter((p) => SPECTRAL_FILE.test(p)).sort()[0];
+    const ruleset = Object.keys(input.files).filter((p) => SPECTRAL_FILE.test(p)).sort(byText)[0];
     if (ruleset !== undefined) {
       try {
         const r = spectral(uriOf(ruleset), input.recommended);

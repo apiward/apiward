@@ -1,3 +1,4 @@
+import { byText } from "../order.ts";
 import { LongKeys } from "../long-keys.ts";
 import type { ToolsChange } from "../tools.ts";
 import type { ClientQueries, ApiGraph, Diagnostic, FormatPack } from "../format.ts";
@@ -244,7 +245,7 @@ function mergeShared(raw: readonly RawChange[], options: DiffOptions): (RawChang
     }
     const direct = new Set(places.flatMap((p) => (p.subject !== shared.subject && p.group !== undefined ? [p.group] : [])));
     const nested = places.some((p) => p.subject === shared.subject);
-    const usedBy = [...[...direct].sort(cmp), ...(nested ? ["other schemas"] : [])];
+    const usedBy = [...[...direct].sort(byText), ...(nested ? ["other schemas"] : [])];
     const { details, ...rest } = first;
     // The values of one place must not stand for others
     const same = details !== undefined && places.every((p) => p.details === details || JSON.stringify(p.details) === JSON.stringify(details));
@@ -254,7 +255,7 @@ function mergeShared(raw: readonly RawChange[], options: DiffOptions): (RawChang
       const own = places.flatMap((p) => (findAck(p, options, true) === undefined ? [] : [{ place: p.group ?? p.subject, expired: wasAcknowledged(p, options).expired as NonNullable<Change["expired"]> }]));
       const last = own.reduce<(typeof own)[number] | undefined>((a, b) => (a === undefined || b.expired.expires > a.expired.expires ? b : a), undefined)?.expired;
       const same = own.filter((o) => o.expired.expires === last?.expires && o.expired.reason === last.reason);
-      if (last !== undefined) expired = same.length === places.length ? last : { ...last, places: [...new Set(same.map((o) => o.place))].sort(cmp) };
+      if (last !== undefined) expired = same.length === places.length ? last : { ...last, places: [...new Set(same.map((o) => o.place))].sort(byText) };
     }
     return { ...rest, ...shared, ...(same ? { details } : {}), ...(direct.size > 0 ? { usedBy } : {}), ...(expired !== undefined ? { expired } : {}) };
   });
@@ -417,15 +418,11 @@ function compareChanges(a: Change, b: Change): number {
   return (
     CLASS_ORDER[a.class] - CLASS_ORDER[b.class] ||
     Number(a.text !== undefined) - Number(b.text !== undefined) || // there can be many, and they aren't about the API itself
-    cmp(a.group ?? "", b.group ?? "") ||
-    cmp(a.subject, b.subject) ||
-    cmp(a.kind, b.kind) ||
-    cmp(a.message, b.message)
+    byText(a.group ?? "", b.group ?? "") ||
+    byText(a.subject, b.subject) ||
+    byText(a.kind, b.kind) ||
+    byText(a.message, b.message)
   );
-}
-
-function cmp(a: string, b: string): number {
-  return a < b ? -1 : a > b ? 1 : 0;
 }
 
 /** The same comparison with fewer changes. */

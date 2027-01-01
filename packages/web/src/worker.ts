@@ -75,7 +75,8 @@ function sessionNow(): Promise<Session> {
   return (session ??= loadedNow().then((apis) => openSession(apis, pathOf)));
 }
 
-scope.onmessage = async (event) => {
+scope.onmessage = (event) => void answer(event);
+async function answer(event: Parameters<NonNullable<typeof scope.onmessage>>[0]): Promise<void> {
   if ("fix" in event.data) {
     const { id, fix } = event.data;
     const edit = latest && fixEdit(latest, fix.issue, fix.fix);
@@ -142,6 +143,6 @@ scope.onmessage = async (event) => {
   } catch (err) {
     scope.postMessage({ id, ok: false, error: err instanceof Error ? (err.stack ?? err.message) : String(err) });
   }
-};
+}
 
 scope.postMessage({ ready: true, functions: Object.keys(RULE_FUNCTIONS) });

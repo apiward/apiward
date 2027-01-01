@@ -1,3 +1,4 @@
+import { byText } from "./order.ts";
 import type { ParseResult } from "./format.ts";
 import { withoutQuery } from "./host.ts";
 import type { Issue, Location } from "./issue.ts";
@@ -341,7 +342,7 @@ export function closest(word: string, known: Iterable<string>): string[] {
     best = d;
     out.push(k);
   }
-  return out.length <= 3 ? out.sort() : [];
+  return out.length <= 3 ? out.sort(byText) : [];
 }
 
 /**

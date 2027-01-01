@@ -1,3 +1,4 @@
+import { byText } from "./order.ts";
 import type { Position } from "./model.ts";
 import type { Trace } from "./trace.ts";
 
@@ -57,17 +58,13 @@ export const SEVERITY_ORDER: Record<Severity, number> = { error: 0, warn: 1, inf
 /** Deterministic order (NFR-DET-1): API → file → position → rule → message. */
 export function compareIssues(a: Issue, b: Issue): number {
   return (
-    cmp(a.api, b.api) ||
-    cmp(a.location.uri, b.location.uri) ||
+    byText(a.api, b.api) ||
+    byText(a.location.uri, b.location.uri) ||
     a.location.range.start.line - b.location.range.start.line ||
     a.location.range.start.column - b.location.range.start.column ||
-    cmp(a.ruleId, b.ruleId) ||
-    cmp(a.message, b.message)
+    byText(a.ruleId, b.ruleId) ||
+    byText(a.message, b.message)
   );
-}
-
-function cmp(a: string, b: string): number {
-  return a < b ? -1 : a > b ? 1 : 0;
 }
 
 /**
@@ -76,7 +73,7 @@ function cmp(a: string, b: string): number {
  * FNV-1a, 64-bit, hex: deterministic and dependency-free.
  */
 export function fingerprint(parts: readonly string[]): string {
-  return hex(parts.reduce(add, START));
+  return hex(parts.reduce((hash, part) => add(hash, part), START));
 }
 
 /** For many places in one API: what long pointers start with is only read once. */
@@ -95,7 +92,7 @@ export class Fingerprints {
       after.push(last.after[after.length] as Hash);
       at += BLOCK;
     }
-    let hash = after.at(-1) ?? before.reduce(add, START);
+    let hash = after.at(-1) ?? before.reduce((hash, part) => add(hash, part), START);
     for (; at + BLOCK <= pointer.length; at += BLOCK) after.push((hash = read(hash, pointer, at, at + BLOCK)));
     this.last.set(key, { pointer, after });
     return hex(add(separate(read(hash, pointer, at, pointer.length)), message));
@@ -110,7 +107,7 @@ interface Hash {
   readonly lo: number;
 }
 
-const START: Hash = { hi: 0xcbf29ce4 | 0, lo: 0x84222325 | 0 };
+const START: Hash = { hi: 0xcbf29ce4 - 2 ** 32, lo: 0x84222325 - 2 ** 32 };
 const add = (hash: Hash, part: string): Hash => separate(read(hash, part, 0, part.length));
 const separate = (hash: Hash): Hash => read(hash, "\u001f", 0, 1);
 const hex = ({ hi, lo }: Hash) => [hi, lo].map((half) => (half >>> 0).toString(16).padStart(8, "0")).join("");
@@ -123,7 +120,7 @@ function read({ hi, lo }: Hash, text: string, from: number, to: number): Hash {
     lo ^= text.charCodeAt(i);
     const t = (lo >>> 0) * 0x1b3;
     hi = (Math.imul(hi, 0x1b3) + Math.floor(t / 4294967296) + (lo << 8)) | 0;
-    lo = t | 0;
+    lo = Math.imul(lo, 0x1b3);
   }
   return { hi, lo };
 }

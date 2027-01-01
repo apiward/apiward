@@ -82,12 +82,14 @@ function parent(segments: Segment[], notes: string[]): void {
 /** Whether `test` finds its match outside quotes, parentheses and brackets. */
 function topLevel(text: string, test: (rest: string) => boolean): boolean {
   let depth = 0;
-  for (let i = 0; i < text.length; i++) {
+  let i = 0;
+  while (i < text.length) {
     const c = text[i] as string;
     if (c === "'") i = skip(text, i, c);
     else if (c === "(" || c === "[") depth++;
     else if (c === ")" || c === "]") depth--;
     else if (depth === 0 && test(text.slice(i))) return true;
+    i++;
   }
   return false;
 }
@@ -112,12 +114,17 @@ export function quote(s: string): string {
 /** Index of the `]` that closes the `[` at `open`, skipping strings and regular expressions. */
 function closing(s: string, open: number): number {
   let depth = 0;
-  for (let i = open; i < s.length; i++) {
+  /** The last one that isn't a space. After an operator, a "/" begins a regular expression. */
+  let before = "";
+  let i = open;
+  while (i < s.length) {
     const c = s[i] as string;
     if (c === "'" || c === '"') i = skip(s, i, c);
-    else if (c === "/" && /[(,=!&|]\s*$/.test(s.slice(open, i))) i = skipRegex(s, i);
+    else if (c === "/" && /[(,=!&|]/.test(before)) i = skipRegex(s, i);
     else if (c === "[") depth++;
     else if (c === "]" && --depth === 0) return i;
+    if (c.trim() !== "") before = c;
+    i++;
   }
   throw new Unsupported(`missing "]" in "${s}"`);
 }

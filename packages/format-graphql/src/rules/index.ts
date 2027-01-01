@@ -1,4 +1,4 @@
-import { closest, get, getEntry, type Fix, type Node, type Rule } from "@apiward/engine";
+import { byText, closest, get, getEntry, type Fix, type Node, type Rule } from "@apiward/engine";
 import { isNonNull, KIND_WORD, namedType, schemaModel as schemaModelOf, type DirectiveUse, type Field, type InputValue, type Loc, type SchemaModel, type TypeDef, type TypeKind } from "../model.ts";
 import { isSubtype, parseTypeRef } from "../typeref.ts";
 import { addArgument, addField, makeOptional, renames, replace } from "./fixes.ts";
@@ -352,7 +352,7 @@ const inputObjects = schemaRule(
       };
       const cycle = visit(t.name, new Set([t.name]));
       if (cycle !== undefined) {
-        const key = [...cycle].sort().join(",");
+        const key = [...cycle].sort(byText).join(",");
         if (!reported.has(key)) {
           reported.add(key);
           report(t.loc as Loc, `input ${t.name} requires itself through non-null fields (${cycle.join(" → ")}); make one of them nullable or a list`);
@@ -360,7 +360,7 @@ const inputObjects = schemaRule(
       }
       const defaults = defaultValueCycle(m, t);
       if (defaults !== undefined) {
-        const key = `defaults:${[...new Set(defaults)].sort().join(",")}`;
+        const key = `defaults:${[...new Set(defaults)].sort(byText).join(",")}`;
         if (!reported.has(key)) {
           reported.add(key);
           report(t.loc as Loc, `input ${t.name}: default values never stop expanding (${defaults.join(" → ")}); remove one of these defaults`);

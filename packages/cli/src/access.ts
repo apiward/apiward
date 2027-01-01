@@ -1,6 +1,6 @@
 /** `apiward access`: which credentials each operation asks for, and what changed since an earlier version. */
 import { createHash } from "node:crypto";
-import { visible, type AccessKind, type AccessOperation, type AccessRequirement, type ApiAccess, type ApiConfig, type ApiGraph, type ApiSpec, type FormatPack, type Host, type ProjectConfig } from "@apiward/engine";
+import { byText, visible, type AccessKind, type AccessOperation, type AccessRequirement, type ApiAccess, type ApiConfig, type ApiGraph, type ApiSpec, type FormatPack, type Host, type ProjectConfig } from "@apiward/engine";
 import { apisAtBase, findPrevious, goneApis, loadAtBase, pickPack, type GitRevisionHost } from "./diff.ts";
 
 export interface AccessChange {
@@ -107,7 +107,7 @@ const sameHeader = (about: string) => (about.startsWith("API key in header ") ? 
 /** What is needed, whatever the names of the schemes and the order are. */
 function meanings({ requirements, schemes }: ApiAccess): string[] {
   const ids = new Map(Object.entries(schemes).map(([name, scheme]) => [name, digest(scheme === null ? ["", name] : [sameHeader(scheme.about), ...scheme.addresses])]));
-  return requirements.map(({ access, ways }) => JSON.stringify([access, [...new Set(ways.map((way) => JSON.stringify(way.map(({ scheme, scopes }) => [ids.get(scheme), ...[...new Set(scopes)].sort()].join("\n")).sort())))].sort()]));
+  return requirements.map(({ access, ways }) => JSON.stringify([access, [...new Set(ways.map((way) => JSON.stringify(way.map(({ scheme, scopes }) => [ids.get(scheme), ...[...new Set(scopes)].sort(byText)].join("\n")).sort(byText))))].sort(byText)]));
 }
 
 export function compareAccess(before: ApiAccess, after: ApiAccess): AccessChange[] {
@@ -167,7 +167,7 @@ const cut = (text: string) => (text.length > LONGEST ? `${text.slice(0, LONGEST)
 function texts({ requirements, schemes }: ApiAccess): string[] {
   const names = new Map(Object.entries(schemes).map(([name, scheme]) => [name, cut(`${name} (${scheme?.about ?? "not described"})`)]));
   return requirements.map(({ access, ways }) => {
-    const either = ways.map((way) => way.map(({ scheme, scopes }) => `${names.get(scheme)}${scopes.length === 0 ? "" : `: ${[...scopes].sort().join(", ")}`}`).sort().join(" and ")).sort().join(", or ");
+    const either = ways.map((way) => way.map(({ scheme, scopes }) => `${names.get(scheme)}${scopes.length === 0 ? "" : `: ${[...scopes].sort(byText).join(", ")}`}`).sort(byText).join(" and ")).sort(byText).join(", or ");
     return access === "protected" ? either : access === "optional" ? `${OPEN.optional} ${either}` : OPEN[access];
   });
 }

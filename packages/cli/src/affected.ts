@@ -1,6 +1,6 @@
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { CONFIG_FILES, type Host, type ProjectConfig } from "@apiward/engine";
+import { byText, CONFIG_FILES, type Host, type ProjectConfig } from "@apiward/engine";
 import { loadGraph, pickPack, type GitRevisionHost } from "./diff.ts";
 import { LOCK_FILE } from "./packs.ts";
 import { host, packs, type View } from "./runner.ts";
@@ -48,7 +48,7 @@ export async function affectedApis(views: readonly View[], config: ProjectConfig
     const unchanged = async () => {
       if (spec.entry === undefined && !spec.files?.length) return false;
       for (const uri of spec.companions ?? []) await noting.readText(uri);
-      if (api?.files !== undefined && JSON.stringify(base.listFiles(config.root, api.files)) !== JSON.stringify([...(spec.files ?? [])].sort())) return false;
+      if (api?.files !== undefined && JSON.stringify(base.listFiles(config.root, api.files)) !== JSON.stringify([...(spec.files ?? [])].sort(byText))) return false;
       const pack = await pickPack(packs, noting, spec.format, spec.entry ?? spec.files?.[0]);
       if (pack === undefined) return false;
       await loadGraph(pack, noting, spec.entry, spec.files);

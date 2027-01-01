@@ -1,5 +1,5 @@
 /** Chooses what an operation answers: its examples, or data made from the schema. */
-import { encodePointer, isUnchecked, type Like, type MockAnswer, type MockForm, type MockIssue, type MockRequest, type SchemaError } from "@apiward/engine";
+import { byText, encodePointer, isUnchecked, type Like, type MockAnswer, type MockForm, type MockIssue, type MockRequest, type SchemaError } from "@apiward/engine";
 import { perSecond } from "../retry.ts";
 import { isJson } from "../rules/util.ts";
 import type { Family } from "../types.ts";
@@ -141,7 +141,7 @@ export class Responses {
 
   /** The status for a resource that was there before: 201 is only for new ones. */
   notNew(): number | undefined {
-    const code = [...this.all.keys()].filter((k) => /^2\d\d$/.test(k) && k !== "201").sort()[0];
+    const code = [...this.all.keys()].filter((k) => /^2\d\d$/.test(k) && k !== "201").sort(byText)[0];
     return code !== undefined ? Number(code) : this.all.has("2XX") ? 200 : undefined;
   }
 
@@ -224,7 +224,7 @@ export class Responses {
       return place === undefined ? undefined : { status, place };
     };
     if (code !== undefined) return get(String(code), code) ?? get(`${Math.floor(code / 100)}XX`, code) ?? get("default", code);
-    const codes = [...this.all.keys()].filter((k) => /^[2-5]\d\d$/.test(k)).sort();
+    const codes = [...this.all.keys()].filter((k) => /^[2-5]\d\d$/.test(k)).sort(byText);
     const good = codes.find((k) => k.startsWith("2"));
     if (good !== undefined) return get(good, Number(good));
     const [next] = codes;

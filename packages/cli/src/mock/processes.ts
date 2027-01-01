@@ -104,7 +104,7 @@ export class Running {
       });
       this.process.on("exit", ended);
     });
-    this.loaded.catch(() => undefined); // who asks for it gets it
+    void this.loaded.catch(() => undefined); // who asks for it gets it
     this.watch();
     this.send({ load: { name, text, seed: options.seed, invalidStatus: options.invalidStatus, ...(options.strict === true ? { strict: true } : {}) } });
   }

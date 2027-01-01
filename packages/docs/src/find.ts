@@ -143,7 +143,10 @@ export class Finder {
       });
       left -= unsearched * EACH;
       units.push({ of, lines: lines.join("\n").toLowerCase() });
-      if (performance.now() - since > PAUSE_AFTER) (await pause(), (since = performance.now()));
+      if (performance.now() - since > PAUSE_AFTER) {
+        await pause();
+        since = performance.now();
+      }
     };
     for (const index of this.docs.overview().operations.keys()) await add({ index });
     // It grows on the way

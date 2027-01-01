@@ -1,5 +1,4 @@
-import {
-  detailsOf,
+import { byText, detailsOf,
   DiffProblem,
   encodePointer,
   get,
@@ -14,8 +13,7 @@ import {
   type Document,
   type Located,
   type Node,
-  type RawChange,
-} from "@apiward/engine";
+  type RawChange, } from "@apiward/engine";
 import { isOpenApiGraph, isUnchecked, refDocumentUri, splitRef } from "../assemble.ts";
 import { DescriptionDiffer } from "./descriptions.ts";
 import { OPENAPI_CHANGE_KINDS } from "./kinds.ts";
@@ -1181,7 +1179,7 @@ class OpenApiDiff {
     const { group } = sides;
     const subject = `${opSubject} security ${k}`;
     const push = (kind: string, message: string) => this.push({ kind, direction: "input", message, subject, ...sides });
-    const written = (x: Scopes) => json([...x].map(([scheme, scopes]) => [scheme, [...scopes].sort()]).sort(([p], [q]) => (String(p) < String(q) ? -1 : 1)));
+    const written = (x: Scopes) => json([...x].map(([scheme, scopes]) => [scheme, [...scopes].sort(byText)]).sort(([p], [q]) => (String(p) < String(q) ? -1 : 1)));
     const m = matchBy(was, is, written);
     if (m.removed.length === 0 && m.added.length === 0) return;
     this.count(m.removed.length * is.length, "alternatives under security");

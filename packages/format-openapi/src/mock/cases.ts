@@ -656,8 +656,8 @@ const label = (p: Parameter) => `${p.in === "path" ? "Path parameter" : `${(KIND
 const requiredOf = (all: readonly Readonly<Record<string, unknown>>[]) => new Set(all.flatMap((p) => (Array.isArray(p["required"]) ? p["required"].filter((n) => typeof n === "string") : [])));
 
 function pick(all: readonly Readonly<Record<string, unknown>>[], key: string, choose: (...values: number[]) => number): number | undefined {
-  const values = all.map((p) => p[key]).filter((v) => typeof v === "number");
-  return values.length === 0 ? undefined : values.reduce((a, b) => choose(a, b));
+  const [first, ...others] = all.map((p) => p[key]).filter((v) => typeof v === "number");
+  return first === undefined ? undefined : others.reduce((a, b) => choose(a, b), first);
 }
 
 /** 0.1 + 0.2 is 0.3 here. */

@@ -4,7 +4,7 @@
  * A rule is either converted with the same meaning or listed with the reason it
  * wasn't; every converted rule has been compiled, so the pack always loads.
  */
-import { guide, compileRules, parseYaml, positionAt, reservedPrefix, resolveUri, toValue, type Document } from "@apiward/engine";
+import { byText, guide, compileRules, parseYaml, positionAt, reservedPrefix, resolveUri, toValue, type Document } from "@apiward/engine";
 import { ALIASES, BUILT_IN, type Severity } from "./builtin.ts";
 import { translatePath, Unsupported } from "./jsonpath.ts";
 
@@ -228,7 +228,7 @@ function convertRule(name: string, rule: Loaded, namespace: string, baseUri: str
   const formats = list(d["formats"]).map((f) => String(f).replace(/[._-]/g, ""));
   const openapi = formats.filter((f) => /^oas[23]/.test(f));
   if (formats.length > 0 && openapi.length === 0) throw new Unsupported(`for ${formats.join(", ")}, which Apiward doesn't check yet`);
-  let versions = [...new Set(openapi.map((f) => ({ oas2: "2.0", oas3: "3" })[f] ?? f.slice(3).split("").join(".")))].sort();
+  let versions = [...new Set(openapi.map((f) => ({ oas2: "2.0", oas3: "3" })[f] ?? f.slice(3).split("").join(".")))].sort(byText);
   if (versions.includes("2.0") && versions.includes("3")) versions = [];
   const family = versions.length === 1 && versions[0] === "2.0" ? 2 : 3;
 
@@ -277,9 +277,10 @@ function convertRule(name: string, rule: Loaded, namespace: string, baseUri: str
 
 /** Replace a leading `#Alias` with its paths. */
 function expand(given: string, aliases: Json, family: 2 | 3, inside: readonly string[]): string[] {
-  const m = /^#([A-Za-z][\w-]*)(.*)$/s.exec(given.trim());
-  if (m === null) return [given];
-  const [, name, rest] = m as unknown as [string, string, string];
+  const text = given.trim();
+  const name = /^#([A-Za-z][\w-]*)/.exec(text)?.[1];
+  if (name === undefined) return [given];
+  const rest = text.slice(name.length + 1);
   if (inside.includes(name)) throw new Unsupported(`alias #${name} refers to itself`);
   let target = aliases[name];
   if (target === undefined) throw new Unsupported(`unknown alias #${name}`);

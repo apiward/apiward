@@ -181,7 +181,7 @@ const filesIn = (example: string) => `
 <p><a href="../playground/?sample=${sampleOf(example)}">Open them in the playground</a> to change them and see what happens, without installing anything.</p>
 ${filesOf(example).map((f) => `<h3>${esc(f)}</h3>\n<pre><code>${esc(readFileSync(new URL(`examples/${example}/${f}`, ROOT), "utf8").replace(/\r\n/g, "\n"))}</code></pre>`).join("\n")}`;
 
-const shortened = (text: string) => (text.length <= 160 ? text : `${text.slice(0, 160).replace(/\s+\S*$/, "")} …`);
+const shortened = (text: string) => (text.length <= 160 ? text : `${text.slice(0, 160).replace(/(?<!\s)\s+\S*$/, "")} …`);
 
 /** File name → HTML. `files` is the folder with manual.css and the pictures, from the folder of the pages. */
 export function guidePages(files: string, version: string): Map<string, string> {

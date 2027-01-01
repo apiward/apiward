@@ -14,7 +14,7 @@ export const errorHasCode = rule(
   "An agent decides by the error what to do next: correct the request, wait, or ask. A text for people can change at any time, and a status such as 409 has several reasons.",
   "Describe a property `code` with a fixed value for each reason, or a `type` as in RFC 9457 that isn't always `about:blank`. A required property with another name counts too, if it lists its values with `enum` or `const`.",
   (api) => {
-    const isFixed = asker(api, ({ node }) => fixed(node).some(isString));
+    const isFixed = asker(api, ({ node }) => fixed(node).some((node) => isString(node)));
     // A value that is the same for every error says nothing
     const says = asker(api, ({ node }) => fixed(node).some((v) => isString(v) && !/^(?:errors?|fail(?:ed|ure)?|success(?:ful)?|succeeded|ok|about:blank)$/i.test(v.value)));
     const isBlank = asker(api, ({ node }) => fixed(node).length === 1 && text(fixed(node)[0]) === "about:blank");

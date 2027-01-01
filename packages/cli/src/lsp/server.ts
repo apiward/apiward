@@ -555,7 +555,7 @@ export class Server {
 
   private async hover(clientUri: string, position: LspPosition): Promise<unknown> {
     const path = normalize(clientUri);
-    if (path !== undefined && /\/\.apiward(\.(ya?ml|json)$|\/)|\/apiward-pack\.yaml$/.test(path)) {
+    if (path !== undefined && /\/\.apiward(\.(ya?ml|json)$|\/)|(?:\/apiward-pack\.yaml$)/.test(path)) {
       const doc = this.parsed(clientUri);
       const word = doc && wordAt(doc.root, offsetAt(doc.text, position));
       const rule = word && this.rules.get(word.text);

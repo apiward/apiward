@@ -20,7 +20,7 @@ const SAYS_OTHER_UNIT = /^\W*(?:the |an? )?(?:total )?(?:point|complexity) (?:co
 const NAMES_OTHER = new Set(["space", "storage", "bytes", "keep", "count", "number", "quantity", "token", "tokens", "days", "hours", "minutes", "seconds"]);
 
 /** "The ID of the price object", or "Only those with this price ID" */
-const SAYS_ID = /^\W*(?:the |an? |its )?(?:unique )?(?:ids?|identifiers?|uuid)\b|\b(?:ids?|identifiers?) (?:of|for) (?:the|an?|this|its)\b|\b(?:price|cost|fee|balance|amount)(?: object)?(?:'s)? (?:ids?|identifiers?)\b/i;
+const SAYS_ID = /(?:^\W*(?:the |an? |its )?(?:unique )?(?:ids?|identifiers?|uuid)\b)|\b(?:ids?|identifiers?) (?:of|for) (?:the|an?|this|its)\b|\b(?:price|cost|fee|balance|amount)(?: object)?(?:'s)? (?:ids?|identifiers?)\b/i;
 
 /** Whether a field with this name holds an amount of money: `unitPriceNet`, and not `price_id`. */
 export function isMoneyName(name: string): boolean {

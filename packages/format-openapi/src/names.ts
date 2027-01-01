@@ -1,5 +1,5 @@
 /** The properties, parameters and headers of an API with their types, for `apiward dictionary`. */
-import { get, isArray, isObject, isString, keysTo, type ApiGraph, type ApiNames, type Document, type NamedValue, type NamePlace, type Node, type Step, type Target } from "@apiward/engine";
+import { byText, get, isArray, isObject, isString, keysTo, type ApiGraph, type ApiNames, type Document, type NamedValue, type NamePlace, type Node, type Step, type Target } from "@apiward/engine";
 import { isMappedFile, isUnchecked, splitRef } from "./assemble.ts";
 import { placeOf, type Family } from "./types.ts";
 import { walkParts } from "./walk.ts";
@@ -160,7 +160,7 @@ export function namesOf(graph: ApiGraph, family: Family, version: string): ApiNa
 }
 
 const typeOf = (node: Node): string => (node.kind !== "scalar" ? node.kind : node.value === null ? "null" : typeof node.value === "number" ? (Number.isInteger(node.value) ? "integer" : "number") : typeof node.value);
-const unique = (types: readonly string[]) => [...new Set(types)].filter((t) => t !== "null").sort();
+const unique = (types: readonly string[]) => [...new Set(types)].filter((t) => t !== "null").sort(byText);
 /** The types that fit two schemas at once. Undefined: anything. If nothing fits, another rule says so. */
 function both(a: readonly string[] | undefined, b: readonly string[] | undefined): readonly string[] | undefined {
   if (a === undefined || b === undefined) return a ?? b;
