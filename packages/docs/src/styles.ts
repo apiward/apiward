@@ -130,6 +130,12 @@ h1:focus-visible { outline: none; }
 .op > :last-child { overflow-wrap: anywhere; }
 .op.old > :last-child { text-decoration: line-through; color: var(--muted); }
 .op.first { display: block; }
+.nav-list > .all { margin: 2px 6px 6px; }
+div.all { display: flex; gap: 8px; align-items: center; margin: 10px 0; }
+div.all[hidden] { display: none; }
+.place { display: block; margin-top: 2px; font-size: 12px; font-weight: 400; overflow-wrap: anywhere; }
+.inside .section:first-child { margin-top: 10px; }
+::highlight(apiward-found) { background: var(--mark, #ffe08a); color: #1b1d21; }
 .verb { font: 700 10px var(--mono); text-align: end; color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
 .verb.GET, .verb.HEAD, .verb.QUERY { color: var(--ok); }
 .verb.POST { color: var(--info); }

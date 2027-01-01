@@ -1,5 +1,6 @@
 /** The documentation and the mocks of loaded descriptions. No server: each request is answered here. */
 import { collectionOf, type CollectionFile, type CollectionKind } from "./collection.ts";
+import { Finder, type DocsFound } from "./find.ts";
 import { ApiTooLarge, at, decodePointer, markOf, positionAt, type ApiDocs, type ApiGraph, type ApiMock, type DocsOverview, type FormatPack, type MockAnswer, type MockBody, type MockField, type MockForm, type MockPart, type MockRequest } from "@apiward/engine";
 
 export interface MockedApi {
@@ -70,6 +71,8 @@ export interface Session {
   /** The operation that is written at a line, or the first one of the path there. */
   at(path: string, line: number): { readonly api: string; readonly operation: string } | undefined;
   form(api: string, operation: number): MockForm | undefined;
+  /** Text inside the operations. */
+  find(api: string, text: string): Promise<DocsFound>;
   /** The operations as a file for another tool. */
   collection(api: string, kind: CollectionKind): CollectionFile | undefined;
   /** What would be sent. */
@@ -119,6 +122,7 @@ export function openSession(apis: readonly SessionApi[], pathOf: (uri: string) =
       out.push({ id, base: mock.bases[0] ?? "", operations: mock.operations.map(({ method, path, about }) => ({ method, path, ...(about !== undefined ? { about } : {}) })) });
     }
   }
+  const finders = new Map<string, Finder>();
   /** Why there is no documentation. */
   const failed = new Map<string, string>();
   const docsOf = (id: string): ApiDocs | undefined => {
@@ -162,6 +166,13 @@ export function openSession(apis: readonly SessionApi[], pathOf: (uri: string) =
         if (best !== undefined) return { api: best.api, operation: best.operation };
       }
       return undefined;
+    },
+    async find(api, text) {
+      const docs = docsOf(api);
+      if (docs === undefined) return { hits: [], more: 0, partial: false };
+      let finder = finders.get(api);
+      if (finder === undefined) finders.set(api, (finder = new Finder(docs)));
+      return finder.find(text);
     },
     collection(api, kind) {
       const [docs, mock] = [docsOf(api), mocks.get(api)];
