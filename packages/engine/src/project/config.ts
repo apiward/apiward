@@ -1,4 +1,5 @@
-import { fitsName, type AccessClass } from "../access-policy.ts";
+import type { AccessClass } from "../access-policy.ts";
+import { fitsName } from "../operation-filter.ts";
 import { resolveUri } from "../host.ts";
 import { at, positionAt, toValue, type Document, type Node, type Position, type PointerSegment } from "../model.ts";
 import { readsCompanions, type ApiSpec, type CheckOptions } from "../engine.ts";

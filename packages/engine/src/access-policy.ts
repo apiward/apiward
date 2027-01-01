@@ -4,18 +4,15 @@ import type { AccessRequirement, AccessWay } from "./access.ts";
 import type { FormatPack } from "./format.ts";
 import { fingerprint } from "./issue.ts";
 import { at, getEntry, type PointerSegment } from "./model.ts";
+import { selectOperations, type OperationFilter } from "./operation-filter.ts";
 import type { Rule, RuleMeta } from "./rules.ts";
 
 /** One of these ways, as in the `security` of OpenAPI: schemes with their scopes, all of them together. */
 type Way = Readonly<Record<string, readonly string[]>>;
 
 /** Operations that have to fulfil the same. Each filter that is there has to fit. */
-export interface AccessClass {
+export interface AccessClass extends OperationFilter {
   readonly name: string;
-  readonly apis?: readonly string[];
-  readonly paths?: readonly string[];
-  readonly methods?: readonly string[];
-  readonly tags?: readonly string[];
   /** `nothing`: it may be public. */
   readonly needs: "nothing" | "credentials" | readonly Way[];
 }
@@ -31,14 +28,13 @@ export const ACCESS_POLICY: RuleMeta = {
 };
 
 export function accessPolicy(classes: readonly AccessClass[], read: FormatPack["access"]): Rule {
-  const all = classes.map((c) => ({ ...c, paths: c.paths?.map(segmentsOf), methods: c.methods && new Set(c.methods.map((m) => m.toUpperCase())), tags: c.tags && new Set(c.tags) }));
   return {
     meta: ACCESS_POLICY,
     create: (ctx) => ({
       visit: {},
       end: () => {
         const { graph } = ctx;
-        const mine = all.filter((c) => c.apis === undefined || c.apis.some((pattern) => fitsName(pattern, ctx.api.id)));
+        const select = selectOperations(classes, ctx.api.id);
         // A place without operations below it: a waiver for it must not be one for them
         const whole = [getEntry(graph.entry?.root, "swagger") === undefined ? "openapi" : "swagger"];
         let left = MOST_REPORTED;
@@ -55,31 +51,15 @@ export function accessPolicy(classes: readonly AccessClass[], read: FormatPack["
           if (node === undefined || pointer.length === 0) ctx.reportAt(doc, [], doc.root, message);
           else ctx.reportAt(doc, pointer.slice(0, -1), node, message, String(pointer.at(-1)));
         };
-        const known = new Map<readonly string[], ReadonlySet<AccessClass["name"]>>();
-        /** The classes that one of the tags fits. Thousands of operations can share a long list. */
-        const byTags = (tags: readonly string[]) => {
-          const found = known.get(tags) ?? new Set(mine.filter((c) => c.tags !== undefined && tags.some((t) => c.tags?.has(t))).map((c) => c.name));
-          known.set(tags, found);
-          return found;
-        };
-        // Thousands of operations can have the same long path
-        let last: { readonly path: string; readonly name: string; readonly classes: typeof mine } | undefined;
-        const placeOf = (path: string) => {
-          if (last?.path !== path) {
-            const segments = segmentsOf(path);
-            last = { path, name: path.length > MOST_TEXT ? `${cut(path)} (${fingerprint([path])})` : path, classes: mine.filter((c) => c.paths === undefined || c.paths.some((p) => wild(p, segments, "**", fitsName))) };
-          }
-          return last;
-        };
         const problems = new Map<string, string | undefined>(); // thousands of operations can have the same long requirement
         read?.(graph, ctx.api.version, {
           operation({ method, path, requirement }, required, place) {
-            const { name, classes } = placeOf(path);
+            const { name, filters } = select.path(path);
             // Several paths can share an operation, and what one of them may do the other may not
             const [root, own] = place.pointer;
             const isShared = place.uri !== graph.entry?.uri || root !== "paths" || own !== path;
             const [uri, pointer] = isShared ? [graph.entry?.uri ?? "", ["paths", path]] : [place.uri, place.pointer];
-            const found = classes.find((c) => (c.methods === undefined || c.methods.has(method.toUpperCase())) && (c.tags === undefined || byTags(place.tags).has(c.name)));
+            const found = filters.find((c) => select.fits(c, method, place.tags));
             if (found === undefined) return report(uri, pointer, `${method} ${name} fits no class of the access policy`);
             const key = `${requirement} ${found.name}`;
             if (!problems.has(key)) problems.set(key, problemOf(found.needs, required));
@@ -89,8 +69,8 @@ export function accessPolicy(classes: readonly AccessClass[], read: FormatPack["
           unlisted: (problem, path, methods) => {
             // It doesn't matter what they ask for if each class that they can be in lets them be public
             const mayBePublic = (method?: string): boolean => {
-              for (const c of path === undefined ? mine : placeOf(path).classes) {
-                if (method !== undefined && c.methods?.has(method.toUpperCase()) === false) continue;
+              for (const c of path === undefined ? select.filters : select.path(path).filters) {
+                if (method !== undefined && c.methods?.some((m) => m.toUpperCase() === method.toUpperCase()) === false) continue;
                 if (c.needs !== "nothing") return false;
                 const isSure = (c.methods === undefined || method !== undefined) && (c.paths === undefined || path !== undefined) && c.tags === undefined;
                 if (isSure) return true;
@@ -135,20 +115,3 @@ const MOST_REPORTED = 5_000_000;
 const cut = (text: string) => (text.length > MOST_TEXT ? `${text.slice(0, MOST_TEXT)}…` : text);
 const wayText = (way: readonly (readonly [string, readonly string[]])[]) => way.map(([name, scopes]) => (scopes.length > 0 ? `${name} (${[...scopes].sort().join(", ")})` : name)).sort().join(" and ");
 const needsText = (needs: AccessClass["needs"]) => (typeof needs === "string" ? needs : cut(needs.map((n) => wayText(Object.entries(n))).join(", or ")));
-
-/** `/orders/{id}` as `["orders", "{}"]`: parameters can have any name. */
-const segmentsOf = (path: string): string[] => path.replace(/^\//, "").split("/").map((s) => s.replace(/\{[^{}]*\}/g, "{}"));
-/** `*` stands for any text. */
-export const fitsName = (pattern: string, name: string): boolean => wild([...pattern], [...name], "*", (a, b) => a === b);
-
-/** Whether a pattern fits, in which `any` stands for any number of items. Without a way back to an earlier one, so it takes no longer than both lengths multiplied. */
-function wild(pattern: readonly string[], items: readonly string[], any: string, same: (pattern: string, item: string) => boolean): boolean {
-  let [p, i, last, from] = [0, 0, -1, 0];
-  while (i < items.length) {
-    if (pattern[p] === any) [last, from] = [p++, i];
-    else if (p < pattern.length && same(pattern[p] as string, items[i] as string)) [p, i] = [p + 1, i + 1];
-    else if (last >= 0) [p, i] = [last + 1, ++from];
-    else return false;
-  }
-  return pattern.slice(p).every((x) => x === any);
-}
