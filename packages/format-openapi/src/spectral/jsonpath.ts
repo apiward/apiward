@@ -158,7 +158,7 @@ function bracket(inner: string): Selector[] {
   const out: Selector[] = [];
   let rest = t;
   while (rest !== "") {
-    const m = /^(?:'((?:[^'\\]|\\.)*)'|"((?:[^"\\]|\\.)*)"|([^,'"]+))\s*(?:,\s*|$)/.exec(rest);
+    const m = /^(?:(?:'((?:[^'\\]|\\.)*)'|"((?:[^"\\]|\\.)*)")\s*|([^,'"]+))(?:,\s*|$)/.exec(rest);
     if (m === null) throw new Unsupported(`can't read "[${inner}]"`);
     const quoted = m[1] ?? m[2];
     const bare = m[3]?.trim();

@@ -163,7 +163,7 @@ export function normalizeTemplate(template: string): string {
 }
 
 function templateParams(template: string): string[] {
-  return [...template.matchAll(/\{([^}]*)\}/g)].map((m) => m[1] ?? "");
+  return [...template.matchAll(/\{([^{}]*)\}/g)].map((m) => m[1] ?? "");
 }
 
 const sizeOfNode = (n: Node | undefined): number => (n?.kind === "object" ? n.entries.length : n?.kind === "array" ? n.items.length : 0);

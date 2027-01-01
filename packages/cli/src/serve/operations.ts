@@ -175,7 +175,7 @@ export function rulesFor(service: Service, api: string | undefined, wanted: stri
 // Input
 
 const uriOf = (path: string) => new URL(path.split("/").map(encodeURIComponent).join("/"), ROOT).href;
-const DEFINITION = /^\s*(?:extend\s+)?(?:type|schema|interface|enum|input|scalar|union|directive)\b[^:]*$/m;
+export const DEFINITION = /^[^\S\r\n\u2028\u2029]*(?:extend\s+)?(?:type|schema|interface|enum|input|scalar|union|directive)\b[^:]*$/m;
 
 function readFiles(files: unknown, field: string, shape: string): Record<string, string> {
   if (files === undefined || files === null) throw bad("MISSING_FIELD", `"files" is missing in "${field}"; ${shape}`);

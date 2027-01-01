@@ -1,3 +1,4 @@
+import { normalizeTemplate } from "../diff/catalog.ts";
 import { get, getEntry, isArray, isObject, isString, type Document, type Node, type Rule } from "@apiward/engine";
 import { mediaTypeName } from "../rules/util.ts";
 import { hasText, recommendedMeta } from "./meta.ts";
@@ -343,7 +344,7 @@ export const mediaTypeSchema: Rule = {
 };
 
 function normalizePath(path: string): string {
-  return path.replace(/\{[^}]*\}/g, "{}").replace(/(.)\/+$/, "$1");
+  return normalizeTemplate(path).replace(/(?<=[^/])\/+$|(?<=^\/)\/+$/, "");
 }
 
 export const pathTrailingSlash: Rule = {
@@ -386,7 +387,7 @@ export const pathDuplicate: Rule = {
           const first = seen.get(norm);
           if (first === undefined) seen.set(norm, key);
           // Differing only in parameter names is a spec violation (oas*/path-templates-unique); don't report it twice.
-          else if (key.replace(/\{[^}]*\}/g, "{}") === first.replace(/\{[^}]*\}/g, "{}")) continue;
+          else if (normalizeTemplate(key) === normalizeTemplate(first)) continue;
           else ctx.report(visit, { message: `Path "${key}" matches the same requests as "${first}"`, onKey: key });
         }
       },
