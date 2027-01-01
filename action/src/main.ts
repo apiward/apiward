@@ -8,6 +8,7 @@ import { resolveBase, type PullEvent } from "./base.ts";
 import { npmCommand } from "./npm.ts";
 import { GitHub, GitHubError } from "./github.ts";
 import { annotations, command, renderReport, sarifForCodeScanning, toolErrors, totals, worthCommenting, type CheckReport, type DiffReport, type ReportInput } from "./report.ts";
+import { program } from "../../packages/cli/src/programs.ts";
 
 const env = (name: string): string => process.env[name] ?? "";
 const log = (line: string) => process.stdout.write(`${line}\n`);
@@ -82,7 +83,7 @@ async function main(): Promise<number> {
   const github = new GitHub({ token, repository: env("GITHUB_REPOSITORY"), apiUrl, graphqlUrl: env("GITHUB_GRAPHQL_URL") || `${apiUrl}/graphql` });
   const temp = mkdtempSync(join(env("RUNNER_TEMP") || "/tmp", "apiward-"));
 
-  const git = (...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+  const git = (...args: string[]) => execFileSync(program("git"), args, { cwd, encoding: "utf8" }).trim();
   // Git gives the root with links resolved, and on Windows long names (RUNNER~1 is runneradmin). Use the folder as it was given.
   const prefix = git("rev-parse", "--show-prefix").replace(/\/$/, "");
   const here = resolve(cwd);

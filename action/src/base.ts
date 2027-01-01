@@ -1,5 +1,6 @@
 /** Finds the commit to compare with, and makes sure it's in the local clone. */
 import { execFileSync } from "node:child_process";
+import { program } from "../../packages/cli/src/programs.ts";
 
 export interface PullEvent {
   readonly pull_request?: { readonly number: number; readonly base: { readonly sha: string }; readonly head: { readonly sha: string } };
@@ -60,7 +61,7 @@ export async function resolveBase(o: BaseOptions): Promise<string | undefined> {
 }
 
 function git(cwd: string, ...args: string[]): string {
-  return execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  return execFileSync(program("git"), args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
 }
 
 function commit(cwd: string, rev: string): string | undefined {
@@ -76,7 +77,7 @@ function fetchRef(o: BaseOptions, ref: string): void {
   const shallow = git(o.cwd, "rev-parse", "--is-shallow-repository").trim() === "true";
   const args = ["fetch", "--quiet", "--no-tags", ...(shallow ? ["--depth=1"] : []), "--end-of-options", "origin", ref];
   const run = (env: NodeJS.ProcessEnv) =>
-    execFileSync("git", args, { cwd: o.cwd, stdio: ["ignore", "ignore", "pipe"], env: { ...process.env, GIT_TERMINAL_PROMPT: "0", ...env } });
+    execFileSync(program("git"), args, { cwd: o.cwd, stdio: ["ignore", "ignore", "pipe"], env: { ...process.env, GIT_TERMINAL_PROMPT: "0", ...env } });
   try {
     run({});
   } catch (first) {

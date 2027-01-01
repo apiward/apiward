@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { program } from "./programs.ts";
 
 /** Which commit the editor compares with. */
 
@@ -8,7 +9,7 @@ const run = promisify(execFile);
 /** How git ended, and what it wrote. Throws when it couldn't run to its end, which says nothing about the repository. */
 async function ask(cwd: string, ...args: string[]): Promise<{ readonly code: number; readonly out: string }> {
   try {
-    return { code: 0, out: (await run("git", args, { cwd, encoding: "utf8", windowsHide: true, maxBuffer: 1 << 26 })).stdout.trim() };
+    return { code: 0, out: (await run(program("git"), args, { cwd, encoding: "utf8", windowsHide: true, maxBuffer: 1 << 26 })).stdout.trim() };
   } catch (err) {
     const { code } = err as { code?: unknown };
     if (typeof code === "number") return { code, out: "" };

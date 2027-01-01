@@ -1,5 +1,6 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import type { Socket } from "node:net";
+import { program } from "./programs.ts";
 
 interface Request {
   readonly resolve: (text: string | undefined) => void;
@@ -48,7 +49,7 @@ export class GitFiles {
 
   private start(): ChildProcessWithoutNullStreams {
     if (this.child !== undefined) return this.child;
-    const child = spawn("git", ["cat-file", "--batch"], { cwd: this.cwd, stdio: "pipe" });
+    const child = spawn(program("git"), ["cat-file", "--batch"], { cwd: this.cwd, stdio: "pipe" });
     this.child = child;
     const failed = () => {
       if (this.child !== child) return;

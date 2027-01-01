@@ -31,6 +31,13 @@ describe("reading files of a revision", () => {
     rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   });
 
+  it("takes every way to name a revision, and nothing else", () => {
+    git("tag", "-a", "-m", "one", "v1");
+    const head = git("rev-parse", "HEAD").toString().trim();
+    for (const rev of ["HEAD", "v1", head, head.slice(0, 10), "HEAD@{0}", "HEAD^{/first}"]) assert.equal(opened(new GitRevisionHost(rev, dir)).commit, head, rev);
+    for (const rev of ["", "nowhere", "HEAD:big.txt", "--help", "--output=x", "HEAD\nHEAD", "HEAD^{commit}\nx"]) assert.throws(() => new GitRevisionHost(rev, dir), /is not a git revision here/, rev);
+  });
+
   it("gives each file its own text, read together or one after the other", async () => {
     const host = opened(new GitRevisionHost("HEAD", dir));
     const texts = await Promise.all([host.readText(uri("big.txt")), ...Array.from({ length: 300 }, (_, i) => host.readText(uri(`many/${i}.yaml`))), host.readText(uri("empty.txt"))]);
