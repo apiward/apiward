@@ -41,6 +41,22 @@ describe("documentation of an API", () => {
     assert.equal(inBody?.[3]?.schema.properties?.[0]?.schema.about, "P");
   });
 
+  it("has meanings before titles, for empty descriptions, and in very large schemas", async () => {
+    const uri = "file:///api.json";
+    const about = async (limit: object, parameter: object, more = 0) => {
+      const properties = { limit, ...Object.fromEntries(Array.from({ length: more }, (_, i) => [`p${i}`, { type: "string" }])) };
+      const get = { parameters: [{ name: "limit", in: "query", ...parameter }], responses: { 200: { description: "OK", content: { "application/json": { schema: { properties } } } } } };
+      const graph = await openapiPack.assemble(uri, new MemoryHost({ [uri]: JSON.stringify({ openapi: "3.1.0", info, paths: { "/a": { get } } }) }));
+      const o = openapiPack.docs?.(graph, "3.1.0", [["property", "limit", "P"], ["query", "limit", "Q"]]).operation(0);
+      return [o?.responses[0]?.media[0]?.schema?.properties?.[0]?.schema.about, o?.parameters[0]?.about];
+    };
+    assert.deepEqual(await about({ title: "Limit" }, { schema: { title: "Limit" } }), ["P", "Q"]);
+    assert.deepEqual(await about({ description: " " }, { description: "", schema: {} }), ["P", "Q"]);
+    assert.deepEqual(await about({ title: "Limit", description: "Mine" }, { description: "", schema: { title: "Limit", description: "Mine" } }), ["Mine", "Mine"]);
+    assert.deepEqual(await about({ type: "integer" }, {}, 2000), ["P", "Q"]);
+    assert.deepEqual(await about({ description: "Opens with it" }, {}, 2000), [undefined, "Q"]);
+  });
+
   it("shows what only counts in some cases, and where a $dynamicRef leads", async () => {
     const a = { properties: { a: { type: "string" } } };
     const some = await shown({ type: "object", if: a, then: a, else: a, dependentSchemas: { card: a } });

@@ -5,7 +5,7 @@ import { flag, isObj, Places, serverUrl, step, text, written, type Place } from 
 import { RequestCheck, strings } from "../mock/request.ts";
 import { requirementsOf, schemeOf } from "../mock/security.ts";
 import { placeOf, type Family } from "../types.ts";
-import { SchemaDocs } from "./schema.ts";
+import { isText, SchemaDocs } from "./schema.ts";
 
 export function docsOpenApi(graph: ApiGraph, family: Family, version: string, meanings: readonly Meaning[] = []): ApiDocs {
   return new Docs(new Places(graph, family), family, version, meanings);
@@ -200,8 +200,9 @@ class Docs implements ApiDocs {
     // In Swagger 2.0, a parameter or header is its own schema, and its description isn't told twice
     const content = this.places.entries(place, "content")[0]?.[1];
     const schema = step(place, "schema") ?? (content && step(content, "schema")) ?? (this.family === "2.0" ? place : undefined);
-    const { about: _, ...shown } = schema === undefined ? { type: "any", facts: [], about: undefined } : this.schemas.show(schema);
-    const about = text(place, "description") ?? _ ?? this.meanings.get(meaningKey(placeOf(where), name));
+    const { about: inSchema, ...shown } = schema === undefined ? { type: "any", facts: [], about: undefined } : this.schemas.show(schema);
+    const own = text(place, "description");
+    const about = (isText(own) ? own : undefined) ?? (schema && this.schemas.description(schema)) ?? this.meanings.get(meaningKey(placeOf(where), name)) ?? inSchema;
     const example = isObj(place.value) && place.value["example"] !== undefined ? { example: plain(place.value["example"]) } : {};
     return { name, in: where, required: flag(place, "required") || where === "path", deprecated: flag(place, "deprecated"), ...optional("about", about), schema: { ...shown, ...example } };
   }

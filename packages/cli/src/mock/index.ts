@@ -156,6 +156,12 @@ async function loadApis(command: MockCommand, inputs: Inputs, cwd: string, drops
   // Files alone need no config, so a mistake in one is no problem for them
   const files = command.names.map((name) => ({ name, path: resolve(cwd, name) }));
   const config = command.config === undefined || (files.length > 0 && files.every((f) => /[./\\]/.test(f.name) && existsSync(f.path))) ? undefined : await readConfig(command.config);
+  // For them it only has the meanings of names
+  const project = config ?? (command.docs === true && command.config !== undefined ? await readConfig(command.config).catch((err: unknown) => {
+    if (!(err instanceof ConfigProblem)) throw err;
+    notes.push(`${displayPath(pathToFileURL(command.config as string).href, cwd)} has a mistake, so the documentation has no meanings from a data dictionary; apiward check shows why`);
+    return undefined;
+  }) : undefined);
   let sources: Source[];
   if (files.length === 0) {
     if (config === undefined) throw new MockProblem("no .apiward.yaml found; name a file, such as: apiward mock openapi.yaml");
@@ -187,9 +193,9 @@ async function loadApis(command: MockCommand, inputs: Inputs, cwd: string, drops
   }
   if (apis.length === 0) throw new MockProblem(["there is no API to mock", ...notes].join("\n  "));
   drops.verify(apis);
-  if (command.docs !== true || config?.dictionary === undefined) return { apis, notes };
-  const { text } = await readOptional(host, config.dictionary, config.root);
-  const { dictionary } = text === undefined ? {} : loadDictionary(text, config.dictionary);
+  if (command.docs !== true || project?.dictionary === undefined) return { apis, notes };
+  const { text } = await readOptional(host, project.dictionary, project.root);
+  const { dictionary } = text === undefined ? {} : loadDictionary(text, project.dictionary);
   if (dictionary !== undefined) return { apis, notes, dictionary };
-  return { apis, notes: [...notes, `${displayPath(config.dictionary, cwd)} ${text === undefined ? "can't be read" : "has a mistake"}, so the documentation has no meanings from it; apiward check shows why`] };
+  return { apis, notes: [...notes, `${displayPath(project.dictionary, cwd)} ${text === undefined ? "can't be read" : "has a mistake"}, so the documentation has no meanings from it; apiward check shows why`] };
 }

@@ -68,6 +68,10 @@ describe("--docs", { concurrency: 3 }, () => {
     const dictionary = "terms:\n  customerID: { means: Who buys }\n  secretPlan: { means: Not out yet }\n";
     const m = await start(["mock", "--docs"], { ...files, "d.yaml": dictionary });
     assert.deepEqual(((await m.apis()) as { meanings?: unknown }[]).map((a) => a.meanings), [[["property", "customerID", "Who buys"]], undefined]);
+    const file = await start(["mock", "a.yaml", "--docs"], { ...files, "d.yaml": dictionary });
+    assert.deepEqual(((await file.apis()) as { meanings?: unknown }[]).map((a) => a.meanings), [[["property", "customerID", "Who buys"]]], "a file of the project");
+    const broken = await start(["mock", "a.yaml", "--docs"], { ...files, ".apiward.yaml": "apis: 1\n" });
+    assert.match(broken.output(), /\.apiward\.yaml has a mistake, so the documentation has no meanings/);
     // With a mistake there, the mock still works
     const wrong = await start(["mock", "--docs"], { ...files, "d.yaml": "terms: 1\n" });
     assert.match(wrong.output(), /d\.yaml has a mistake, so the documentation has no meanings from it; apiward check shows why/);

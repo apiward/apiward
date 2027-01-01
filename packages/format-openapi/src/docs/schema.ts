@@ -186,14 +186,19 @@ export class SchemaDocs {
     // Very many of them: each is there, and opens on its own
     const show = (place: Place): DocsSchema => (many ? { type: this.typeOf(place, 0), facts: [], ...this.named(place), ...this.key(place) } : this.view(place, depth + 1));
     return {
-      ...(properties.size > 0 ? { properties: [...properties].map(([name, place]) => ({ name, required: required.has(name), schema: many ? show(place) : this.explained(name, show(place)) })) } : {}),
+      ...(properties.size > 0 ? { properties: [...properties].map(([name, place]) => ({ name, required: required.has(name), schema: this.explained(name, place, show(place)) })) } : {}),
       ...(choices.length > 0 ? { variants: choices.map(({ how, list }) => ({ how, list: list.map(show) })) } : {}),
     };
   }
 
-  private explained(name: string, schema: DocsSchema): DocsSchema {
-    const means = schema.about === undefined ? this.meanings.get(name) : undefined;
-    return means === undefined ? schema : { ...schema, about: means };
+  /** A title is often only the name again, so the meaning goes before it. */
+  private explained(name: string, place: Place, schema: DocsSchema): DocsSchema {
+    const means = this.meanings.get(name);
+    return means === undefined || this.description(place) !== undefined ? schema : { ...schema, about: means };
+  }
+
+  description(schema: Place): string | undefined {
+    return this.partsOf(schema).parts.map((p) => p.value["description"]).find(isText);
   }
 
   private named(place: Place): Pick<DocsSchema, "from"> {
@@ -286,7 +291,7 @@ function firstItems(parts: readonly Part[]): Place[] | undefined {
   return list && (list.value as unknown[]).map((_, i) => step(list, i) as Place);
 }
 
-const isText = (v: unknown): v is string => typeof v === "string" && v !== "";
+export const isText = (v: unknown): v is string => typeof v === "string" && v.trim() !== "";
 const json = (v: unknown) => (JSON.stringify(v) ?? "").slice(0, LONGEST);
 
 /** `Pet` for `#/components/schemas/Pet`, or for a file of its own. */
