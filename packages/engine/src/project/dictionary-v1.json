@@ -5,9 +5,30 @@
   "type": "object",
   "additionalProperties": false,
   "properties": {
+    "in": {
+      "$ref": "#/$defs/places",
+      "description": "What the dictionary is for (default: property and parameter). Headers and cookies only count if they are here"
+    },
     "unregistered": {
-      "$ref": "#/$defs/severity",
-      "description": "For names that aren't registered here (default: error)"
+      "description": "For names that aren't registered here (default: error): one severity, or one for each place",
+      "type": [
+        "string",
+        "object"
+      ],
+      "if": {
+        "type": "string"
+      },
+      "then": {
+        "$ref": "#/$defs/severity"
+      },
+      "else": {
+        "propertyNames": {
+          "$ref": "#/$defs/place"
+        },
+        "additionalProperties": {
+          "$ref": "#/$defs/severity"
+        }
+      }
     },
     "terms": {
       "type": "object",
@@ -130,11 +151,9 @@
       "type": "array",
       "minItems": 1,
       "items": {
-        "enum": [
-          "property",
-          "parameter"
-        ]
-      }
+        "$ref": "#/$defs/place"
+      },
+      "description": "Only there: property (of a schema), parameter (query, path and form together), query, path, form, header, cookie"
     },
     "term": {
       "type": "object",
@@ -179,6 +198,9 @@
         "extended": {
           "$ref": "#/$defs/severity",
           "description": "For longer names with this one in them, such as customerIDName (default: off)"
+        },
+        "in": {
+          "$ref": "#/$defs/places"
         }
       }
     },
@@ -190,6 +212,17 @@
         "boolean",
         "object",
         "array"
+      ]
+    },
+    "place": {
+      "enum": [
+        "property",
+        "parameter",
+        "query",
+        "path",
+        "form",
+        "header",
+        "cookie"
       ]
     }
   }

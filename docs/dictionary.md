@@ -52,7 +52,7 @@ The spelling doesn't matter there. When a name doesn't differ any more, the resu
 
 ## Register the names
 
-A data dictionary says once what each name means and which type it has. `apiward check` then reports the names in your OpenAPI descriptions that aren't in it: all properties, and the parameters in paths, queries and forms. Headers, cookies and GraphQL schemas aren't checked so far. Put it in a file of its own, and name that in `.apiward.yaml`:
+A data dictionary says once what each name means and which type it has. `apiward check` then reports the names in your OpenAPI descriptions that aren't in it: all properties, and the parameters in paths, queries and forms, or [the places that you choose](#choose-the-places). GraphQL schemas aren't checked so far. Put it in a file of its own, and name that in `.apiward.yaml`:
 
 ```yaml
 dictionary:
@@ -89,7 +89,8 @@ flag:
 
 | Field | |
 |---|---|
-| `unregistered` | The severity for a name that is neither in `terms` nor fits `allow`: `error` (default), `warn`, `info` or `off` |
+| `in` | [The places](#choose-the-places) that the dictionary is for |
+| `unregistered` | The severity for a name that is neither in `terms` nor fits `allow`: `error` (default), `warn`, `info` or `off`. Or one for each place |
 | `terms` | The registered names, written exactly as they have to be. All fields of a term can be left out |
 | `means` | For people. Nothing checks it |
 | `schema` | Its `type`, or a list of them, and its `format`. Only types that contradict it are reported, [as between APIs](#what-counts) |
@@ -100,7 +101,41 @@ flag:
 
 A name that is registered is always fine, also if a pattern fits it. So if `customerIDType` is right, register it. Other names get one finding: the first of `insteadOf`, `flag`, `extended` and `unregistered` that has something to say.
 
-**Patterns** are regular expressions, such as `^tmp` or `/^tmp/i`. An entry has one of `pattern`, `any` (one of them fits) and `all` (each of them fits), and can have `except` (none of them fits) and `in` (only `property` or only `parameter`). With `flags` and `passes` you test an entry: Apiward tells you if it doesn't report the first ones, or reports one of the others.
+**Patterns** are regular expressions, such as `^tmp` or `/^tmp/i`. An entry has one of `pattern`, `any` (one of them fits) and `all` (each of them fits), and can have `except` (none of them fits) and `in` (only [these places](#choose-the-places)). With `flags` and `passes` you test an entry: Apiward tells you if it doesn't report the first ones, or reports one of the others.
+
+### Choose the places
+
+A team can write headers, query parameters and properties in different ways, or want a dictionary for some of them only:
+
+```yaml
+in: [property, query, header]
+
+unregistered:
+  property: error
+  query: warn
+  header: off
+
+terms:
+  customerID: { schema: { type: string, format: uuid } }
+  X-Tenant: { in: [header], means: The customer's own area }
+
+flag:
+  - { pattern: "_", in: [property, query], message: We write camelCase }
+  - { pattern: "/^(?!x-)/i", in: [header], except: ["/^(etag|location)$/i"], message: Our headers start with X- }
+```
+
+| Place | |
+|---|---|
+| `property` | Properties of all schemas, in requests and answers |
+| `query`, `path`, `form` | Parameters. `parameter` is short for these three |
+| `header` | Headers of requests and answers |
+| `cookie` | Cookies of requests |
+
+- **`in` at the top** says what is checked at all. Without it: `[property, parameter]`. Headers and cookies have to be named, because many of them have standard names that no team chose.
+- **`in` of a term, `allow` or `flag`** makes it count only there. Here, `X-Tenant` is right as a header, and not as a property.
+- **`unregistered`** has one severity for everything, or one for each place. Places that it leaves out have `error`. With `off`, only `flag`, `insteadOf`, `extended` and the types count there.
+- **The case of a header** doesn't matter, so `x-tenant` is `X-Tenant`. Patterns do see it, unless they are written as `/^x-/i`.
+- **Not checked:** `Authorization`, `Accept` and `Content-Type` as headers in OpenAPI 3, which ignores them, and the names in security schemes.
 
 ### Write it from your APIs
 
@@ -117,6 +152,8 @@ This writes `dictionary.yaml` with every name, the type that most APIs give it, 
 - **Spellings** that only a few APIs have are left out, so the check reports them.
 
 Run it again whenever you like. It only adds names that are new, and lists those that no API has any more, if all APIs could be read completely. All that you wrote stays as it is. Names that `allow` or `flag` covers aren't added.
+
+It follows [the places](#choose-the-places) of the file. To start with headers too, first make a `dictionary.yaml` that has only the line `in: [property, parameter, header]`. A name that is right in some places and reported in others gets an `in`. Places where `unregistered` is `off` are left out, unless it is `off` for all.
 
 If you would rather register names one after the other, start with a [baseline](configuration.md#baselines), or with `unregistered: info`.
 
