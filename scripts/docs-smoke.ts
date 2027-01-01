@@ -58,7 +58,7 @@ const FIND = (() => {
   return {
     openapi: "3.1.0",
     info: { title: "Find", version: "1" },
-    paths: { "/a": { get: { tags: ["one"], responses: { 200: json({ type: "string" }), 404: json(schema) } } }, "/b": { get: { tags: ["two"], summary: "Second", responses: { 200: json({ $ref: "#/components/schemas/Tree" }), 400: { description: "No treasure here" } } } }, "/big": { get: { tags: ["two"], responses: { 200: json({ $ref: "#/components/schemas/Big" }) } } }, "/many": { get: { tags: ["two"], responses: { 200: json({ type: "object", properties: Object.fromEntries(Array.from({ length: 400 }, (_, i) => [`f${i}`, { type: "string", description: i === 390 ? "A rare pearl, f390 of them" : "x" }])) }) } } } },
+    paths: { "/a": { get: { tags: ["one"], responses: { 200: json({ type: "string" }), 404: json(schema) } } }, "/b": { get: { tags: ["two"], summary: "Second", responses: { 200: json({ $ref: "#/components/schemas/Tree" }), 400: { description: "No treasure here" } } } }, "/big": { get: { tags: ["two"], responses: { 200: json({ $ref: "#/components/schemas/Big" }) } } }, "/long": { get: { tags: ["two"], responses: { 200: { ...json({ type: "object", properties: Object.fromEntries(Array.from({ length: 100 }, (_, i) => [`long${i}`, { type: "string", description: "text" }])) }), description: "A shelf of amber" } } } }, "/many": { get: { tags: ["two"], responses: { 200: json({ type: "object", properties: Object.fromEntries(Array.from({ length: 400 }, (_, i) => [`f${i}`, { type: "string", description: i === 390 ? "A rare pearl, f390 of them" : "x" }])) }) } } } },
     components: { schemas: { Tree: tree, Big: { type: "object", properties: Object.fromEntries(Array.from({ length: 400 }, (_, i) => [`b${i}`, { $ref: "#/components/schemas/Big" }])) } } },
   };
 })();
@@ -190,6 +190,16 @@ try {
   await press("Enter", "Enter", "\r");
   await waitFor(`CSS.highlights.get('apiward-found')?.size === 3`, "the text of one of very many fields");
   expect((await now()) === "GET /many", "Enter waits for the results, and the text that was found is open", await now());
+  await search("shelf of amber");
+  await waitFor(`${root}.querySelector('.inside .place')?.textContent === '200'`, "the text of a long response");
+  await evaluate(`CSS.highlights.clear(), ${root}.querySelector('.inside .op').click()`);
+  await waitFor(`CSS.highlights.get('apiward-found')?.size > 2`, "the text above many fields");
+  expect(await evaluate<boolean>(`(() => { const p = [...${root}.querySelectorAll('.responses .md p')].find((e) => e.textContent.includes('amber')).getBoundingClientRect(); return p.top >= 0 && p.bottom <= innerHeight; })()`), "goes to the words, not to the middle of a long response");
+  // By its path and by what is inside: the list stays at the one that was clicked
+  await search("long");
+  await waitFor(`${root}.querySelectorAll('.nav-list .op').length === 2`, "an operation that is listed twice");
+  const scrolled = await evaluate<number[]>(`(() => { const list = ${root}.querySelector('.nav-list'); list.style.flex = 'none'; list.style.height = '90px'; const last = list.querySelector('.inside .op'); list.scrollTop = last.offsetTop - list.offsetTop; const before = list.scrollTop; last.click(); return [before, list.scrollTop, (list.style.flex = list.style.height = '', 0)]; })()`);
+  expect((scrolled[0] as number) > 0 && scrolled[0] === scrolled[1], "the list stays where it is when a result is opened", scrolled);
   await evaluate("document.querySelector('apiward-docs').operation = 'GET /big'");
   await waitFor(`${heading} === '/big'`, "the large schema");
   await evaluate(`${root}.querySelector('[data-fields=open]').click()`);
@@ -214,6 +224,12 @@ try {
   await evaluate(`${root}.querySelector('[data-fields=open]').click()`);
   await waitFor(`${root}.querySelector('.all [role=status]').textContent !== ''`, "all fields");
   const opened = await evaluate<number>(`${root}.querySelectorAll('details.more[open]').length`);
+  await evaluate(`${root}.querySelector('[data-fields=close]').click()`);
+  const closedAll = await evaluate<number>(`${root}.querySelectorAll('details.more[open]').length`);
+  await evaluate(`${root}.querySelector('[data-fields=open]').click()`);
+  await waitFor(`${root}.querySelector('.all [role=status]').textContent !== ''`, "all fields again");
+  const again = await evaluate<number>(`${root}.querySelectorAll('details.more[open]').length`);
+  expect(closedAll === 0 && again === opened, "opens as many again after closing them", [closedAll, again, opened]);
   await evaluate(`${root}.querySelector('[data-fields=close]').click()`);
   expect(opened >= 200 && opened < 500 && (await evaluate<number>(`${root}.querySelectorAll('details.more[open]').length`)) === 0, "opens all fields up to a limit, and closes them", opened);
   expect(ours().length === 0, "no errors while searching", ours());

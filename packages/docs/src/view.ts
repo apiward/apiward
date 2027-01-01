@@ -600,8 +600,11 @@ export class DocsView {
     const inside = here !== undefined && here !== this.article && !hasWords(here, text) ? here.querySelector<HTMLDetailsElement>(":scope > details.more") : null;
     if (inside !== null) await this.openBox(inside);
     if (turn !== this.turn) return;
-    if (here !== undefined && here !== this.article) here.scrollIntoView({ block: "center" });
-    if (here !== undefined) highlight(here, text);
+    if (here === undefined) return;
+    highlight(here, text);
+    // A response can be much higher than the page, so it goes to the words themselves
+    const words = [...here.querySelectorAll<HTMLElement>(".row-h, .facts, .md :is(p, li, td, th, pre, h3, h4, h5, h6)")].find((e) => hasAll(e.textContent ?? "", text));
+    (words ?? (here === this.article ? undefined : here))?.scrollIntoView({ block: "center" });
   }
 
   /** What is listed there, or behind "Show what is inside" of the whole. */
@@ -644,15 +647,18 @@ export class DocsView {
   }
 
   private mark(): void {
-    let first: HTMLElement | undefined;
+    const marked: HTMLElement[] = [];
     for (const link of this.list.querySelectorAll<HTMLElement>(".op")) {
       const now = link.dataset["operation"] === (this.current ?? "");
-      if (now) (link.setAttribute("aria-current", "page"), (first ??= link));
+      if (now) (link.setAttribute("aria-current", "page"), marked.push(link));
       else if (link.hasAttribute("aria-current")) link.removeAttribute("aria-current");
     }
-    if (first === undefined) return;
     // Only this list: `scrollIntoView` would also scroll the page around the documentation
-    const [box, at] = [this.list.getBoundingClientRect(), first.getBoundingClientRect()];
+    const box = this.list.getBoundingClientRect();
+    const places = marked.map((link) => link.getBoundingClientRect());
+    // A search can list it twice: the one that is in view is the one that was clicked
+    const at = places.find((p) => p.bottom > box.top && p.top < box.bottom) ?? places[0];
+    if (at === undefined) return;
     if (at.top < box.top) this.list.scrollTop -= box.top - at.top;
     else if (at.bottom > box.bottom) this.list.scrollTop += at.bottom - box.bottom;
   }
@@ -751,7 +757,7 @@ export class DocsView {
       for (let next = closed(); next.length > 0 && left > 0 && rows < MOST_ROWS; next = closed()) {
         for (const box of next) {
           if (left-- <= 0 || rows >= MOST_ROWS) break;
-          rows += (await this.openBox(box)).querySelectorAll("[data-at]").length;
+          rows += (await this.openBox(box)).childElementCount;
           if (turn !== this.turn) return;
         }
       }
@@ -874,9 +880,11 @@ export class DocsView {
 
 /** Without what opens. */
 function hasWords(row: HTMLElement, text: string): boolean {
-  const shown = [...row.children].map((c) => (c.tagName === "DETAILS" ? "" : (c.textContent ?? ""))).join(" ").toLowerCase();
-  return text.toLowerCase().split(/\s+/).every((w) => shown.includes(w));
+  const shown = [...row.children].map((c) => (c.tagName === "DETAILS" ? "" : (c.textContent ?? ""))).join(" ");
+  return hasAll(shown, text);
 }
+
+const hasAll = (shown: string, text: string) => text.toLowerCase().split(/\s+/).every((w) => shown.toLowerCase().includes(w));
 
 /** "Open all fields" stops there, and goes on when it is pressed again. */
 const MOST_BOXES = 200;
