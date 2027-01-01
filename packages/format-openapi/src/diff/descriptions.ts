@@ -293,7 +293,7 @@ export class DescriptionDiffer {
   private signature({ node }: Located): readonly string[] {
     let known = this.signatures.get(node);
     if (known === undefined) {
-      const ref = refOf(node);
+      const ref = refOf(node) ?? getString(node, "$dynamicRef");
       const properties = get(node, "properties");
       const fields = isObject(properties) ? properties.entries.map((e) => [e.key, get(e.value, "const") ?? get(e.value, "enum")] as const).map(([name, value]) => [name, value === undefined ? null : toValue(value)]) : [];
       this.spend(fields.length);

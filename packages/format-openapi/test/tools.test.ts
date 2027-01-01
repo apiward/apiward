@@ -23,6 +23,11 @@ describe("the size of an API as tools", () => {
     assert.equal(await first("a longer text", "another one"), alone + "a longer text".length - 1);
   });
 
+  it("counts all that a $dynamicRef can mean if nothing says which", async () => {
+    const size = async (description: string) => (await sizes({ paths: { "/a": { post: { requestBody: { content: { "application/json": { schema: { type: "array", items: { $dynamicRef: "#T" } } } } }, responses: {} } } }, components: { schemas: { Pet: { $dynamicAnchor: "T", type: "object" }, User: { $dynamicAnchor: "T", type: "object", description } } } }))?.characters ?? 0;
+    assert.equal(await size("a longer text"), (await size("a")) + "a longer text".length - 1);
+  });
+
   it("counts a $dynamicRef that leads nowhere, unless the version has none", async () => {
     const missing = async (openapi: string) => (await sizes({ openapi, paths: { "/a": { post: { requestBody: { content: { "application/json": { schema: { $dynamicRef: "#gone" } } } }, responses: {} } } } }))?.missing;
     assert.deepEqual([await missing("3.0.3"), await missing("3.1.0")], [undefined, 1]);

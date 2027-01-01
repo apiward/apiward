@@ -246,6 +246,12 @@ describe("changed descriptions", () => {
     assert.deepEqual(found.filter((text) => text.includes("description")), ['schema User: The description of schema "User" changed from "A user" to "One user"']);
   });
 
+  it("stay the same when variants with a $dynamicRef change their order", async () => {
+    const one = (anchor: string, description: string) => ({ $dynamicAnchor: anchor, type: "object", description });
+    const of = (...anchors: string[]) => api(answer({ oneOf: anchors.map((a) => ({ $dynamicRef: `#${a}` })) }), { schemas: { A: one("a", "A cat"), B: one("b", "A dog") } });
+    assert.deepEqual((await told(of("a", "b"), of("b", "a"))).filter((text) => text.includes("description")), []);
+  });
+
   it("are all found when thousands of $dynamicRefs lead to thousands of schemas", async () => {
     const of = (anchors: number, description: string) => api({ description, ...answer({ type: "object", properties: Object.fromEntries(Array.from({ length: 2000 }, (_, i) => [`p${i}`, { $dynamicRef: "#T" }])) }) }, { schemas: Object.fromEntries(Array.from({ length: 5000 }, (_, i) => [`S${i}`, i < anchors ? { $dynamicAnchor: "T", type: "object" } : { type: "object" }])) });
     assert.deepEqual((await told(of(1, "Old"), of(5000, "New"))).filter((text) => text.includes("description")), ['GET /tasks/{}: The description of GET /tasks/{id} changed from "Old" to "New"']);
