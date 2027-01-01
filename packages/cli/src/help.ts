@@ -222,6 +222,19 @@ export const COMMANDS: Readonly<Record<string, CommandHelp>> = {
     exit: "0 no differences · 1 names differ · 3 tool, input or config error",
     guide: "dictionary",
   },
+  "dictionary write": {
+    takes: "[files...]",
+    short: "Write a data dictionary from your APIs, or add new names",
+    about: "Registers all names that the APIs have, with their types, and their descriptions as the meaning. What you\nwrote stays as it is: later runs only add names that are new. apiward check then reports names that aren't\nregistered, if .apiward.yaml has dictionary.file.",
+    options: [
+      API,
+      ["--output <file>", "Where to write it (default: dictionary.file of the config, or dictionary.yaml)"],
+      CONFIG,
+    ],
+    examples: [["apiward dictionary write", "From all APIs of the project"], ["apiward dictionary write orders.yaml --output names.yaml", "From one file"]],
+    exit: "0 written · 3 tool, input or config error",
+    guide: "dictionary#write-it-from-your-apis",
+  },
   cases: {
     takes: "[files...]",
     short: "Requests to test an API with, made from its contract",

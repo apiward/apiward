@@ -102,7 +102,25 @@ A name that is registered is always fine, also if a pattern fits it. So if `cust
 
 **Patterns** are regular expressions, such as `^tmp` or `/^tmp/i`. An entry has one of `pattern`, `any` (one of them fits) and `all` (each of them fits), and can have `except` (none of them fits) and `in` (only `property` or only `parameter`). With `flags` and `passes` you test an entry: Apiward tells you if it doesn't report the first ones, or reports one of the others.
 
-**APIs that exist** can have hundreds of names that nobody has registered. Start with a [baseline](configuration.md#baselines), which accepts them, or with `unregistered: info`. All findings belong to the rule `apiward/dictionary`. If you give it a severity under `rules`, that one counts for all of them.
+### Write it from your APIs
+
+Nobody has to type all names of the APIs that exist:
+
+```bash
+npx apiward dictionary write
+```
+
+This writes `dictionary.yaml` with every name, the type that most APIs give it, and its description as the meaning. Then go through it:
+
+- **Fill in** the meanings that are still empty, and correct those that only fit one place.
+- **Decide** where a comment says that other APIs have another type. The check reports those APIs until they agree, unless the name [may differ](#names-that-may-differ).
+- **Spellings** that only a few APIs have are left out, so the check reports them.
+
+Run it again whenever you like. It only adds names that are new, and lists those that no API has any more. All that you wrote stays as it is. Names that `allow` or `flag` covers aren't added.
+
+If you would rather register names one after the other, start with a [baseline](configuration.md#baselines), or with `unregistered: info`.
+
+**Severity:** all findings belong to the rule `apiward/dictionary`. If you give it a severity under `rules`, that one counts for all of them.
 
 ## In a pipeline
 

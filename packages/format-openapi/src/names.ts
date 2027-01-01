@@ -77,13 +77,17 @@ export function namesOf(graph: ApiGraph, family: Family, version: string): ApiNa
     return found ?? (get(node, "properties") !== undefined ? ["object"] : get(node, "items") !== undefined ? ["array"] : undefined);
   };
 
-  const out = new Map<string, { readonly value: Omit<NamedValue, "count" | "place">; readonly places: { readonly start: Target; readonly step: Step }[] }>();
+  const out = new Map<string, { readonly value: Omit<NamedValue, "count" | "place" | "about"> & { about?: string }; readonly places: { readonly start: Target; readonly step: Step }[] }>();
   const add = (name: string, where: NamedValue["in"], start: Target, step: Step, schema: Node | undefined) => {
+    const said = get(where === "parameter" ? step.node : schema, "description");
+    const about = isString(said) && said.value.trim() !== "" ? said.value : undefined;
     const found = typesOf(start.doc, schema);
     const key = JSON.stringify([where, name, found]);
     const before = out.get(key);
-    if (before !== undefined) before.places.push({ start, step });
-    else out.set(key, { value: { name, in: where, ...(found !== undefined ? { types: found } : {}) }, places: [{ start, step }] });
+    if (before !== undefined) {
+      before.places.push({ start, step });
+      if (about !== undefined) before.value.about ??= about;
+    } else out.set(key, { value: { name, in: where, ...(found !== undefined ? { types: found } : {}), ...(about !== undefined ? { about } : {}) }, places: [{ start, step }] });
   };
 
   let lost: string | undefined;

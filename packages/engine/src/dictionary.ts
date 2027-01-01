@@ -44,6 +44,8 @@ export const DICTIONARY: RuleMeta = {
 interface Finding {
   readonly message: string;
   readonly severity: Severity;
+  /** Nothing is known about the name, also not in another spelling. */
+  readonly isNew?: boolean;
 }
 
 /** Says what is wrong with a name. What is registered is always fine, and each name has one problem at most. */
@@ -85,8 +87,14 @@ function checker({ unregistered, terms, others, flag, allow }: Dictionary): (val
     if (extended !== undefined) return found(extended.extended, `${shown} adds to ${extended.name}, which is in the data dictionary; use that, or register the longer name`);
     if (unregistered === "off" || allow.some(here)) return undefined;
     const near = spelled.get(plainName(name));
-    return found(unregistered, `${shown} isn't in the data dictionary${near !== undefined ? `, which has ${near}` : ""}`);
+    return { severity: unregistered, message: `${shown} isn't in the data dictionary${near !== undefined ? `, which has ${near}` : ""}`, isNew: near === undefined };
   };
+}
+
+/** Whether a name is still to be registered: neither its patterns nor its terms say anything about it. */
+export function isUnregistered(dictionary: Dictionary): (value: NamedValue) => boolean {
+  const check = checker({ ...dictionary, unregistered: "error" });
+  return (value) => check(value)?.isNew === true;
 }
 
 /** Each place is reported, so that a waiver for one isn't one for the others, and a baseline still fits when one of them goes. */

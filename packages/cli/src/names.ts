@@ -125,10 +125,18 @@ function familiesOf(apis: readonly Pick<ApiConfig, "id" | "supersedes">[]): (id:
   };
 }
 
+export interface ApiWithNames {
+  readonly api: string;
+  /** The first version of the API. */
+  readonly family: string;
+  readonly names: readonly NamedValue[];
+}
+type Project = { readonly mayDiffer?: Readonly<Record<string, string>>; readonly apis?: readonly Pick<ApiConfig, "id" | "supersedes">[] };
+
 /** `project`: also with the APIs that weren't asked for, as they can be versions in between. */
-export async function readNames(apis: readonly Pick<ApiSpec, "id" | "entry" | "format">[], packs: readonly FormatPack[], host: Host, project: { readonly mayDiffer?: Readonly<Record<string, string>>; readonly apis?: readonly Pick<ApiConfig, "id" | "supersedes">[] } = {}): Promise<NamesReport> {
+export async function collectNames(apis: readonly Pick<ApiSpec, "id" | "entry" | "format">[], packs: readonly FormatPack[], host: Host, project: Project = {}): Promise<{ readonly about: NamesReport["apis"]; readonly all: readonly ApiWithNames[] }> {
   const about: NamesReport["apis"][number][] = [];
-  const all: { api: string; family: string; names: readonly NamedValue[] }[] = [];
+  const all: ApiWithNames[] = [];
   const familyOf = familiesOf(project.apis ?? []);
   for (const { id: api, entry, format } of apis) {
     if (entry === undefined) {
@@ -158,6 +166,11 @@ export async function readNames(apis: readonly Pick<ApiSpec, "id" | "entry" | "f
     about.push({ api, names: new Set(found.names.map((n) => n.name)).size, ...(lost !== undefined ? { note: `only a part of it could be read: ${lost}`, failed: true as const } : found.remote !== undefined ? { note: `${found.remote} reference${found.remote === 1 ? "" : "s"} to other servers not compared, as Apiward doesn't fetch them` } : {}) });
     all.push({ api, family: familyOf(api), names: found.names });
   }
+  return { about, all };
+}
+
+export async function readNames(apis: readonly Pick<ApiSpec, "id" | "entry" | "format">[], packs: readonly FormatPack[], host: Host, project: Project = {}): Promise<NamesReport> {
+  const { about, all } = await collectNames(apis, packs, host, project);
   const compared = compareNames(all, project.mayDiffer);
   // Without all APIs, nobody can tell whether a name still differs
   return { apis: about, ...compared, ...(about.some((a) => a.failed) ? { unused: [] } : {}) };
