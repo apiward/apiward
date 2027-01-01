@@ -167,7 +167,10 @@ paths:
     const many = (type: string) => api(1, () => ({ requestBody: { content: { "application/json": { schema: { $ref: "#b1" } } } } }), { components: { schemas: { S: each(900, () => 0).reduce<object>((not) => ({ not }), { $defs: Object.fromEntries(each(30_000, (i) => [`d${i}`, { $anchor: `b${i}`, type }])) }) } } });
     const long = { servers: [{ url: `https://a.example/${"a".repeat(9900)}{v}`, variables: { v: { default: "a", enum: each(300_000, String) } } }] };
     const manyPlaces = (type: string) => api(1, () => ({ requestBody: { content: { "application/json": { schema: { $dynamicRef: "#n" } } } } }), { components: { schemas: { ...Object.fromEntries(each(150_000, (i) => [`S${i}`, { $dynamicAnchor: "n" }])), S0: { $dynamicAnchor: "n", type } } } });
+    const besides = (ref: string, places: number) => api(3000, (i) => ({ requestBody: { content: { "application/json": { schema: { $dynamicRef: ref, minProperties: 1, title: String(i) } } } } }), { components: { schemas: { ...Object.fromEntries(each(places, (i) => [`S${i}`, { $dynamicAnchor: "n", type: "object" }])), One: { $dynamicAnchor: "one", type: "object" } } } });
     const cases: Record<string, [before: string, after: string, error?: RegExp]> = {
+      "thousands of references that can mean thousands of schemas, and then one": [besides("#n", 3000), besides("#one", 3000), /too many different variants/],
+      "the same with fewer schemas": [besides("#n", 50), besides("#one", 50)],
       "alternatives under security": [api(1, () => ({}), scopes("a")), api(1, () => ({}), scopes("b")), /too many alternatives under security/],
       "the same alternatives": [api(5000, () => ({}), scopes("a")), api(5000, () => ({}), scopes("a"))],
       "other alternatives for thousands": [api(5000, () => ({}), scopes("a")), api(5000, () => ({}), { security: [{ o: [] }] }), /too many alternatives under security/],

@@ -205,6 +205,21 @@ function combine(parts: readonly Located[]): Located {
   return { ...first, node: at.node };
 }
 
+/** Schemas with one of the places that their `$dynamicRef` can lead to. */
+const decided = new WeakSet<Node>();
+
+/** What a schema means if its `$dynamicRef` leads to `target`, which applies together with what is next to it. */
+function leadingTo(loc: Located, target: Located): Located {
+  const meant = combine([loc, target]);
+  decided.add(meant.node);
+  return meant;
+}
+
+/** Where the `$dynamicRef`s in a schema can lead, if that is several places. */
+function severalOf(graph: ApiGraph, view: View): Dynamic[] {
+  return view.setting.has("$dynamicRef") ? view.layers.flatMap((l) => dynamicOf(graph, l) ?? []).filter((d) => d.several) : [];
+}
+
 /** A schema that only allows null. */
 function isNull(node: Node): boolean {
   if (node.kind !== "object" || node.entries.some((e) => e.key !== "type" && !ANNOTATION_KEYS.has(e.key))) return false;
@@ -901,7 +916,13 @@ export class SchemaDiffer {
       }
       return true;
     });
-    return out;
+    if (!stateOf(this.before).dynamic && !stateOf(this.after).dynamic) return out;
+    // Each place that a `$dynamicRef` can lead to is compared, and for people the same change in all of them is one
+    const seen = new Set<string>();
+    return out.filter((c) => {
+      const key = JSON.stringify([c.kind, c.path, c.of, c.detail, c.anchor]);
+      return !seen.has(key) && seen.add(key);
+    });
   }
 
   /**
@@ -1494,17 +1515,16 @@ export class SchemaDiffer {
     const values = (key: string) => valuesOf(bv, av, key);
 
     // A schema that became one of several places, or the other way round: each has to fit
-    const placed = (v: View, graph: ApiGraph) => {
+    const [from, to] = [severalOf(this.before, bv), severalOf(this.after, av)];
+    const [places] = from.length > 0 ? from : to;
+    if (from.length + to.length === 1 && places !== undefined && places.targets.length > 0 && !decided.has((from.length > 0 ? b : a).node)) {
+      const [v, whole] = from.length > 0 ? [bv, b] : [av, a];
       const [only] = v.layers;
-      const plain = v.layers.length === 1 && only?.node.kind === "object" && only.node.entries.every((e) => e.key === "$dynamicRef" || ANNOTATION_KEYS.has(e.key));
-      const found = plain ? dynamicOf(graph, only as Located) : undefined;
-      return found?.several === true ? found.targets : undefined;
-    };
-    const [from, to] = [placed(bv, this.before), placed(av, this.after)];
-    if ((from === undefined) !== (to === undefined) && !(from === undefined ? bv : av).setting.has("$dynamicRef")) {
-      for (const x of from ?? to ?? []) {
+      const isAlone = v.layers.length === 1 && only?.node.kind === "object" && only.node.entries.every((e) => e.key === "$dynamicRef" || ANNOTATION_KEYS.has(e.key));
+      for (const target of places.targets) {
         this.step(DYNAMIC_STEP);
-        children.push(from !== undefined ? { prefix: [], b: x, a } : { prefix: [], b, a: x });
+        const meant = isAlone ? target : leadingTo(whole, target);
+        children.push({ prefix: [], b: from.length > 0 ? meant : b, a: from.length > 0 ? a : meant });
       }
       return;
     }
@@ -1830,8 +1850,7 @@ export class SchemaDiffer {
   /** Where a `$dynamicRef` can lead. */
   private places({ bv, av, b, a, dir, children, result }: Comparison): void {
     // With several places to go to, any of them can be the one. A single one is a part of the schema
-    const places = (v: View, graph: ApiGraph) => (v.setting.has("$dynamicRef") ? v.layers.flatMap((l) => dynamicOf(graph, l) ?? []).filter((d) => d.several) : []);
-    const [was, is] = [places(bv, this.before), places(av, this.after)];
+    const [was, is] = [severalOf(this.before, bv), severalOf(this.after, av)];
     if (was.length > 0 && is.length > 0) {
       const { pairs, other } = this.placePairs(was, is, dir);
       if (other) {

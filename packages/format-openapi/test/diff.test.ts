@@ -993,8 +993,9 @@ describe("openapi diff: anchors and references that can't be followed", () => {
   const moved = (id: string) => with$({ $id: `https://x.example/${id}/`, $ref: "leaf" }, { A: { $id: "https://x.example/a/leaf", type: "string" }, B: { $id: "https://x.example/b/leaf", type: "integer" } });
   const far = (name: string) => object({ x: { $ref: `https://x.example/${name}.json` } });
   /** #T can mean two schemas, and #U one. */
-  const manyT = small(request({ $dynamicRef: "#T" }), { components: { schemas: { P: { $dynamicAnchor: "T", ...object({ a: string }) }, U: { $dynamicAnchor: "T", ...object({ a: string }) } } } });
-  const oneU = (properties: Spec) => small(request({ $dynamicRef: "#U" }), { components: { schemas: { P: { $dynamicAnchor: "T", ...object({ a: string }) }, U: { $dynamicAnchor: "U", ...object(properties) } } } });
+  const severalT = (next: Spec) => small(request({ $dynamicRef: "#T", ...next }), { components: { schemas: { P: { $dynamicAnchor: "T", ...object({ a: string }) }, U: { $dynamicAnchor: "T", ...object({ a: string }) } } } });
+  const manyT = severalT({});
+  const oneU = (properties: Spec, next: Spec = {}) => small(request({ $dynamicRef: "#U", ...next }), { components: { schemas: { P: { $dynamicAnchor: "T", ...object({ a: string }) }, U: { $dynamicAnchor: "U", ...object(properties) } } } });
   const kinds = ($dynamicRef: "#T" | "#U", age: Spec) => {
     const base = { ...object({ kind: string }), discriminator: { propertyName: "kind" } };
     return small(request({ $dynamicRef }), { components: { schemas: { P: { $dynamicAnchor: "T", ...base }, U: { $dynamicAnchor: $dynamicRef.slice(1), ...base }, Dog: { allOf: [{ $ref: "#/components/schemas/U" }, object({ age })] } } } });
@@ -1014,8 +1015,18 @@ describe("openapi diff: anchors and references that can't be followed", () => {
     ["one place has another name", places({ Cats: string, Birds: string }), places({ Birds: string, Felines: string }), []],
     ["a $ref becomes a $dynamicRef to several", small(request({ $ref: "#/components/schemas/N" }), { components: { schemas: { N: string } } }), small(request({ $dynamicRef: "#n" }), { components: { schemas: { A: { $dynamicAnchor: "n", ...integer }, B: { $dynamicAnchor: "n", ...integer } } } }), ["breaking type-changed request schema A", "breaking type-changed request schema B"]],
     ["a $dynamicRef to several becomes one of them (#395)", manyT, oneU({ a: string }), []],
+    // What stands next to the reference applies to each of them (#404)
+    ...(["minProperties", "required"] as const).flatMap((key): Case[] => {
+      const next = { [key]: key === "required" ? ["a"] : 1 };
+      return [
+        [`a $dynamicRef to several becomes one of them, next to ${key}`, severalT(next), oneU({ a: string }, next), []],
+        [`a $dynamicRef to one becomes one to several, next to ${key}`, oneU({ a: string }, next), severalT(next), []],
+        [`a $dynamicRef to several becomes another one, next to ${key}`, severalT(next), oneU({ a: integer }, next), ["breaking type-changed POST /p request application/json a"]],
+        [`what is next to a $dynamicRef to several is new: ${key}`, manyT, oneU({ a: string }, next), [`breaking ${key === "required" ? "property-became-required POST /p request application/json a" : "constraint-tightened POST /p request application/json"}`]],
+      ];
+    }),
     ["a $dynamicRef to one becomes one to several", oneU({ a: string }), manyT, []],
-    ["a $dynamicRef to several becomes another one", manyT, oneU({ a: integer }), ["breaking type-changed request schema U a", "breaking type-changed request schema U a"]],
+    ["a $dynamicRef to several becomes another one", manyT, oneU({ a: integer }), ["breaking type-changed request schema U a"]],
     ["another one becomes a $dynamicRef to several", oneU({ a: integer }), manyT, ["breaking type-changed request schema P a", "breaking type-changed request schema U a"]],
     ...(["#U", "#T"] as const).flatMap((from) => (["#U", "#T"] as const).map((to): Case => [`a schema that only a discriminator behind a $dynamicRef leads to, from ${from} to ${to}`, kinds(from, string), kinds(to, integer), ["breaking type-changed request schema Dog age"]])),
     ["null behind a $dynamicRef", items("$dynamicRef", { type: "string" }), items("$dynamicRef", { type: ["string", "null"] }), ["breaking nullable-added response schema N"]],
