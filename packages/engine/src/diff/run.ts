@@ -405,6 +405,12 @@ function cmp(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
+/** The same comparison with fewer changes. */
+export function onlyChanges(result: DiffResult, keep: (change: Change) => boolean): DiffResult {
+  const changes = result.changes.filter(keep);
+  return { ...result, changes, summary: summarize(changes) };
+}
+
 function summarize(changes: readonly Change[]): DiffSummary {
   let breaking = 0;
   let risky = 0;

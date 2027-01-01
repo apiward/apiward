@@ -124,6 +124,67 @@ The texts of operations, parameters, request bodies, responses, headers and all 
 
 Two things aren't looked at: the parameters that all requests of a callback share, and what is behind a `$dynamicRef` that can mean several schemas if only one of the versions has it. If more than 25,000 texts changed, `diff` says so in one line and lists none of them.
 
+## What your clients use
+
+A change can break clients in general and still be fine for those you have. Or a waiver accepts it, although one of them needs what it removes. If your clients say what they use, Apiward tells you which of them a change breaks.
+
+Each client has a small OpenAPI description, or a GraphQL schema for a GraphQL API, with only what it uses:
+
+```yaml
+# consumers/billing.yaml
+openapi: 3.1.0
+info: { title: What billing uses, version: "1" }
+paths:
+  /books:
+    get:
+      responses:
+        "200":
+          description: The books
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [title, price]
+                  properties:
+                    title: { type: string }
+                    price: { type: number }
+```
+
+List them for the API:
+
+```yaml
+# .apiward.yaml
+apis:
+  shop:
+    entry: openapi.yaml
+    consumers:
+      billing: consumers/billing.yaml
+      reader: consumers/reader.yaml
+```
+
+`apiward diff --base origin/main` then says it for each client, after the general result:
+
+```text
+shop, as billing uses it (consumers/billing.yaml)
+  ✖ breaking Response property "price" of schema "Book" changed type from number to string  type-changed  openapi.yaml:63:9
+  to accept: change consumers/billing.yaml once those who look after billing agree
+
+shop, as reader uses it (consumers/reader.yaml)
+  ✔ What it uses still fits
+```
+
+- **It fails the check, also if a waiver accepts the change.** The client's file is the agreement: when its team no longer needs something, it is removed there.
+- **Only what held before the change counts.** What a client leaves out, such as how to sign in, isn't reported. If something in its file never fitted the API, a line says so.
+- **What no client lists can still be in use.** So it stays a breaking change in the general result.
+- **The client writes what it needs:** `required` in an answer for what it can't do without, and in a request for what it always sends.
+- A new API, and [a new version of one](#a-new-version-of-an-api), has no clients to break yet, so their files aren't compared.
+
+The client's team can keep the file in its own repository and check it there: `npx apiward diff billing.yaml openapi.yaml` compares the two, and also names what the client left out.
+
+In JSON, each client is an entry of its own in `apis`, with `consumer` and `file`.
+
 ## What recorded traffic uses
 
 A change can be breaking, and still hit something that nobody calls. If you have a recording of real requests, `diff` can say what they used of the old version:
