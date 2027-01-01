@@ -159,7 +159,10 @@ export function schemaValid(family: Family): Rule {
       const strict = !modern || !isString(dialect) || supportsDialect(family, dialect.value);
       const checked = new Set<string>();
       const report = (doc: Document, base: readonly PointerSegment[], errors: SchemaError[], fragment: string | undefined) => {
+        // A list of what is allowed says the type too
+        const listed = new Set(errors.flatMap((e) => (e.keyword === "enum" ? [e.instance] : [])));
         for (const err of errors) {
+          if (err.keyword === "type" && listed.has(err.instance)) continue;
           const path = [...base, ...err.instancePointer];
           if (coveredElsewhere(err, family, fragment === undefined ? err.instancePointer : [fragment, ...err.instancePointer])) continue;
           const message = describe(path, plainMessage(err) ?? err.message);

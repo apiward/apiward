@@ -106,6 +106,8 @@ export function valueChecker(ctx: RuleContext, family: Family): ValueChecker {
     const errorsIn = (direction: Direction) => steps.part(MOST_STEPS, (effort) => validatorAt(schemaAt.doc, schemaAt.pointer).validate(example, { effort, ...(direction ? { direction } : {}) })).filter((e) => !ignored(e));
     const errors = errorsIn(use === "either" ? "input" : use);
     if (use === "either" && errors.length > 0 && errorsIn("output").length === 0) return;
+    const isRef = example.kind === "object" && example.entries.some((e) => e.key === "$ref");
+    const hint = !isRef ? "" : ` (a $ref isn't followed in an example: write the value here${label === "Example" ? ', or use "examples", which can have a $ref' : ""})`;
     for (const err of errors.slice(0, most)) {
       if (err.unchecked === true) {
         ctx.reportAt(exampleDoc, examplePointer, example, `${label} ${err.message}`);
@@ -116,7 +118,7 @@ export function valueChecker(ctx: RuleContext, family: Family): ValueChecker {
         exampleDoc,
         [...examplePointer, ...err.instancePointer],
         err.instance,
-        `${label} doesn't match its schema${where}: ${err.message}`,
+        `${label} doesn't match its schema${where}: ${err.message}${err === errors[0] ? hint : ""}`,
       );
     }
   };

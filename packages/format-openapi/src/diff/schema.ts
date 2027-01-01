@@ -753,6 +753,8 @@ function combineTypes(view: View): Types {
   return { types, nullable: view.nullable };
 }
 
+const canBe = (type: string, { types }: Types) => types === undefined || types.has(type);
+
 function covered(type: string, by: ReadonlySet<string>): boolean {
   return by.has(type) || (type === "integer" && by.has("number"));
 }
@@ -1749,7 +1751,8 @@ export class SchemaDiffer {
   }
 
   /** Properties, and which are required. */
-  private properties({ bv, av, b, a, dir, out, children }: Comparison): void {
+  private properties({ bv, av, b, a, dir, out, children, bt, at }: Comparison): void {
+    if (canBe("object", bt) !== canBe("object", at)) return; // the change of the type says it all
     const visible = (v: View, name: string, loc: Located) => {
       const g = v === bv ? this.before : this.after;
       const pv = viewOf(g, derefPure(g, loc));
@@ -1821,18 +1824,18 @@ export class SchemaDiffer {
     else if (isFalse(bap) && !isFalse(aap)) add("additional-properties-allowed", "now allows additional properties", "additionalProperties");
     else if (!isFalse(bap) && (bap?.node.kind === "object" || aap?.node.kind === "object")) {
       // Without the keyword anything is allowed, like with `true`. For another type it says nothing
-      const objects = (t: Types) => t.types === undefined || t.types.has("object");
       // `unevaluatedProperties: false` refuses what isn't described, too
       if (bap === undefined && closed(bv)) add("additional-properties-allowed", "now allows additional properties", "additionalProperties");
       else if (aap === undefined && closed(av)) add("additional-properties-restricted", "no longer allows additional properties", "additionalProperties");
-      else if ((bap !== undefined || objects(bt)) && (aap !== undefined || objects(at))) {
+      else if ((bap !== undefined || canBe("object", bt)) && (aap !== undefined || canBe("object", at))) {
         children.push({ prefix: ["*"], b: bap?.loc ?? child(b, ["additionalProperties"], trueNode(b.node)), a: aap?.loc ?? child(a, ["additionalProperties"], trueNode(a.node)) });
       }
     }
   }
 
   /** `items` of an array. */
-  private items({ bv, av, b, a, children }: Comparison): void {
+  private items({ bv, av, b, a, children, bt, at }: Comparison): void {
+    if (canBe("array", bt) !== canBe("array", at)) return; // the change of the type says it all
     const itemsOf = (v: View) => {
       const found = all(v, "items");
       return found.length > 1 && found.every((x) => x.node.kind === "object") ? { loc: combine(found.map((x) => x.loc)) } : (found.find((x) => isFalseNode(x.node)) ?? found[0]);
