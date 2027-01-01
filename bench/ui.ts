@@ -45,31 +45,33 @@ const MEASURE = `(async () => {
   drawn();
   const ready = performance.now() - start;
   const rest = () => new Promise((r) => setTimeout(r, 5));
-  const open = [];
+  // Each twice, and the faster one counts: what is slow is slow both times, and a pause of the computer isn't
+  const open = [], find = [];
+  const took = (list, i, ms) => (list[i] = Math.min(list[i] ?? Infinity, ms));
   let nodes = root.querySelectorAll("*").length;
   const names = detail.operations;
-  for (let i = 0; i < 40; i++) {
+  for (let round = 0; round < 2; round++) for (let i = 0; i < 40; i++) {
     const name = names[Math.floor((i * names.length) / 40)];
     await rest();
     const t = performance.now();
     await docs.view.open(name);
     drawn();
-    open.push(performance.now() - t);
+    took(open, i, performance.now() - t);
     // Fast only counts if it is all there
     const address = root.querySelector(".address")?.textContent.replace("deprecated", "");
     if (address !== name.replace(" ", "")) throw new Error("not opened: " + name + ", but " + address);
     if (!root.querySelector(".aside").hidden && root.querySelector(".mock-line") === null) throw new Error("no answer: " + name);
     nodes = Math.max(nodes, root.querySelectorAll("*").length);
   }
-  const find = [];
   const box = root.querySelector("input[type=search]");
-  for (const word of ["repos", "list", "zzz"]) for (let i = 1; i <= word.length; i++) {
+  const typed = ["repos", "list", "zzz"].flatMap((word) => [...word].map((_, i) => word.slice(0, i + 1)));
+  for (let round = 0; round < 2; round++) for (const [i, text] of typed.entries()) {
     await rest();
     const t = performance.now();
-    box.value = word.slice(0, i);
+    box.value = text;
     box.dispatchEvent(new Event("input"));
     drawn();
-    find.push(performance.now() - t);
+    took(find, i, performance.now() - t);
   }
   return { operations: names.length, ready, open, find, nodes };
 })()`;
