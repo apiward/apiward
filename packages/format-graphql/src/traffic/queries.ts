@@ -58,6 +58,7 @@ export function queriesOf(graph: ApiGraph, files: readonly { readonly uri: strin
   const certain = new GraphqlUsage(schema, []);
   const perhaps = new GraphqlUsage(schema, []);
   const sentTypes = new Set<string>();
+  const maybe = new Set<string>();
   const budget = new Budget();
   try {
     for (const { uri, document, operation } of all) {
@@ -65,14 +66,13 @@ export function queriesOf(graph: ApiGraph, files: readonly { readonly uri: strin
       const uses = new Set<string>();
       const sent = Object.fromEntries(operation.variables.filter((v) => isNonNull(v.type)).map((v) => [v.name, true]));
       const note = (subject: string) => void uses.add(subject);
-      const { deviations } = checkRequest(schema, budget, { document, operation, variables: undefined }, { add: note, lacks: note, sent });
+      const { deviations } = checkRequest(schema, budget, { document, operation, variables: undefined }, { add: note, lacks: note, perhaps: (subject) => void maybe.add(subject), sent });
       for (const v of operation.variables) sentTypes.add(schema.named(v.type));
       for (const { what } of deviations) mistakes.set(what, { uri, message: what });
       certain.count(uses);
     }
-    const uses = new Set<string>();
-    noteAll(schema, budget, sentTypes, uses);
-    perhaps.count(uses);
+    noteAll(schema, budget, sentTypes, maybe);
+    perhaps.count(maybe);
   } catch (err) {
     if (!(err instanceof TooLong)) throw err;
     problems.push({ uri: files[0]?.uri ?? "", message: "the queries take too long to compare" });

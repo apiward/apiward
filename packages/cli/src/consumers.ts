@@ -31,7 +31,10 @@ export async function diffConsumers(api: ApiConfig, versions: Versions): Promise
 
 async function compare(path: string, versions: Versions): Promise<Found> {
   const { pack, host, options } = versions;
-  const uris = /[*?[{]/.test(path) ? await expandGlobs(options.root, [path]) : [resolveUri(options.root, path)];
+  const named = resolveUri(options.root, path);
+  // A file can have brackets in its name
+  const isGlob = /[*?]/.test(path) || (/[[{]/.test(path) && !(await host.readText(named).then(() => true, () => false)));
+  const uris = isGlob ? await expandGlobs(options.root, [path]) : [named];
   const [uri] = uris;
   if (uri === undefined) return { problem: "no file is there" };
   if (pack.queries !== undefined) {

@@ -136,6 +136,30 @@ describe("clients of an API", () => {
     assert.match(at.run("diff", "--base", "HEAD").out, /Filter\.old was removed; its queries don't show whether it sends this/);
     assert.deepEqual(result(["first: Int", "first: Int!"]), { app: ["breaking true Query.books(first)"], web: [], relay: ["breaking true Query.books(first)"] });
     assert.match(at.run("diff", "--base", "HEAD").out, /as relay uses it \(relay\.json\)\n(?:.*\n)*? {2}Something in its queries didn't fit before either: Book has no field "cover" \(relay\.json\)/);
+    // Each finding of the review: what a variable can send, types inside others, a field called "schema", brackets in a name
+    const only = (before: string, after: string, query: string, name = "q.graphql") => {
+      at.write("api.graphql", before);
+      at.write(name, query);
+      at.write(".apiward.yaml", `extends: []\napis: { shop: { files: [api.graphql], consumers: { q: "${name}" } } }\n`);
+      git("add", "-A");
+      git("commit", "-qm", "b");
+      at.write("api.graphql", after);
+      const r = at.run("diff", "--base", "HEAD", "--trace", "--format", "json");
+      const q = (JSON.parse(r.out) as { apis: any[] }).apis.find((a) => a.consumer === "q");
+      return q.note ?? q.result.changes.map((c: any) => `${c.class} ${c.subject}`);
+    };
+    const books = "type Query { books(first: Int = 10, filter: Filter): Int schema: Int }\ninput Filter { status: Status, n: Int = 1 }\nenum Status { A B }\n";
+    const required = books.replace("first: Int =", "first: Int! =");
+    for (const query of ["query A($n: Int) { books(first: $n) }", "query A($n: Int = 5) { books(first: $n) }"]) assert.deepEqual(only(books, required, query), ["risky Query.books(first)"], query);
+    assert.deepEqual(only(books, required, "query A($n: Int!) { books(first: $n) }"), []);
+    assert.deepEqual(only(books, books.replace("n: Int =", "n: Int! ="), "query A($n: Int) { books(filter: { n: $n }) }"), ["risky Filter.n"]);
+    assert.deepEqual(only(books, books.replace("enum Status { A B }", "scalar Status"), "query A($f: Filter) { books(filter: $f) }"), ["risky Status"]);
+    assert.deepEqual(only(books, books.replace(" schema: Int", ""), "query {\n  schema {\n    id\n  }\n}"), ["breaking Query.schema"]);
+    assert.deepEqual(only(books, books.replace(" schema: Int", ""), "{ schema }", "[team].graphql"), ["breaking Query.schema"]);
+    at.write("api.graphql", schema);
+    git("add", "-A");
+    git("commit", "-qm", "c");
+    config("app/**/*.graphql");
     // What could hide a break stops the comparison
     at.write("app/c.graphql", "fragment b on Book { isbn }\n");
     assert.match(String(result()["app"]), /^app\/\*\*\/\*\.graphql can't be compared: the fragment "b" is in two files \(app\/deep\/b\.graphql\)|\(app\/c\.graphql\)$/);

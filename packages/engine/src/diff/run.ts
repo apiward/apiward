@@ -176,9 +176,10 @@ export function diffApis(before: ApiGraph, after: ApiGraph, pack: FormatPack, op
   }
   const rawOf = new Map<Change, RawChange>();
   const found = mergeShared(raw, options).map(({ usedBy, expired, ...r }) => {
-    const change: Change = { ...toChange(r, kinds.get(r.kind) ?? UNKNOWN_KIND, lineage, options, expired), ...(usedBy !== undefined ? { usedBy } : {}) };
+    const plain: Change = { ...toChange(r, kinds.get(r.kind) ?? UNKNOWN_KIND, lineage, options, expired), ...(usedBy !== undefined ? { usedBy } : {}) };
+    const isUnclear = plain.class !== "safe" && options.client?.uses(r) === "maybe";
+    const change: Change = isUnclear ? { ...plain, class: "risky", fails: false, message: `${plain.message}; its queries don't show whether it sends this` } : plain;
     rawOf.set(change, r);
-    if (options.client?.uses(r) === "maybe" && change.class !== "safe") return { ...change, class: "risky" as const, fails: false, message: `${change.message}; its queries don't show whether it sends this` };
     return change;
   });
   found.sort(compareChanges);

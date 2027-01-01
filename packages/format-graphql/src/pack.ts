@@ -98,8 +98,9 @@ export const graphqlPack: FormatPack = {
   refOf: () => undefined,
   fileRole(text) {
     const code = withoutStringsAndComments(text);
-    if (/^\s*(?:type\s+Query\b|schema\s*[{@])/m.test(code)) return "root";
-    return /^\s*(?:\{|(?:query|mutation|subscription|fragment)\b)/.test(code) ? "other" : "part";
+    // First: a query can have a field that is called "schema"
+    if (/^\s*(?:\{|(?:query|mutation|subscription|fragment)\b)/.test(code)) return "other";
+    return /^\s*(?:type\s+Query\b|schema\s*[{@])/m.test(code) ? "root" : "part";
   },
   compliance: () => complianceRules,
   recommended: () => recommendedRules,
