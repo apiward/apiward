@@ -1,12 +1,13 @@
 /** What an agent can ask for over MCP. Each tool runs the command of the same name, so its results are the same. */
 import { readFileSync, realpathSync } from "node:fs";
-import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
+import { dirname, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { ApiDiff } from "../diff.ts";
 import { adviceOf, describeUses, loadConfig, type Change, type CheckResult, type Issue } from "@apiward/engine";
 import type { Shown } from "../dictionary-show.ts";
 import { findConfig } from "../project.ts";
 import type { Run } from "./run.ts";
+import { leavesFolder } from "../only-in.ts";
 
 /** What the caller can correct: it is told as the result of the tool, and not as an error of the protocol. */
 export class ToolProblem extends Error {}
@@ -203,8 +204,6 @@ const acceptedIn = ({ kind, source }: NonNullable<Issue["suppressed"]>) =>
 const list = (value: unknown): readonly string[] => (value as readonly string[] | undefined) ?? [];
 const most = (args: Arguments): number => (args["limit"] as number | undefined) ?? USUAL;
 const omitted = (n: number) => (n > 0 ? { omitted: n, note: `${n} more are not listed; raise "limit", or fix these first` } : {});
-
-const leavesFolder = (from: string) => from === ".." || from.startsWith(`..${sep}`) || isAbsolute(from);
 
 /** A file as the caller would name it, and not as a URI. */
 function shownPath(folder: string, uri: string): string {

@@ -31,6 +31,8 @@ import { diffConsumers } from "./consumers.ts";
 import { GitFiles } from "./git-files.ts";
 import { noSuchApi, expandGlobs, skipsFor } from "./project.ts";
 import { program } from "./programs.ts";
+import { canRead } from "./only-in.ts";
+import { outside } from "./node-host.ts";
 
 const execFileAsync = promisify(execFile);
 
@@ -48,6 +50,8 @@ export class GitRevisionHost implements Host {
   private readonly files: GitFiles;
   /** By path. */
   private readonly unknown = new Map<string, string>();
+  /** Paths that lead out of the project, for an agent. */
+  private readonly refused = new Set<string>();
   /** Links and submodules, by path. Most descriptions never need them. */
   private special: ReadonlyMap<string, { readonly isLink: boolean; readonly hash: string }> | undefined;
   constructor(rev: string, cwd: string) {
@@ -75,12 +79,18 @@ export class GitRevisionHost implements Host {
   async readText(uri: string): Promise<string> {
     const rel = this.relPath(uri);
     if (rel === undefined) throw new HostError("denied", uri, `outside the git repository: ${uri}`);
+    if (!canRead(fileURLToPath(uri))) {
+      this.refused.add(rel);
+      throw outside(uri);
+    }
     try {
       const text = await this.files.read(`${this.commit}:${rel}`);
       // Git has the target of a link as its text, and nothing behind a link to a folder or in a submodule
       if (text === undefined || (text.length < 4096 && !/[\n{]/.test(text))) {
         const behind = await this.behindLinks(rel);
         if (behind !== undefined) return behind;
+        // Not the text of the link, which would look like a file without what is asked for
+        if (this.refuses(uri) || this.unknown.has(rel)) throw outside(uri);
       }
       if (text === undefined) throw new HostError("not-found", uri);
       return text;
@@ -121,7 +131,12 @@ export class GitRevisionHost implements Host {
         [here, left] = ["", [...to.split("/"), ...rest]];
       }
     }
-    return here === path ? undefined : this.files.read(`${this.commit}:${here}`);
+    if (here === path) return undefined;
+    if (!canRead(join(this.repoRoot, here))) {
+      this.refused.add(path);
+      return undefined;
+    }
+    return this.files.read(`${this.commit}:${here}`);
   }
 
   /** Files at the revision matching globs relative to `rootUri`. The files of rule packs are found in `every` folder. */
@@ -142,9 +157,15 @@ export class GitRevisionHost implements Host {
     return out.sort(byText);
   }
 
+  /** Whether a file wasn't read because it is outside of the project. After `readText`. */
+  refuses(uri: string): boolean {
+    return this.refused.has(this.relPath(uri) ?? "");
+  }
+
   /** Why nobody can say what a file had at the revision, although it can have been there. Undefined for one that wasn't. After `readText`. */
   unknownAt(uri: string): string | undefined {
     const path = this.relPath(uri);
+    if (this.refuses(uri)) return "is outside of the project";
     return path === undefined ? OUTSIDE : (this.unknown.get(path) ?? (this.ignoresAny([uri]) ? "is ignored by git" : undefined));
   }
 
@@ -227,7 +248,7 @@ export async function loadAtBase(pack: FormatPack, base: GitRevisionHost, head: 
   const graph = await loadGraph(pack, noting, entry, files);
   for (const uri of missing) {
     const why = base.unknownAt(uri);
-    if (why !== undefined && (await exists(head, uri))) return { graph, lost: `${uri.startsWith(root) ? uri.slice(root.length) : fileURLToPath(uri)} ${why}` };
+    if (why !== undefined && (base.refuses(uri) || (await exists(head, uri)))) return { graph, lost: `${uri.startsWith(root) ? uri.slice(root.length) : fileURLToPath(uri)} ${why}` };
   }
   return { graph };
 }

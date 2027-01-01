@@ -265,7 +265,7 @@ export async function readOptional(host: Host, uri: string, root: string): Promi
     if (err instanceof HostError && err.code === "not-found") return {};
     const path = uri.startsWith(root) ? decoded(uri.slice(root.length)) : uri;
     // The host's message can have the whole path in it
-    const why = err instanceof HostError && err.code === "denied" ? "permission denied" : (err instanceof Error ? err.message : String(err)).replaceAll(uri, path);
+    const why = (err instanceof Error ? err.message : String(err)).replace(`: ${uri}`, "").replaceAll(uri, path);
     return { error: `${path} could not be read (${why})` };
   }
 }
