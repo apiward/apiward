@@ -220,11 +220,15 @@ export function loadConfig(text: string, uri: string, options: { readonly settin
       remote: { allow: raw.remote?.allow ?? false, hosts: raw.remote?.hosts ?? [] },
       output: raw.output ?? {},
       doc,
-      unmatched: classes.flatMap(([name, c]) => (c.apis ?? []).flatMap((pattern) => {
-        const fitting = apis.filter((a) => fitsName(pattern, a.id));
-        if (fitting.length === 0) return [`access.${name}: no API is called ${JSON.stringify(pattern)}`];
-        return fitting.every((a) => formatOf(a) === "graphql") ? [`access.${name}: ${JSON.stringify(pattern)} is GraphQL, and access only checks OpenAPI`] : [];
-      })),
+      unmatched: [
+        // The service can be asked about others
+        ...(dictionary !== undefined && options.settingsOnly !== true && apis.length > 0 && apis.every((a) => formatOf(a) === "graphql") ? ["dictionary.file: all APIs are GraphQL, and the dictionary only checks OpenAPI so far"] : []),
+        ...classes.flatMap(([name, c]) => (c.apis ?? []).flatMap((pattern) => {
+          const fitting = apis.filter((a) => fitsName(pattern, a.id));
+          if (fitting.length === 0) return [`access.${name}: no API is called ${JSON.stringify(pattern)}`];
+          return fitting.every((a) => formatOf(a) === "graphql") ? [`access.${name}: ${JSON.stringify(pattern)} is GraphQL, and access only checks OpenAPI`] : [];
+        })),
+      ],
       unused: [
         ...["formats", "shared", "remote", "output", "mock"].filter((f) => Object.hasOwn(raw, f)),
         ...Object.entries(raw.apis ?? {}).flatMap(([id, a]) => ["generated"].filter((f) => Object.hasOwn(a, f)).map((f) => `apis.${id}.${f}`)),

@@ -9,7 +9,6 @@ import type { PackSet, RuleLayer } from "./packs.ts";
 import {
   ACCESS_POLICY,
   DICTIONARY,
-  formatOf,
   dictionaryRule,
   loadDictionary,
   accessPolicy,
@@ -184,7 +183,6 @@ export async function prepareProject(
     const loaded = file.text === undefined ? undefined : loadDictionary(file.text, config.dictionary);
     if (loaded === undefined) errors.push(errorIn(config.doc, config.uri, ["dictionary", "file"], `dictionary.file: ${file.error ?? "there is no such file"}`));
     else if (loaded.dictionary === undefined) errors.push(...loaded.errors);
-    else if (selected.length > 0 && selected.every((a) => formatOf(a) === "graphql")) notes.push("dictionary.file does nothing here: only OpenAPI descriptions are checked with it so far");
     else byId.set(DICTIONARY.id, { ...dictionaryRule(loaded.dictionary, openapiPack.names), tier: 1, baseUri: config.uri, source: config.dictionary });
   }
 

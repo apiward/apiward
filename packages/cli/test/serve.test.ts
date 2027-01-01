@@ -301,7 +301,7 @@ describe("apiward serve: a team's rules", () => {
   });
 
   it("picks up a new data dictionary", async () => {
-    const s = await start({ ".apiward.yaml": "extends: []\ndictionary: { file: names.yaml }\n", "names.yaml": "flag: [{ pattern: ^a$, message: No }]\nunregistered: off\n" });
+    const s = await start({ ".apiward.yaml": "extends: []\ndictionary: { file: names.yaml }\napis: { g: { entry: g.graphql } }\n", "g.graphql": "type Query { a: Int }\n", "names.yaml": "flag: [{ pattern: ^a$, message: No }]\nunregistered: off\n" });
     const described = JSON.stringify({ openapi: "3.1.0", info: { title: "T", version: "1" }, paths: {}, components: { schemas: { T: { properties: { a: {} } } } } });
     const errors = async () => (await s.call("/v1/check", described)).body.summary.errors;
     const { revision } = (await s.call("/health")).body.rules;

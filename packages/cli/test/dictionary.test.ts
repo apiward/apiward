@@ -136,7 +136,14 @@ describe("apiward check with a data dictionary", () => {
   it("says that it does nothing for GraphQL", () => {
     write("g.graphql", "type Query { weird_name: String }\n");
     write(".apiward.yaml", "extends: []\ndictionary: { file: dictionary.yaml }\napis:\n  g: { entry: g.graphql }\n");
-    assert.match(run("check").all, /dictionary\.file does nothing here: only OpenAPI/);
+    assert.match(run("check").all, /dictionary\.file: all APIs are GraphQL, and the dictionary only checks OpenAPI so far in \.apiward\.yaml/);
+    // Not if it does something for others, whichever APIs are checked this time
+    write("dictionary.yaml", "terms: { customerId: {}, other: {} }\n");
+    write(".apiward.yaml", "extends: []\ndictionary: { file: dictionary.yaml }\ngate: { mandatory: [apiward/dictionary] }\nrulesets: { own: { extends: [] } }\napis:\n  a: { entry: a.json }\n  g: { entry: g.graphql, ruleset: own }\n");
+    for (const only of [[], ["--api", "g"]]) {
+      const mixed = run("check", "--strict-config", ...only);
+      assert.equal(mixed.status, 0, mixed.all);
+    }
   });
 
   it("can be mandatory, and accept what was there before", () => {
