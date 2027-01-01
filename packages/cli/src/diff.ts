@@ -57,7 +57,11 @@ export class GitRevisionHost implements Host {
       const [top = "", prefix = ""] = execFileSync(program("git"), ["rev-parse", "--show-toplevel", "--show-prefix"], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).split("\n");
       const here = `${cwd.split(sep).join("/")}/`;
       this.repoRoot = here.endsWith(`/${prefix}`) ? here.slice(0, here.length - prefix.length - 1).split("/").join(sep) || sep : top;
-      this.commit = execFileSync(program("git"), ["rev-parse", "--verify", "--quiet", "--end-of-options", `${rev}^{commit}`], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+      // As input, not as an argument: a revision can come from anywhere, and git would take "--output=x" for an option
+      const found = execFileSync(program("git"), ["cat-file", "--batch-check"], { cwd, encoding: "utf8", input: `${rev}^{commit}\n`, stdio: ["pipe", "pipe", "ignore"] });
+      const commit = /^([0-9a-f]{40,64}) commit \d+\n$/.exec(found)?.[1];
+      if (commit === undefined) throw new Error("no such commit");
+      this.commit = commit;
     } catch {
       throw new Error(`"${rev}" is not a git revision here (is this a git repository, and has the ref been fetched?)`);
     }
