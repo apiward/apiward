@@ -1,8 +1,9 @@
 import { basename, dirname } from "node:path";
 import type { Readable, Writable } from "node:stream";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { guide, at, check, decodePointer, describeExpired, describeUses, editFor, fixesFor, getEntry, HostError, isString, loadDictionary, meaningsIn, positionAt, type ApiConfig, type ApiGraph, type ApiSpec, type Change, type CheckOptions, type Dictionary, type Document, type FormatPack, type Host, type Issue, type Node, type Place, type Position, type ProjectConfig, type RuleMeta, type Target } from "@apiward/engine";
-import { definitionAt, linkAt, linksOf, namedAt, nameOf, offsetAt, openapiPack, pathAt, refAt, usesOf, type Link } from "@apiward/format-openapi";
+import { guide, at, check, decodePointer, definitionAt, describeExpired, describeUses, editFor, fixesFor, getEntry, HostError, isString, linkAt, loadDictionary, meaningsIn, nameOf, offsetAt, pathAt, positionAt, usesOf, type Link, type ApiConfig, type ApiGraph, type ApiSpec, type Change, type CheckOptions, type Dictionary, type Document, type FormatPack, type Host, type Issue, type Node, type Place, type Position, type ProjectConfig, type RuleMeta, type Target } from "@apiward/engine";
+import { graphqlPack } from "@apiward/format-graphql";
+import { namedAt, openapiPack, refAt } from "@apiward/format-openapi";
 import { ConfigProblem, findConfig, readConfig, type ProjectRun } from "../project.ts";
 import { builtInRules, host as disk, notesOf, packs, prepare, today, VERSION, withProjectRules, type View } from "../runner.ts";
 import { sandboxUnsupported } from "../sandbox/index.ts";
@@ -486,7 +487,7 @@ export class Server {
   /** The other kinds of references. Editors ask at each place under the pointer, so first whether there can be one. */
   private async linkTarget(doc: Document, offset: number): Promise<Followed | undefined> {
     const keys = pathAt(doc.root, offset).map((p) => p.key).filter((key) => typeof key === "string");
-    if (!/^(\$dynamicRef|operationRef|defaultMapping)$/.test(keys.at(-1) ?? "") && !/^(mapping|security)$/.test(keys.at(-2) ?? "")) return undefined;
+    if (!isGraphql(doc.uri) && !/^(\$dynamicRef|operationRef|defaultMapping)$/.test(keys.at(-1) ?? "") && !/^(mapping|security)$/.test(keys.at(-2) ?? "")) return undefined;
     const link = linkAt(((await this.linksWith(doc)) ?? []).filter((l) => l.to !== undefined), doc.uri, offset);
     return link?.to === undefined ? undefined : { ref: link.ref, node: { range: link.text }, doc, target: link.to };
   }
@@ -513,12 +514,17 @@ export class Server {
     // The check finds out which API reads which file
     const unit = await this.checkedUnit(uri);
     if (unit?.configPath !== undefined && unit.views === undefined) return undefined;
-    const entries = new Set<string>();
-    for (const { run } of unit?.views ?? []) for (const { id, entry } of run.apis) if (entry !== undefined && unit?.apis.get(id)?.reads.has(uri) === true) entries.add(entry);
-    const all: Link[][] = [];
-    for (const entry of entries.size > 0 ? entries : [uri]) {
-      const graph = await openapiPack.assemble(entry, this.host(new Set())).catch(() => undefined);
-      if (graph !== undefined) all.push(linksOf(graph, openapiPack.version(graph)));
+    const pack = isGraphql(uri) ? graphqlPack : openapiPack;
+    const sources = new Map<string, readonly string[]>();
+    for (const { run } of unit?.views ?? []) for (const { id, entry, files } of run.apis) {
+      const source = pack === graphqlPack ? files : entry === undefined ? undefined : [entry];
+      if (source !== undefined && unit?.apis.get(id)?.reads.has(uri) === true) sources.set(source.join("\n"), source);
+    }
+    const all: (readonly Link[])[] = [];
+    for (const source of sources.size > 0 ? sources.values() : [[uri]]) {
+      const host = this.host(new Set());
+      const graph = await (pack.assembleFiles?.(source, host) ?? pack.assemble(source[0] as string, host)).catch(() => undefined);
+      if (graph !== undefined) all.push(pack.links?.(graph, pack.version(graph)) ?? []);
     }
     return this.open.get(uri)?.text === text ? all.flat() : [];
   }
@@ -537,7 +543,7 @@ export class Server {
   private parsed(clientUri: string): Document | undefined {
     const uri = normalize(clientUri);
     const text = uri === undefined ? undefined : this.open.get(uri)?.text;
-    return uri === undefined || text === undefined || !/\.(ya?ml|json)$/i.test(uri) ? undefined : openapiPack.parse(text, uri).doc;
+    return uri === undefined || text === undefined ? undefined : isGraphql(uri) ? graphqlPack.parse(text, uri).doc : /\.(ya?ml|json)$/i.test(uri) ? openapiPack.parse(text, uri).doc : undefined;
   }
 
   private clientUri(uri: string): string {
@@ -566,8 +572,8 @@ export class Server {
 
   private async meaning(clientUri: string, position: LspPosition): Promise<unknown> {
     const doc = this.parsed(clientUri);
-    const named = doc && namedAt(doc.root, offsetAt(doc.text, position));
-    if (doc === undefined || named === undefined) return null;
+    const named = doc && !isGraphql(doc.uri) && namedAt(doc.root, offsetAt(doc.text, position));
+    if (doc === undefined || !named) return null;
     const unit = await this.checkedUnit(doc.uri);
     const uri = unit?.config?.dictionary;
     // Other files can have properties too, and the dictionary isn't for them
@@ -688,6 +694,8 @@ interface LspPosition { readonly line: number; readonly character: number }
 
 const MAX_SNIPPET_LINES = 25;
 
+const isGraphql = (uri: string) => /\.(graphqls?|gql)$/i.test(uri);
+
 /** The definition as written, without its indentation. */
 function snippet({ doc, node }: Target): string {
   const lineStart = doc.text.lastIndexOf("\n", node.range.start - 1) + 1;
@@ -698,7 +706,7 @@ function snippet({ doc, node }: Target): string {
   const shown = lines.slice(0, MAX_SNIPPET_LINES).map((l, i) => (i === 0 ? l.trimStart() : l.slice(Math.min(margin, /^ */.exec(l)?.[0].length ?? 0))));
   if (lines.length > MAX_SNIPPET_LINES) shown.push("…");
   const fence = "`".repeat(Math.max(3, ...[...shown.join("\n").matchAll(/`+/g)].map((m) => m[0].length + 1)));
-  return `${fence}${/\.json$/i.test(doc.uri) ? "json" : "yaml"}\n${shown.join("\n")}\n${fence}`;
+  return `${fence}${isGraphql(doc.uri) ? "graphql" : /\.json$/i.test(doc.uri) ? "json" : "yaml"}\n${shown.join("\n")}\n${fence}`;
 }
 
 function describeRule(rule: RuleMeta): string {

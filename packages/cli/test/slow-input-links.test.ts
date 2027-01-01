@@ -1,5 +1,6 @@
-import { MemoryHost } from "@apiward/engine";
-import { definitionAt, linksOf, openapiPack, usesOf } from "@apiward/format-openapi";
+import { definitionAt, MemoryHost, usesOf } from "@apiward/engine";
+import { graphqlPack } from "@apiward/format-graphql";
+import { linksOf, openapiPack } from "@apiward/format-openapi";
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { quick } from "./slow-input.ts";
@@ -31,4 +32,16 @@ it("finds the definition among very many deep ones that a $dynamicRef can lead t
     return usesOf(links, definitionAt(links, "mem:///a.json", text.indexOf(`"p${count - 1}":{`) + 1)!);
   });
   assert.equal(uses.length, 1);
+});
+
+it("finds the references of a GraphQL schema with very many types, directives and extensions", async () => {
+  const count = 20_000;
+  const each = (make: (i: number) => string) => Array.from({ length: count }, (_, i) => make(i)).join("\n");
+  const text = `directive @d on OBJECT | FIELD_DEFINITION\n${each((i) => `type T${i} @d { a(x: [Int]): [T${(i + 1) % count}!]! @d }\ndirective @e${i} on OBJECT`)}\nunion U = ${each((i) => `| T${i}`)}\n${each(() => "extend type Gone { a: Int }")}\ntype L { a: ${"[".repeat(900)}T1 ${"#".repeat(100_000)}\n${"]".repeat(900)} }`;
+  const graph = await graphqlPack.assemble("mem:///a.graphql", new MemoryHost({ "mem:///a.graphql": text }));
+  const uses = quick("references", () => {
+    const links = graphqlPack.links!(graph, undefined);
+    return usesOf(links, definitionAt(links, "mem:///a.graphql", text.lastIndexOf("type T1 ") + 6)!);
+  });
+  assert.equal(uses.length, 3);
 });

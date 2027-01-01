@@ -1,8 +1,8 @@
 import {
-  accessPolicy, ApiTooLarge, check, dictionaryRule, diffApis, loadDictionary, MemoryHost, requireRule,
+  accessPolicy, ApiTooLarge, check, definitionAt, dictionaryRule, diffApis, loadDictionary, MemoryHost, requireRule, usesOf,
   type ApiGraph, type CheckOptions, type FormatPack, type Rule,
 } from "@apiward/engine";
-import { definitionAt, linksOf, openapiPack as pack, upgradeOpenApi, usesOf } from "@apiward/format-openapi";
+import { openapiPack as pack, upgradeOpenApi } from "@apiward/format-openapi";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { openSession } from "@apiward/docs";
@@ -43,6 +43,11 @@ const FEATURES = {
   access: rule(accessPolicy([{ name: "a", paths: ["/p1*"], tags: ["t1"], needs: "nothing" }, { name: "b", needs: "credentials" }], pack.access)),
   names: rule(dictionaryRule(dictionary, [pack])),
   references: ({ graph }: Input) => pack.references!(graph, VERSION),
+  links: ({ graph }: Input) => {
+    const links = pack.links!(graph, VERSION);
+    const target = definitionAt(links, URI, graph.entry!.text.length / 2);
+    return target && usesOf(links, target);
+  },
   tools: ({ graph }: Input) => pack.tools!(graph, VERSION),
   cases: ({ graph }: Input) => pack.cases!(graph, VERSION, 1).operations[0]?.make(),
   mock: ({ graph }: Input) => pack.mock!(graph, VERSION, { seed: 1, invalidStatus: 422 }).find("POST", "/p1"),
@@ -58,11 +63,6 @@ const FEATURES = {
 const MORE: Readonly<Record<string, (input: Input) => unknown>> = {
   ...Object.fromEntries(Object.keys(pack.optional ?? {}).map((name) => [`apiward:${name}`, rules({ optional: [name] })])),
   "diff with descriptions": ({ graph, changed }) => diffApis(graph, changed, pack, { descriptions: true, trace: true }),
-  "references in editors": ({ graph }) => {
-    const links = linksOf(graph, VERSION);
-    const target = definitionAt(links, URI, graph.entry!.text.length / 2);
-    return target && usesOf(links, target);
-  },
   "search in the docs": ({ graph }) => openSession([{ id: "a", pack, graph }], (uri) => uri).find("a", "no such text"),
   upgrade: ({ host }) => upgradeOpenApi(URI, host, "3.2"),
 };

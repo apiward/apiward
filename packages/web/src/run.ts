@@ -149,6 +149,8 @@ export interface ApiSummary {
   readonly format?: string;
   readonly version?: string;
   readonly entry?: string;
+  /** Instead of an entry, for a GraphQL schema. */
+  readonly files?: readonly string[];
   /** Later versions that it can be upgraded to. */
   readonly upgrades?: readonly string[];
   readonly toolErrors: readonly string[];
@@ -566,6 +568,7 @@ export async function run(input: RunInput, packs: readonly FormatPack[], toolVer
       ...(a.version ? { version: a.version } : {}),
       ...(a.format === "openapi" && a.version ? { upgrades: upgradesFrom(a.version) } : {}),
       ...(spec?.entry ? { entry: pathOf(spec.entry) } : {}),
+      ...(spec?.files ? { files: spec.files.map(pathOf) } : {}),
       toolErrors: a.toolErrors,
     };
   });

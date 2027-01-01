@@ -1,31 +1,10 @@
-/** From a reference to what it leads to, and from a definition to all that refer to it: for editors. */
-import { at, get, getEntry, isString, keysTo, type ApiGraph, type Document, type NamePlace, type Node, type PointerSegment, type Step, type Target } from "@apiward/engine";
+/** The references of an API, for editors: `$ref`, `$dynamicRef`, `mapping` and `defaultMapping` of a discriminator, `operationRef`, and security requirements. */
+import { at, get, getEntry, isString, pathAt, type ApiGraph, type Document, type Link, type NamePlace, type Node, type PointerSegment, type Step, type Target, type TextRange } from "@apiward/engine";
 import { DATA, dynamicTargets, hasAnchors, mappingTarget, NAMES } from "./assemble.ts";
 import { SAID_ELSEWHERE } from "./names.ts";
 import { placeOf } from "./types.ts";
 
-export interface Range {
-  readonly start: number;
-  readonly end: number;
-}
-
-/** A place that names another one: a `$ref` or `$dynamicRef`, a `mapping` or `defaultMapping` of a discriminator, an `operationRef`, or a security requirement. */
-export interface Link {
-  readonly doc: Document;
-  /** What it says. */
-  readonly text: Range;
-  /** From its key on. */
-  readonly range: Range;
-  readonly ref: string;
-  /** Missing if it leads nowhere, or to a file that wasn't loaded. */
-  readonly to?: Target;
-  /** All that a `$dynamicRef` can lead to. Many of them have the same list. */
-  readonly several?: readonly Target[];
-  /** Where it is, as steps: a pointer for each of thousands of deep ones would be large. */
-  readonly from: { readonly step: Step; readonly path: readonly PointerSegment[] };
-}
-
-export const pointerOf = ({ from }: Link): PointerSegment[] => [...keysTo(from.step), ...from.path];
+const has = (range: TextRange, offset: number) => offset >= range.start && offset <= range.end;
 
 /** All in the files of an API, also in parts that it doesn't use yet: those break like the others when a name changes. */
 export function linksOf(graph: ApiGraph, version: string | undefined): Link[] {
@@ -101,79 +80,6 @@ function schemeOf(graph: ApiGraph, from: Document, name: string): Target | undef
   return name.includes("/") ? graph.resolve(from, name) : undefined;
 }
 
-const has = (range: Range, offset: number) => offset >= range.start && offset <= range.end;
-
-export function linkAt(links: readonly Link[], uri: string, offset: number): Link | undefined {
-  return links.find((l) => l.doc.uri === uri && has(l.range, offset));
-}
-
-/** The name of a definition, or the start of what has none, such as a whole file. */
-export function nameOf({ doc, node, pointer }: Target): Range {
-  const key = pointer.length > 0 ? getEntry(at(doc.root, pointer.slice(0, -1)), String(pointer.at(-1)))?.keyRange : undefined;
-  return key ?? { start: node.range.start, end: node.range.start };
-}
-
-/**
- * What the reference at this place leads to, or the innermost definition around it that something refers to.
- * The links can be those of several APIs that share files.
- */
-export function definitionAt(links: readonly Link[], uri: string, offset: number): Target | undefined {
-  const here = links.filter((l) => l.doc.uri === uri && has(l.range, offset));
-  if (here.length > 0) return here.find((l) => l.to !== undefined)?.to;
-  /** How deep each node around the place is. Each API has read the file for itself. */
-  const around = new Map<Document, Map<Node, number>>();
-  const depthOf = ({ doc, node }: Target) => {
-    if (doc.uri !== uri) return undefined;
-    let nodes = around.get(doc);
-    if (nodes === undefined) around.set(doc, (nodes = new Map([doc.root, ...pathAt(doc.root, offset).map((p) => p.node)].map((n, i) => [n, i]))));
-    return nodes.get(node);
-  };
-  let best: { readonly to: Target; readonly depth: number } | undefined;
-  const look = (to: Target) => {
-    const depth = depthOf(to);
-    if (depth !== undefined && (best === undefined || depth > best.depth)) best = { to, depth };
-  };
-  const seen = new Set<readonly Target[]>();
-  for (const { to, several } of links) {
-    if (to !== undefined) look(to);
-    if (several === undefined || seen.has(several)) continue;
-    seen.add(several);
-    several.forEach(look);
-  }
-  return best?.to;
-}
-
-/** What is around an offset, from the outside in, with the key of each. */
-export function pathAt(root: Node, offset: number): { readonly key: PointerSegment; readonly node: Node }[] {
-  const path: { readonly key: PointerSegment; readonly node: Node }[] = [];
-  for (let node: Node | undefined = root; node !== undefined && node.kind !== "scalar"; node = path.at(-1)?.node) {
-    if (node.kind === "array") {
-      const key = node.items.findIndex((item) => has(item.range, offset));
-      if (key === -1) break;
-      path.push({ key, node: node.items[key] as Node });
-    } else {
-      // What an alias of YAML stands for is somewhere else
-      const entry = node.entries.find((e) => has(e.keyRange, offset) || has({ start: e.keyRange.start, end: e.value.range.end }, offset));
-      if (entry === undefined) break;
-      path.push({ key: entry.key, node: entry.value });
-    }
-  }
-  return path;
-}
-
-/** Each API has read a shared file for itself, so the place counts. */
-export function usesOf(links: readonly Link[], { doc: { uri }, node: { range } }: Target): Link[] {
-  const is = (to: Target) => to.node.range.start === range.start && to.node.range.end === range.end && to.doc.uri === uri;
-  const known = new Map<readonly Target[], boolean>();
-  return links.filter(({ to, several }) => {
-    if (to !== undefined && is(to)) return true;
-    if (several === undefined) return false;
-    let found = known.get(several);
-    if (found === undefined) known.set(several, (found = several.some(is)));
-    return found;
-  });
-}
-
 /** The `$ref` whose key or value is at this offset, wherever it is: also in a file that is only a part of an API. */
 export function refAt(node: Node, offset: number): { readonly ref: string; readonly node: Node } | undefined {
   for (let inside: Node | undefined = node; inside !== undefined; ) {
@@ -189,20 +95,9 @@ export function refAt(node: Node, offset: number): { readonly ref: string; reado
   return undefined;
 }
 
-/** Counted from 0, as editors do. */
-export function offsetAt(text: string, position: { readonly line: number; readonly character: number }): number {
-  let offset = 0;
-  for (let line = 0; line < position.line; line++) {
-    const next = text.indexOf("\n", offset);
-    if (next === -1) return text.length;
-    offset = next + 1;
-  }
-  return offset + position.character;
-}
-
 /** The property, parameter or header whose name is at this offset. Also in a file that is only a part of an API.
  * Headers that OpenAPI 3 ignores are left out for 2.0 too, as such a file doesn't say which version it is for. */
-export function namedAt(root: Node, offset: number): { readonly name: string; readonly in: NamePlace; readonly range: Range } | undefined {
+export function namedAt(root: Node, offset: number): { readonly name: string; readonly in: NamePlace; readonly range: TextRange } | undefined {
   const path = pathAt(root, offset);
   const last = path.at(-1);
   if (last === undefined || typeof last.key !== "string") return undefined;

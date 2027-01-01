@@ -7,7 +7,7 @@ import { readMessages, writeMessage, type Message } from "../../cli/src/lsp/rpc.
 /** A thin client: everything about contracts happens in the language server (packages/cli/src/lsp). */
 
 const FILES = "**/*.{yaml,yml,json,graphql,graphqls,gql}";
-const SPECS = { scheme: "file", pattern: "**/*.{yaml,yml,json}" };
+const SPECS = { scheme: "file", pattern: FILES };
 const MAX_RESTARTS = 4;
 
 interface LspRange { readonly start: { readonly line: number; readonly character: number }; readonly end: { readonly line: number; readonly character: number } }

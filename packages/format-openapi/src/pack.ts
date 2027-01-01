@@ -5,6 +5,7 @@ import { openapiChangeCatalog } from "./diff/catalog.ts";
 import { kongRules } from "./kong/index.ts";
 import { accessOf } from "./access.ts";
 import { attributesOf } from "./attributes.ts";
+import { linksOf } from "./links.ts";
 import { namesOf } from "./names.ts";
 import { casesOpenApi } from "./mock/cases.ts";
 import { trafficOpenApi } from "./mock/traffic.ts";
@@ -69,6 +70,7 @@ export const openapiPack: FormatPack = {
   cases: (graph, version, seed) => casesOpenApi(graph, family(version), seed),
   access: (graph, version, visitor) => accessOf(graph, family(version), visitor),
   attributes: (graph, version, visit, problem, sources) => attributesOf(graph, family(version), visit, problem, sources),
+  links: linksOf,
   names: (graph, version) => namesOf(graph, family(version), version),
   traffic: (graph, version) => trafficOpenApi(graph, family(version)),
   trafficRules: ["operation-documented", "status-documented", "media-type-documented", "header-documented", "header-valid", "body-valid", "wrong-request-refused", "unknown-names-alike", "not-covered"],

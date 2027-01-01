@@ -231,6 +231,28 @@ test("finds all references to a definition, in each API that reads the file", as
   await e.stop();
 });
 
+test("follows the names of GraphQL types, in all files of the schema", async () => {
+  const [a, b] = ["type Query {\n  pet: Pet\n}\n", '"""A pet"""\ntype Pet { id: ID! }\n'];
+  for (const project of [true, false]) {
+    const text = project ? a : a + b;
+    const dir = folder({ ...(project ? { ".apiward.yaml": 'extends: []\napis: { g: { files: ["*.graphql"] } }\n', "b.graphql": b } : {}), "a.graphql": text });
+    const e = new Editor();
+    await e.start();
+    const uri = url(dir, "a.graphql");
+    e.open(uri, text);
+    const at = { textDocument: { uri }, position: { line: 1, character: 9 } };
+    const [file, line] = project ? ["b.graphql", 1] : ["a.graphql", 4];
+    const found = await e.request("textDocument/definition", at);
+    assert.deepEqual([found.uri, found.range], [url(dir, file), { start: { line, character: 5 }, end: { line, character: 8 } }]);
+    const hover = await e.request("textDocument/hover", at);
+    assert.match(hover.contents.value, /^\*\*Pet\*\*[^]*```graphql\n"""A pet"""\ntype Pet \{ id: ID! \}\n```$/);
+    const uses = (await e.request("textDocument/references", { ...at, context: { includeDeclaration: true } })) as { uri: string; range: { start: { line: number } } }[];
+    assert.deepEqual(uses.map((u) => [u.uri, u.range.start.line]).sort(), [[uri, 1], [url(dir, file), line]].sort());
+    assert.equal(await e.request("textDocument/hover", { ...at, position: { line: 1, character: 3 } }), null);
+    await e.stop();
+  }
+});
+
 test("finds no references in a part of a project whose configuration has a mistake", async () => {
   const dir = folder({ ".apiward.yaml": "apis: 5\n", "openapi.yaml": SPEC, "schemas.yaml": SCHEMAS });
   const e = new Editor();

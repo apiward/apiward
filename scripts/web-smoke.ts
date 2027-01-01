@@ -291,6 +291,18 @@ try {
   await cursor("title:");
   await keyIn("F12");
   await waitFor("document.getElementById('toast').textContent.includes('no reference')", "what it says elsewhere");
+  // The names of GraphQL types
+  await sampleOf("graphql");
+  await cursor("OrderStatus");
+  await evaluate("document.getElementById('text').dispatchEvent(new Event('keyup'))");
+  expect(await evaluate<boolean>("!document.getElementById('ref-go').hidden"), "offers to go to a GraphQL type");
+  await keyIn("F12");
+  await waitFor("!document.getElementById('ref-back').hidden", "the GraphQL type");
+  expect((await at()).endsWith("enum OrderStatus {"), "goes to the definition of a GraphQL type", await at());
+  await keyIn("F12", { shiftKey: true });
+  await waitFor("!document.getElementById('uses').hidden", "its uses");
+  expect((await evaluate<string>("document.querySelector('#uses strong').textContent")) === "1 use of OrderStatus", "lists the uses of a GraphQL type");
+  await sampleOf("petstore");
   await cursor("/pets/{petId}");
   await evaluate(`${toDocs}.click()`);
   await shows("GET /pets/{petId}");

@@ -1,6 +1,7 @@
 import type { OperationAttributes, OperationSource } from "./require.ts";
 import type { AccessVisitor, ApiAccess } from "./access.ts";
 import type { ApiNames } from "./api-names.ts";
+import type { Link } from "./links.ts";
 import type { Fix } from "./fix.ts";
 import type { Host } from "./host.ts";
 import type { ApiDocs, Meaning } from "./docs.ts";
@@ -171,6 +172,8 @@ export interface FormatPack {
   readonly diff?: ChangeCatalog;
   /** The operations of an API and all references, to say how a place is reached. Missing for a format without references. */
   references?(graph: ApiGraph, version: string): ApiReferences;
+  /** All places that name another one, for editors. */
+  links?(graph: ApiGraph, version: string | undefined): readonly Link[];
   /** Answers requests as the API would (ADR 0008). */
   mock?(graph: ApiGraph, version: string, options: MockOptions): ApiMock;
   /** Requests at the limits of the contract, to test an implementation with. The same seed gives the same ones. */

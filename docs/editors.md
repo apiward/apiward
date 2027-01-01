@@ -20,7 +20,8 @@ It needs nothing else: Apiward is inside it and runs on VS Code's own Node.js. O
 | Any other OpenAPI file | The specification's rules and `apiward:recommended` |
 | Breaking changes | Compared with the main branch, where you make them |
 | `$ref` | Go to Definition, also into other files. Hover to see the definition. The same for `$dynamicRef`, for what a `discriminator` or a security requirement names, and for an `operationRef` into a file that the API loads |
-| A schema, or anything else that is referred to | Find All References, in all files of every API of the project that uses the file |
+| The name of a type or directive in a GraphQL schema | Go to Definition, in all files of the schema. Hover to see the definition. A type that is only extended here leads to its first `extend` |
+| A schema, a GraphQL type, or anything else that is referred to | Find All References, in all files of every API of the project that uses the file |
 | Quick fixes | For the problems below, on the light bulb (<kbd>⌘.</kbd> or <kbd>Ctrl+.</kbd>) |
 | Names of properties, parameters and headers | Hover to see what one means, if it is in your [data dictionary](dictionary.md#register-the-names), and which name to use instead of another one |
 | Rule names in `.apiward.yaml` | Hover to see what a rule checks, why, and how to fix it |
@@ -61,11 +62,11 @@ Run **Apiward: Show Output** from the Command Palette. It says whether Apiward s
 
 ## Playground
 
-The editor of the [playground](https://apiward.github.io/apiward/playground/) follows references in OpenAPI files too:
+The editor of the [playground](https://apiward.github.io/apiward/playground/) follows references in OpenAPI files and the names of types in GraphQL schemas too:
 
 | | Button | Keys |
 |---|---|---|
-| To the definition | **Go to definition**, with the cursor on a reference | <kbd>F12</kbd>, or <kbd>Ctrl</kbd> and a click (<kbd>⌘</kbd> on a Mac) |
+| To the definition | **Go to definition**, with the cursor on a reference or the name of a type | <kbd>F12</kbd>, or <kbd>Ctrl</kbd> and a click (<kbd>⌘</kbd> on a Mac) |
 | Back, step by step | **← Back** | <kbd>Alt+←</kbd> (<kbd>Ctrl+-</kbd> on a Mac) |
 | All that refers to the definition at the cursor | **Find uses** | <kbd>Shift+F12</kbd> |
 

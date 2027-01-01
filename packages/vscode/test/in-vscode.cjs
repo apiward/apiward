@@ -72,6 +72,13 @@ exports.run = async () => {
   const uses = await ask("vscode.executeReferenceProvider", uri, doc.positionAt(doc.getText().indexOf("schemas.yaml") + 2));
   assert.ok(uses.some((u) => u.uri.toString() === uri.toString()), JSON.stringify(uses));
 
+  const schema = await vscode.workspace.openTextDocument(vscode.Uri.joinPath(root, "a.graphql"));
+  const pet = schema.positionAt(schema.getText().indexOf(": Pet") + 3);
+  const [type] = await ask("vscode.executeDefinitionProvider", schema.uri, pet);
+  assert.equal(type.uri.toString(), vscode.Uri.joinPath(root, "b.graphql").toString());
+  const petUses = await ask("vscode.executeReferenceProvider", schema.uri, pet);
+  assert.ok(petUses.some((u) => u.uri.toString() === schema.uri.toString()), JSON.stringify(petUses));
+
   await replace(doc, '"200"', '"201"');
   const [change] = await until(() => ours(uri).length > 0 && ours(uri), "a breaking change is shown");
   assert.equal(change.severity, vscode.DiagnosticSeverity.Warning);
