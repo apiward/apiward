@@ -29,6 +29,11 @@ export const hostile = (MANY = 5000, LONG = 1_000_000): Readonly<Record<string, 
   "many parameters of the path": () => sharing(MANY, { parameters: times(MANY, (i) => param(i)), ...post({}) }),
   "many parameters of the operation": () => sharing(MANY, post({ parameters: times(MANY, (i) => param(i)) })),
   "many tags": () => sharing(MANY, post({ tags: times(MANY, (i) => `t${i}`) })),
+  // Repeated characters that a pattern can begin at again and again
+  "long paths, names and media types": () => {
+    const api = sharing(1, post({ requestBody: { content: { [`multipart/${" ".repeat(LONG)};\n`]: { schema: { type: "object" }, encoding: { a: {} } } } } }), { [`a${"_".repeat(LONG)}x y`]: text });
+    return { ...api, paths: { ...(api["paths"] as Json), [`/${"{".repeat(LONG)}`]: { get: { responses: OK } }, [`${"/".repeat(LONG)}x`]: { get: { responses: OK } } } };
+  },
   "a long summary": () => sharing(MANY, post({ summary: `${" ".repeat(LONG)}a`, operationId: "a".repeat(LONG) })),
   "a long description": () => sharing(MANY, post({ description: "[a](b) `c` <d> ".repeat(LONG / 15) })),
   "a large extension": () => sharing(MANY, post({ "x-owner": map(MANY, () => "a") })),

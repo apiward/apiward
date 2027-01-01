@@ -6,7 +6,7 @@ import type { MockSent } from "./session.ts";
  * can have a path such as "/../../admin". And without its value, "/pets/{id}" would be all pets.
  */
 export function refusalOf(base: string, { target, missing }: Pick<MockSent["request"], "target" | "missing">): string | undefined {
-  const root = base.replace(/\/+$/, "");
+  const root = base.replace(/(?<!\/)\/+$/, "");
   const { origin, pathname } = new URL(`${root}/`);
   const url = URL.canParse(`${root}${target}`) ? new URL(`${root}${target}`) : undefined;
   // A browser leaves out tabs and newlines, and spaces at the end

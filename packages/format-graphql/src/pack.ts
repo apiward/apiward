@@ -100,7 +100,7 @@ export const graphqlPack: FormatPack = {
     const code = withoutStringsAndComments(text);
     // First: a query can have a field that is called "schema"
     if (/^\s*(?:\{|(?:query|mutation|subscription|fragment)\b)/.test(code)) return "other";
-    return /^\s*(?:type\s+Query\b|schema\s*[{@])/m.test(code) ? "root" : "part";
+    return /^[^\S\r\n\u2028\u2029]*(?:type\s+Query\b|schema\s*[{@])/m.test(code) ? "root" : "part";
   },
   compliance: () => complianceRules,
   recommended: () => recommendedRules,

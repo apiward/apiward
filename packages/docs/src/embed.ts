@@ -238,7 +238,7 @@ export class ApiwardDocs extends Base implements ApiwardDocsElement {
     if (!base) return undefined;
     const url = URL.canParse(base, document.baseURI) ? new URL(base, document.baseURI) : undefined;
     if (url === undefined || !/^https?:$/.test(url.protocol)) throw new Error(`${server ? "server" : "mock"} isn't a web address: ${base}`);
-    return { base: `${url.origin}${url.pathname}`.replace(/\/+$/, ""), mock: !server, headers: this.sentWith };
+    return { base: `${url.origin}${url.pathname}`.replace(/(?<!\/)\/+$/, ""), mock: !server, headers: this.sentWith };
   }
 
   private put(name: string, value: string | null | undefined): void {

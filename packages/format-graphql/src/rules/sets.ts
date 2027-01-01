@@ -237,7 +237,7 @@ const ENTRIES = ["items", "results", "entries", "elements", "records", "rows", "
 /** Words that end what is counted: "30 days of orders" */
 const ENDS = new Set(["of", "in", "from", "with", "per", "for", "by", "that", "which", "are", "is", "and", "or", "at", "to", "on"]);
 /** Roughly the same for one and many: "entry" and "entries" */
-const stem = (word: string) => word.replace(/[iesy]+$/, "");
+const stem = (word: string) => word.replace(/(?<![iesy])[iesy]+$/, "");
 
 /** "At most 20 orders", and not "Orders of the last 30 days", "worth up to 100 euros" or "up to 2024-01-01". */
 function saysLimit(f: Field): boolean {
