@@ -197,7 +197,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: apiward/apiward/action@v0.73
+      - uses: apiward/apiward/action@v0.74
 ```
 
 It runs both checks and writes one comment if something fails or the contract changed, as on this [example pull request](https://github.com/apiward/apiward-demo/pull/1). For GitLab and other systems, see [CI](ci.md).

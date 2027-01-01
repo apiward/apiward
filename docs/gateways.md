@@ -48,7 +48,7 @@ rulesets:
 For your team, put the rules in a repository of their own, and make an image with them:
 
 ```dockerfile
-FROM ghcr.io/apiward/apiward:0.73
+FROM ghcr.io/apiward/apiward:0.74
 COPY . /rules
 ```
 
