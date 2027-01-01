@@ -15,8 +15,10 @@ export type Setting = Severity | "off";
 export type Fits = (name: string, steps: Effort) => boolean;
 export interface Matcher {
   readonly fits: Fits;
-  /** What `except` leaves out, each by itself. */
-  readonly excepts?: readonly { readonly pattern: string; readonly fits: Fits }[];
+  /** What `except` leaves out, each by itself, as in "flag.0.except.0 (^tmpfs)". */
+  readonly excepts?: readonly { readonly name: string; readonly fits: Fits }[];
+  /** Examples of names that it is not for. */
+  readonly passes?: readonly string[];
   /** Undefined: everywhere. */
   readonly in?: readonly NamePlace[];
 }
@@ -131,12 +133,12 @@ function checkerFor(place: NamePlace, dictionary: Dictionary, differing: Readonl
   };
 }
 
-/** Patterns in `except` that leave out none of these names. One that takes too long isn't called unused. */
+/** Patterns in `except` that leave out none of these names, and none of the examples in `passes`, which would be wrong without them. One that takes too long isn't called unused. */
 export function unusedExcepts(dictionary: Dictionary, names: readonly Pick<NamedValue, "name" | "in">[]): string[] {
   const steps = new Effort(SELECT_STEPS);
-  return [...dictionary.allow, ...dictionary.flag].flatMap(({ excepts = [], in: places = dictionary.in }) => {
-    const here = excepts.length === 0 ? [] : [...new Set(names.filter((n) => places.includes(n.in)).map((n) => n.name))];
-    return excepts.flatMap(({ pattern, fits }) => {
+  return [...dictionary.allow, ...dictionary.flag].flatMap(({ excepts = [], passes = [], in: places = dictionary.in }) => {
+    const here = excepts.length === 0 ? [] : [...new Set([...passes, ...names.filter((n) => places.includes(n.in) && dictionary.in.includes(n.in)).map((n) => n.name)])];
+    return excepts.flatMap(({ name: pattern, fits }) => {
       try {
         return here.some((name) => fits(name, steps)) ? [] : [pattern];
       } catch {

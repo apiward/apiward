@@ -60,7 +60,10 @@ describe("apiward dictionary show", () => {
     assert.match(showTerms(slow, ["a".repeat(3000)]).problems[0]?.message ?? "", /takes too long/);
     // Nobody knows whether one that takes too long is of use
     const excepts = loadDictionary("flag:\n  - { pattern: ^b, except: [^c], message: No }\n  - { pattern: ^a, except: ['(.*)(.*)(.*)(.*)(.*)\\1x$'], message: No }\n", "mem:///d.yaml").dictionary as Dictionary;
-    assert.deepEqual(quick("except", () => unusedExcepts(excepts, [{ name: "a".repeat(3000), in: "property" }])), ["^c"]);
+    assert.deepEqual(quick("except", () => unusedExcepts(excepts, [{ name: "a".repeat(3000), in: "property" }])), ["flag.0.except.0 (^c)"]);
+    const places = loadDictionary("in: [property, query]\nflag:\n  - { pattern: ^tmp, in: [parameter], except: [^tmpfs, ^tmpl], passes: [tmplName], message: No }\n", "mem:///d.yaml").dictionary as Dictionary;
+    const unused = (place: "path" | "query") => unusedExcepts(places, [{ name: "tmpfsId", in: place }]);
+    assert.deepEqual([unused("path"), unused("query")], [["flag.0.except.0 (^tmpfs)"], []], "places that the dictionary isn't for don't count, and examples do");
     const terms = Array.from({ length: 20_000 }, (_, i) => `  name${i}Of: { extended: error, insteadOf: [other${i}] }`).join("\n");
     const large = loadDictionary(`in: [property, parameter, header, cookie]\nterms:\n${terms}\n`, "mem:///d.yaml").dictionary as Dictionary;
     const words = Array.from({ length: 100 }, (_, i) => `other${i}`);

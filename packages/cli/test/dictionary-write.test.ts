@@ -200,7 +200,7 @@ describe("apiward dictionary write", () => {
   it("lists what except leaves out for nothing, if it has seen all APIs", () => {
     api("p.json", { tmpfsSize: text, isOpen: text, other: text });
     const old = "allow:\n  - { pattern: ^is, except: [^isNot] }\nflag:\n  - { pattern: ^tmp, except: [^tmpfs, ^tmpOld, ther$], message: No }\n  - { pattern: ^tmp, in: [query], except: [^tmpfs], message: No }\n";
-    const said = /· 4 patterns in except that no API needs any more: \^isNot, \^tmpOld, ther\$, \^tmpfs\n/;
+    const said = /· 4 patterns in except that no API needs any more: allow\.0\.except\.0 \(\^isNot\), flag\.0\.except\.1 \(\^tmpOld\), flag\.0\.except\.2 \(ther\$\), flag\.1\.except\.0 \(\^tmpfs\)\n/;
     assert.match(from(["p"], old).out, said, "other names, names that the pattern doesn't fit, and those in other places don't count");
     assert.match(run("dictionary", "write", "--output", "names.yaml").out, said, "also when the names are registered");
     assert.doesNotMatch(run("dictionary", "write", "--api", "p", "--output", "names.yaml").out, /except/);
