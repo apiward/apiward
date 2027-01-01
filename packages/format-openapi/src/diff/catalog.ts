@@ -1,4 +1,6 @@
-import { byText, detailsOf,
+import {
+  byText,
+  detailsOf,
   DiffProblem,
   encodePointer,
   get,

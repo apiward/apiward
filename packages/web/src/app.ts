@@ -2,7 +2,6 @@
  * Playground UI. Everything that touches the page lives here; checks run in
  * worker.ts. User content is only ever put on the page with textContent.
  */
-import { byText } from "@apiward/engine";
 import { Editor, IS_MAC } from "./editor.ts";
 import type { DocsSource, DocsWant, Mistake, MockAsk } from "@apiward/docs";
 import { DocsView, h, type Page } from "@apiward/docs/ui";
@@ -941,7 +940,7 @@ function renderFixed() {
 // ---------- upgrade ----------
 /** Offered while checking. Most tools know 3.1 by now, and not many know 3.2. */
 function renderUpgrade() {
-  const versions = [...new Set((state.output?.apis ?? []).flatMap((a) => a.upgrades ?? []))].sort(byText);
+  const versions = [...new Set((state.output?.apis ?? []).flatMap((a) => a.upgrades ?? []))].sort((a, b) => (a < b ? -1 : 1));
   el.upgrade.hidden = versions.length === 0 || state.mode === "compare" || Object.keys(state.files).length === 0;
   if (el.upgradeTo.options.length !== versions.length || versions.some((v, i) => el.upgradeTo.options[i]?.value !== v)) {
     el.upgradeTo.replaceChildren(...versions.map((v) => h("option", { value: v }, v)));

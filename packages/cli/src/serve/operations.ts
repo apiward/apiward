@@ -1,5 +1,7 @@
 /** What the service can do with the files in a request. Nothing here touches a disk or the network. */
-import { byText, ACCESS_POLICY,
+import {
+  byText,
+  ACCESS_POLICY,
   entriesForApis,
   REQUIRED,
   severityFor,

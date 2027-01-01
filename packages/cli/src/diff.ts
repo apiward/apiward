@@ -2,7 +2,9 @@ import { execFile, execFileSync, spawnSync } from "node:child_process";
 import { join, matchesGlob, posix, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
-import { byText, LongKeys,
+import {
+  byText,
+  LongKeys,
   describeExpired,
   describeUses,
   diffApis,

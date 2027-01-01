@@ -2,7 +2,9 @@
  * The playground's check: in-memory files in, plain serializable results out.
  * No DOM and no Node APIs, so it runs in a Web Worker and in Node tests alike.
  */
-import { byText, resolveUri,
+import {
+  byText,
+  resolveUri,
   withoutQuery,
   at,
   check,
