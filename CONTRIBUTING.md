@@ -58,7 +58,9 @@ npm trusts that workflow file by name ([trusted publishing](https://docs.npmjs.c
 npm trust github apiward --file release.yml --repo apiward/apiward --env npm --allow-publish
 ```
 
-**Old versions:** [SECURITY.md](SECURITY.md#supported-versions) says how long a version is kept without a warning. After a minor release, the script prints the `npm deprecate` command for those that are too old now. Run it once the version is published: npm asks for your second factor, so the workflow doesn't do it. An empty message takes a warning back.
+**Old versions:** [SECURITY.md](SECURITY.md#supported-versions) says how long a version is kept without a warning. After each release, `deprecate.yml` marks those that are too old now. If it fails, `npm run deprecate` does the same with your own login, and the next run catches up anyway. To take a warning back, run `npm deprecate apiward@<version> ""`.
+
+It needs a token, because trusted publishing doesn't cover this. When the token has expired, make a new [granular token](https://www.npmjs.com/settings/~/tokens) on npm: only the package `apiward`, "Read and write (stage only)", no organizations. Save it as `NPM_DEPRECATE_TOKEN` in the environment `npm-deprecate` of the repository, which only `main` can use.
 
 The VS Code Marketplace trusts the workflow in the same way, with the environment `marketplace`. After a move to another owner, the first release makes a new container image, which is private: make it public in the settings of the package, then use "Re-run failed jobs".
 
@@ -71,6 +73,7 @@ The VS Code Marketplace trusts the workflow in the same way, with the environmen
 | Updates of actions, dev dependencies and the base image | Dependabot, as pull requests |
 | The release button | `start-release.yml`. Needs "Allow GitHub Actions to create and approve pull requests" in the repository's settings |
 | Publishing, release notes, the `v0.x` tag, the MCP registry, then installing what was published | `release.yml` |
+| Warnings on npm for versions that are too old | `deprecate.yml`, after each release, or by hand |
 | Code scanning, secret scanning | GitHub's settings for the repository |
 
 ## Decisions
