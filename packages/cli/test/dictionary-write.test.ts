@@ -1,6 +1,6 @@
 /** `apiward dictionary write`: the data dictionary made from the APIs, and what happens to one that is there. */
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { loadDictionary, parseYaml, toValue } from "@apiward/engine";
@@ -190,11 +190,26 @@ describe("apiward dictionary write", () => {
   });
 
   it("only calls a name unused if it has seen all APIs", () => {
-    write("g.graphql", "type Query { b: String }\n");
     const old = "terms:\n  a: {}\n  b: {}\n";
     assert.match(from(["p"], old).out, /^names\.yaml has all names already\n· 1 name in no API any more: b\n/);
-    write(".apiward.yaml", "extends: []\napis:\n  p: { entry: p.json }\n  g: { entry: g.graphql }\n");
-    assert.doesNotMatch(run("dictionary", "write", "--output", "names.yaml").out, /any more/);
+    assert.doesNotMatch(run("dictionary", "write", "--api", "p", "--output", "names.yaml").out, /any more/);
+  });
+
+  it("writes the names of GraphQL if the file is for them, also in their own spelling", () => {
+    api("p.json", { customer_id: text, size: number });
+    mkdirSync(join(dir, "g"));
+    write("g/a.graphql", "type Query { customer(customerId: ID!): Customer }\n");
+    write("g/b.graphql", 'type Customer { "Who buys" customerId: ID, size: Int, tags: [String] }\n');
+    write("names.yaml", "in: [property, parameter, field, argument]\nterms:\n  customer_id: {}\n");
+    write(".apiward.yaml", "extends: []\ndictionary: { file: names.yaml }\napis:\n  p: { entry: p.json }\n  g: { files: [\"g/*.graphql\"], format: graphql }\n");
+    assert.match(run("check").all, /customerId isn't in the data dictionary, which has customer_id/);
+    assert.match(run("dictionary", "write").out, /^Added 3 names to names\.yaml\n/);
+    const now = read("names.yaml");
+    assert.match(now, /  customerId:\n    means: "Who buys"\n    in: \[field, argument\]\n/);
+    assert.match(now, /  size:\n    means: ""\n    schema: \{ type: integer \}\n/);
+    assert.match(now, /  tags:\n    means: ""\n    schema: \{ type: array \}\n    in: \[field\]\n/);
+    assert.equal(run("check").status, 0);
+    assert.match(run("dictionary").out, /g: the names of GraphQL are only compared with a data dictionary/);
   });
 
   it("lists what except leaves out for nothing, if it has seen all APIs", () => {
@@ -214,7 +229,7 @@ describe("apiward dictionary write", () => {
   it("writes nothing if an API can't be read", () => {
     const r = run("dictionary", "write", "a.json", "none.json", "--output", "new.yaml");
     assert.equal(r.status, 3);
-    assert.match(r.err, /none\.json: [^]*nothing was written/);
+    assert.match(r.err, /none\.json: [^\n]*\napiward: nothing was written/);
     assert.equal(existsSync(join(dir, "new.yaml")), false);
   });
 

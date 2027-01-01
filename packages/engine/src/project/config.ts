@@ -107,6 +107,8 @@ export interface ProjectConfig {
   readonly require?: readonly Requirement[];
   /** Names in the access policy that fit no API here. */
   readonly unmatched: readonly string[];
+  /** All APIs of the project are GraphQL, also those of other rule sets. */
+  readonly onlyGraphql: boolean;
 }
 
 /** A problem in the config file itself (exit code 3). */
@@ -205,6 +207,7 @@ export function loadConfig(text: string, uri: string, options: { readonly settin
   if (errors.length > 0) return { errors };
 
   const dictionary = raw.dictionary?.file ?? raw.names?.file;
+  const onlyGraphql = options.settingsOnly !== true && apis.length > 0 && apis.every((a) => formatOf(a) === "graphql");
   const mayDiffer = raw.names?.mayDiffer === undefined ? raw.dictionary?.mayDiffer : { ...raw.names.mayDiffer, ...raw.dictionary?.mayDiffer };
   return {
     errors: [],
@@ -231,9 +234,10 @@ export function loadConfig(text: string, uri: string, options: { readonly settin
       remote: { allow: raw.remote?.allow ?? false, hosts: raw.remote?.hosts ?? [] },
       output: raw.output ?? {},
       doc,
+      onlyGraphql,
       unmatched: [
         // The service can be asked about others
-        ...([["dictionary.file", "the dictionary", dictionary], ["require", "it", raw.require]] as const).flatMap(([setting, it, value]) => (value !== undefined && options.settingsOnly !== true && apis.length > 0 && apis.every((a) => formatOf(a) === "graphql") ? [`${setting}: all APIs are GraphQL, and ${it} only checks OpenAPI so far`] : [])),
+        ...(raw.require !== undefined && onlyGraphql ? ["require: all APIs are GraphQL, and it only checks OpenAPI so far"] : []),
         ...[
           ...classes.map(([name, c]) => ["access", name, c.apis] as const),
           ...required.flatMap(([name, r]) => [["require", name, r.only?.apis] as const, ["require", name, r.except?.apis] as const]),

@@ -90,7 +90,7 @@ export function verifyGates(config: ProjectConfig, run: ProjectRun, custom: read
     const known = new Map(settings);
     // The project's gate can be for APIs that aren't listed or not checked this time
     const own = at[0] === "apis" ? config.apis.find((a) => a.id === api?.id) : undefined;
-    if (own !== undefined && formatOf(own) === "graphql") for (const { meta } of PROJECT_RULES) known.delete(meta.id);
+    if (own !== undefined && formatOf(own) === "graphql") for (const { meta } of PROJECT_RULES) if (custom.find((r) => r.meta.id === meta.id)?.meta.formats?.includes("graphql") !== true) known.delete(meta.id);
     if (at[0] === "apis" ? limited(config.apis.find((a) => a.id === api?.id)) : config.apis.some(limited)) known.set(TOOLS_LIMIT.id, TOOLS_LIMIT.severity);
     if (gate.requireBase && !gate.mandatory.includes(BREAKING_CHANGES)) {
       errors.push({ uri: config.uri, pointer: [...at, "requireBase"].map((s) => `/${s}`).join(""), message: `${[...at, "requireBase"].join(".")}: this needs ${BREAKING_CHANGES} in mandatory` });

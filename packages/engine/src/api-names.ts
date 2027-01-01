@@ -1,12 +1,12 @@
 /** The names of an API and what they stand for, to compare them with those of other APIs and of the dictionary. */
 import type { PointerSegment } from "./model.ts";
 
-export const PLACES = ["property", "query", "path", "form", "header", "cookie"] as const;
+export const PLACES = ["property", "query", "path", "form", "header", "cookie", "field", "argument"] as const;
 export type NamePlace = (typeof PLACES)[number];
-/** Many headers and cookies have names that no team chose, so these only count if somebody asks for them. */
+/** Many headers and cookies have names that no team chose, and GraphQL is often written in another way than the rest, so these only count if somebody asks for them. */
 export const USUAL_PLACES: readonly NamePlace[] = ["property", "query", "path", "form"];
 /** A team can write parameters in another way than properties. */
-export const styleOf = (place: NamePlace): "property" | "parameter" | "header" | "cookie" => (place === "query" || place === "path" || place === "form" ? "parameter" : place);
+export const styleOf = (place: NamePlace): "property" | "parameter" | "header" | "cookie" | "graphql" => (place === "query" || place === "path" || place === "form" ? "parameter" : place === "field" || place === "argument" ? "graphql" : place);
 
 export interface NamedValue {
   readonly name: string;

@@ -40,7 +40,7 @@ const FEATURES = {
     { name: "b", responses: ["2XX"], property: ["code"], responseHeader: ["X-Id"] },
   ], pack.attributes)),
   access: rule(accessPolicy([{ name: "a", paths: ["/p1*"], tags: ["t1"], needs: "nothing" }, { name: "b", needs: "credentials" }], pack.access)),
-  names: rule(dictionaryRule(dictionary, pack.names)),
+  names: rule(dictionaryRule(dictionary, [pack])),
   references: ({ graph }: Input) => pack.references!(graph, VERSION),
   tools: ({ graph }: Input) => pack.tools!(graph, VERSION),
   cases: ({ graph }: Input) => pack.cases!(graph, VERSION, 1).operations[0]?.make(),

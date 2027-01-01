@@ -179,12 +179,32 @@ flag:
 | `query`, `path`, `form` | Parameters. `parameter` is short for these three |
 | `header` | Headers of requests and answers |
 | `cookie` | Cookies of requests |
+| `field` | GraphQL: fields of types and inputs |
+| `argument` | GraphQL: arguments of fields |
 
-- **`in` at the top** says what is checked at all. Without it: `[property, parameter]`. Headers and cookies have to be named, because many of them have standard names that no team chose.
+- **`in` at the top** says what is checked at all. Without it: `[property, parameter]`. Headers and cookies have to be named, because many of them have standard names that no team chose. So do the fields and arguments of [GraphQL](#graphql).
 - **`in` of a term, `allow` or `flag`** makes it count only there. Here, `X-Tenant` is right as a header, and not as a property.
 - **`unregistered`** has one severity for everything, or one for each place. Places that it leaves out have `error`. With `off`, only `flag`, `insteadOf`, `extended` and the types count there.
 - **The case of a header** doesn't matter, so `x-tenant` is `X-Tenant`. Patterns do see it, unless they are written as `/^x-/i`.
 - **Not checked:** `Authorization`, `Accept` and `Content-Type` as headers in OpenAPI 3, which ignores them, and the names in security schemes.
+
+### GraphQL
+
+The same dictionary can be for GraphQL schemas too. Name their places in `in`:
+
+```yaml
+in: [property, parameter, field, argument]
+terms:
+  customerId: { means: The customer in the CRM, schema: { type: string } }
+  customer_email: { in: [property, parameter] }
+  customerEmail: { in: [field, argument] }
+allow:
+  - { pattern: "^(edges|node|pageInfo|cursor)$", in: [field] }
+```
+
+- **A term without `in`** is for all of them. Where REST and GraphQL write a name in different ways, register both, each with its places.
+- **The fields of `Query`, `Mutation` and `Subscription`** aren't checked, as they are what an API can do, and not data. Their arguments are.
+- **Types:** `Int` is `integer`, `Float` is `number`, an enum is `string`, and a list is `array`. `ID` and your own scalars fit every type.
 
 ### Look a name up
 
@@ -240,6 +260,6 @@ For the dictionary file, `apiward check` is enough. For `apiward dictionary`, th
 
 A tool can compare names and types, but not whether two teams mean the same by a word. For the style of names in each API, [write a rule](rules.md) with the function `casing`.
 
-GraphQL schemas aren't compared so far.
+`apiward dictionary` without a file doesn't compare GraphQL schemas. [With a dictionary](#graphql), `apiward check` does.
 
 In 0.68, the command was `apiward names`, and the field of `.apiward.yaml` was `names`. Both still work until the next major version.

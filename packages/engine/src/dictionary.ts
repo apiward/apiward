@@ -43,7 +43,7 @@ export const DICTIONARY: RuleMeta = {
   id: "apiward/dictionary",
   category: "design",
   severity: "error",
-  formats: ["openapi"],
+  formats: ["openapi", "graphql"],
   why: "When each API has its own name or type for the same thing, everybody who uses several of them has to translate, and mixes them up.",
   howToFix: "Use the name and the type of the data dictionary. If this is something new, register it there with its meaning, so that other APIs can use it too.",
   docs: guide("dictionary", "register-the-names"),
@@ -94,6 +94,8 @@ function checkerFor(place: NamePlace, dictionary: Dictionary, differing: Readonl
   const isOfOwnStyle = (place === "header" || place === "cookie") && dictionary.in.some((other) => styleOf(other) !== place);
   const examples = [...terms.values()].filter((term) => !isOfOwnStyle || term.in !== undefined);
   const spelled = new Map(examples.map(({ name }) => [plainName(name), name]));
+  // GraphQL can have a name for the same in its own spelling, which the message still compares with the others
+  const isOwnSpelling = (near: string) => styleOf(place) === "graphql" && terms.get(near)?.in === undefined;
   const extendable = new Map(examples.filter((t) => t.extended !== "off").map((t) => [wordsOf(t.name).join(" "), t]));
   const longest = [...extendable.keys()].reduce((most, words) => Math.max(most, words.split(" ").length), 0);
   const bits = new Map([...terms.values()].flatMap((t) => (t.types === undefined ? [] : [[t.name, fittingBits(bitsOf(plainTypes(t.types)))] as const])));
@@ -129,7 +131,7 @@ function checkerFor(place: NamePlace, dictionary: Dictionary, differing: Readonl
     const elsewhere = dictionary.terms.get(name)?.in;
     if (elsewhere !== undefined) return { severity: unregistered, isUnregistered: true, message: `${shown} is in the data dictionary for ${elsewhere.join(" and ")}, but not for ${place}` };
     const near = spelled.get(plainName(name));
-    return { severity: unregistered, isUnregistered: true, message: `${shown} isn't in the data dictionary${near !== undefined ? `, which has ${near}` : ""}`, isNew: near === undefined || differing.has(plainName(name)) };
+    return { severity: unregistered, isUnregistered: true, message: `${shown} isn't in the data dictionary${near !== undefined ? `, which has ${near}` : ""}`, isNew: near === undefined || isOwnSpelling(near) || differing.has(plainName(name)) };
   };
 }
 
@@ -227,9 +229,9 @@ export function statusIn(dictionary: Dictionary, mayDiffer?: MayDiffer): (value:
 export const everywhere = (setting: Setting): Record<NamePlace, Setting> => Object.fromEntries(PLACES.map((place) => [place, setting])) as Record<NamePlace, Setting>;
 
 /** Each place is reported, so that a waiver for one isn't one for the others, and a baseline still fits when one of them goes. */
-export function dictionaryRule(dictionary: Dictionary, read: FormatPack["names"], mayDiffer?: MayDiffer): Rule {
+export function dictionaryRule(dictionary: Dictionary, packs: readonly Pick<FormatPack, "id" | "names">[], mayDiffer?: MayDiffer): Rule {
   return {
-    meta: DICTIONARY,
+    meta: dictionary.in.some((place) => styleOf(place) === "graphql") ? DICTIONARY : { ...DICTIONARY, formats: ["openapi"] },
     create: (ctx) => ({
       visit: {},
       end: () => {
@@ -237,7 +239,7 @@ export function dictionaryRule(dictionary: Dictionary, read: FormatPack["names"]
         const check = checker(dictionary, mayDiffer);
         let left = MOST_REPORTED;
         const more = new Map<Severity, number>();
-        for (const value of read?.(graph, ctx.api.version).names ?? []) {
+        for (const value of packs.find((p) => p.id === ctx.api.format)?.names?.(graph, ctx.api.version).names ?? []) {
           const finding = check(value);
           if (finding === undefined) continue;
           const { message, severity } = finding;

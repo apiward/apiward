@@ -52,7 +52,7 @@ describe("the names of our own services", () => {
     const used = new Set<string>();
     for (const [service, forms] of Object.entries(SERVICES)) for (const [form, doc] of Object.entries(forms)) {
       const host = new MemoryHost({ "mem:///openapi.json": JSON.stringify(doc) });
-      const { issues } = await check([{ id: "a", entry: "mem:///openapi.json" }], { host, packs: [openapiPack], rules: [dictionaryRule(loaded.dictionary, openapiPack.names, config.mayDiffer)] });
+      const { issues } = await check([{ id: "a", entry: "mem:///openapi.json" }], { host, packs: [openapiPack], rules: [dictionaryRule(loaded.dictionary, [openapiPack], config.mayDiffer)] });
       assert.deepEqual(issues.map((i) => i.message), [], `${service} ${form}: npm run apiward -- dictionary write --config contracts adds new names`);
       for (const { name } of openapiPack.names!(await openapiPack.assemble("mem:///openapi.json", host), "3.1.0").names) used.add(name);
     }
