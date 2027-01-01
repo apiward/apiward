@@ -1,8 +1,8 @@
 import { basename, dirname } from "node:path";
 import type { Readable, Writable } from "node:stream";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { guide, at, check, decodePointer, describeExpired, describeUses, editFor, fixesFor, get, getEntry, HostError, isString, positionAt, type ApiConfig, type ApiGraph, type ApiSpec, type Change, type CheckOptions, type Document, type FormatPack, type Host, type Issue, type Node, type Place, type Position, type ProjectConfig, type RuleMeta, type Target } from "@apiward/engine";
-import { openapiPack } from "@apiward/format-openapi";
+import { guide, at, check, decodePointer, describeExpired, describeUses, editFor, fixesFor, getEntry, HostError, isString, positionAt, type ApiConfig, type ApiGraph, type ApiSpec, type Change, type CheckOptions, type Document, type Entry, type FormatPack, type Host, type Issue, type Node, type Place, type Position, type ProjectConfig, type RuleMeta, type Target } from "@apiward/engine";
+import { definitionAt, linkAt, linksOf, nameOf, offsetAt, openapiPack, refAt, usesOf, type Link } from "@apiward/format-openapi";
 import { ConfigProblem, findConfig, readConfig, type ProjectRun } from "../project.ts";
 import { builtInRules, host as disk, notesOf, packs, prepare, today, VERSION, withProjectRules, type View } from "../runner.ts";
 import { sandboxUnsupported } from "../sandbox/index.ts";
@@ -117,7 +117,7 @@ export class Server {
         this.canCreate = edits?.documentChanges === true && edits.resourceOperations?.includes("create") === true;
         this.canWatch = params["capabilities"]?.workspace?.didChangeWatchedFiles?.dynamicRegistration === true;
         return {
-          capabilities: { positionEncoding: "utf-16", textDocumentSync: { openClose: true, change: 1, save: true }, definitionProvider: true, hoverProvider: true, codeActionProvider: { codeActionKinds: ["quickfix"] } },
+          capabilities: { positionEncoding: "utf-16", textDocumentSync: { openClose: true, change: 1, save: true }, definitionProvider: true, referencesProvider: true, hoverProvider: true, codeActionProvider: { codeActionKinds: ["quickfix"] } },
           serverInfo: { name: "apiward", version: VERSION },
         };
       }
@@ -166,6 +166,8 @@ export class Server {
         return undefined;
       case "textDocument/definition":
         return this.definition(params["textDocument"].uri, params["position"]);
+      case "textDocument/references":
+        return this.references(params["textDocument"].uri, params["position"], params["context"]?.includeDeclaration === true);
       case "textDocument/hover":
         return this.hover(params["textDocument"].uri, params["position"]);
       case "textDocument/codeAction":
@@ -461,25 +463,66 @@ export class Server {
   }
 
   // -------------------------------------------------------------------------
-  // Go to definition of a $ref
+  // Go to definition of a reference, and find all references to a definition
 
   private async definition(clientUri: string, position: LspPosition): Promise<unknown> {
     const found = await this.refTarget(clientUri, position);
     if (found === undefined) return null;
     const { target } = found;
-    const { pointer } = target;
-    const key = pointer.length > 0 ? getEntry(at(target.doc.root, pointer.slice(0, -1)), pointer.at(-1) as string)?.keyRange : undefined;
-    const range = key ?? { start: target.node.range.start, end: target.node.range.start };
+    const range = nameOf(target);
     return { uri: this.clientUri(target.doc.uri), range: rangeOf(positionAt(target.doc, range.start), positionAt(target.doc, range.end)) };
   }
 
   private async refTarget(clientUri: string, position: LspPosition): Promise<{ ref: string; node: Node; doc: Document; target: Target } | undefined> {
     const doc = this.parsed(clientUri);
     const found = doc === undefined ? undefined : refAt(doc.root, offsetAt(doc.text, position));
-    if (doc === undefined || found === undefined) return undefined;
+    if (doc === undefined) return undefined;
+    if (found === undefined) return this.linkTarget(doc, offsetAt(doc.text, position));
     const graph = await openapiPack.assemble(doc.uri, this.host(new Set()));
     const target = graph.entry === undefined ? undefined : graph.resolve(graph.entry, found.ref, refAt(graph.entry.root, found.node.range.start)?.node);
     return target === undefined ? undefined : { ...found, doc, target };
+  }
+
+  /** The other kinds of references. Editors ask at each place under the pointer, so first whether there can be one. */
+  private async linkTarget(doc: Document, offset: number): Promise<{ ref: string; node: Node; doc: Document; target: Target } | undefined> {
+    const keys = keysAt(doc.root, offset);
+    if (!/^(\$dynamicRef|operationRef|defaultMapping)$/.test(keys.at(-1) ?? "") && keys.at(-2) !== "mapping") return undefined;
+    for (const links of await this.linksWith(doc.uri)) {
+      const link = linkAt(links, doc.uri, offset);
+      if (link?.to !== undefined) return { ref: link.ref, node: link.node, doc, target: link.to };
+    }
+    return undefined;
+  }
+
+  private async references(clientUri: string, position: LspPosition, withDefinition: boolean): Promise<unknown> {
+    const doc = this.parsed(clientUri);
+    if (doc === undefined) return null;
+    const offset = offsetAt(doc.text, position);
+    // APIs can share files, and each of them has its own uses
+    const found = new Map<string, { readonly doc: Document; readonly start: number; readonly end: number }>();
+    const add = (at: Document, { start, end }: { readonly start: number; readonly end: number }) => void found.set(`${at.uri} ${start}`, { doc: at, start, end });
+    for (const links of await this.linksWith(doc.uri)) {
+      const target = definitionAt(links, doc.uri, offset);
+      if (target === undefined) continue;
+      if (withDefinition) add(target.doc, nameOf(target));
+      for (const link of usesOf(links, target)) add(link.doc, link.node.range);
+    }
+    return [...found.values()].map(({ doc: at, start, end }) => ({ uri: this.clientUri(at.uri), range: rangeOf(positionAt(at, start), positionAt(at, end)) }));
+  }
+
+  /** The references of each API that reads this file. Without a project, the file is the API. */
+  private async linksWith(uri: string): Promise<Link[][]> {
+    const unit = this.unitOf(uri);
+    // The check finds out which API reads which file
+    while (!this.stopped && unit !== undefined && (this.running || this.dirty.has(unit.key))) await new Promise((resolve) => setTimeout(resolve, 20));
+    const entries = new Set<string>();
+    for (const { run } of unit?.views ?? []) for (const { id, entry } of run.apis) if (entry !== undefined && unit?.apis.get(id)?.reads.has(uri) === true) entries.add(entry);
+    const all: Link[][] = [];
+    for (const entry of entries.size > 0 ? entries : [uri]) {
+      const graph = await openapiPack.assemble(entry, this.host(new Set())).catch(() => undefined);
+      if (graph !== undefined) all.push(linksOf(graph, openapiPack.version(graph)));
+    }
+    return all;
   }
 
   private parsed(clientUri: string): Document | undefined {
@@ -707,29 +750,18 @@ function normalize(uri: string): string | undefined {
   }
 }
 
-function offsetAt(text: string, position: { line: number; character: number }): number {
-  let offset = 0;
-  for (let line = 0; line < position.line; line++) {
-    const next = text.indexOf("\n", offset);
-    if (next === -1) return text.length;
-    offset = next + 1;
+/** The keys that lead to what is at this offset. */
+function keysAt(node: Node, offset: number): string[] {
+  const keys: string[] = [];
+  for (let inside: Node | undefined = node; inside !== undefined && inside.kind !== "scalar"; ) {
+    if (inside.kind === "array") inside = inside.items.find((item) => offset >= item.range.start && offset <= item.range.end);
+    else {
+      const entry: Entry | undefined = inside.entries.find((e) => offset >= e.keyRange.start && offset <= e.value.range.end);
+      if (entry !== undefined) keys.push(entry.key);
+      inside = entry?.value;
+    }
   }
-  return offset + position.character;
-}
-
-/** The `$ref` whose key or value is at this offset. */
-function refAt(node: Node, offset: number): { ref: string; node: Node } | undefined {
-  if (node.kind === "scalar") return undefined;
-  if (node.kind === "array") {
-    for (const item of node.items) if (offset >= item.range.start && offset <= item.range.end) return refAt(item, offset);
-    return undefined;
-  }
-  for (const e of node.entries) {
-    if (offset < e.keyRange.start || offset > e.value.range.end) continue;
-    if (e.key === "$ref" && isString(e.value)) return get(node, "$ref") === e.value ? { ref: e.value.value, node: e.value } : undefined;
-    return refAt(e.value, offset);
-  }
-  return undefined;
+  return keys;
 }
 
 /** Serve until the editor says `exit` or goes away. */

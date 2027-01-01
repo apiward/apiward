@@ -213,6 +213,44 @@ test("go to the definition of a $ref, in this file and another", async () => {
   await e.stop();
 });
 
+test("finds all references to a definition, in each API that reads the file", async () => {
+  const schemas = `${SCHEMAS}Dog: { $ref: "#/Pet" }\n`;
+  const other = SPEC.replace("title: Shop", "title: Other").replace("#/Pet", "#/Dog");
+  const dir = folder({ ".apiward.yaml": `${CONFIG}  other: { entry: other.yaml }\n`, "openapi.yaml": SPEC, "other.yaml": other, "schemas.yaml": schemas });
+  const e = new Editor();
+  assert.equal((await e.start()).capabilities.referencesProvider, true);
+  const uri = url(dir, "schemas.yaml");
+  e.open(uri, schemas);
+  const ask = async (line: number, character: number, includeDeclaration: boolean) =>
+    ((await e.request("textDocument/references", { textDocument: { uri }, position: { line, character }, context: { includeDeclaration } })) as { uri: string; range: { start: { line: number } } }[])
+      .map((r) => `${r.uri.split("/").at(-1)}:${r.range.start.line + 1}`).sort();
+  const line = SPEC.split("\n").findIndex((l) => l.includes("$ref")) + 1;
+  assert.deepEqual(await ask(0, 1, false), [`openapi.yaml:${line}`, "schemas.yaml:5"]);
+  assert.deepEqual(await ask(0, 1, true), [`openapi.yaml:${line}`, "schemas.yaml:1", "schemas.yaml:5"]);
+  assert.deepEqual(await ask(4, 1, false), [`other.yaml:${line}`]);
+  await e.stop();
+});
+
+test("goes to what a discriminator names", async () => {
+  const text = `${SPEC}components:
+  schemas:
+    Cat: { type: object }
+    Any:
+      oneOf: [{ $ref: "#/components/schemas/Cat" }]
+      discriminator: { propertyName: kind, mapping: { cat: Cat } }
+`.replace("schemas.yaml#/Pet", "#/components/schemas/Any");
+  const dir = folder({ "api.yaml": text });
+  const e = new Editor();
+  await e.start();
+  const uri = url(dir, "api.yaml");
+  e.open(uri, text);
+  const lines = text.split("\n");
+  const line = lines.findIndex((l) => l.includes("cat: Cat"));
+  const found = await e.request("textDocument/definition", { textDocument: { uri }, position: { line, character: lines[line]!.indexOf("cat: Cat") + 6 } });
+  assert.deepEqual(found.range.start, { line: lines.findIndex((l) => l.startsWith("    Cat:")), character: 4 });
+  await e.stop();
+});
+
 test("never writes a lock file, and skips rule modules in an untrusted folder", async () => {
   const dir = folder({
     ".apiward.yaml": `${CONFIG.replace("[]", "[npm:acme-rules@^1.0.0]")}rules:\n  acme/mod: { module: ./rule.ts }\n`,
