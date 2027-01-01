@@ -14,4 +14,6 @@ Small projects to copy. Each page has the files, the commands and what they prin
 | [How much an AI agent has to read](../examples/tools-for-agents/README.md) | `tools` |
 | [Start with an API that has problems already](../examples/baseline/README.md) | `check`, `baseline` |
 
-To try one, clone the [repository](https://github.com/apiward/apiward), copy the folder of the example, and run the commands in the copy. Some of them write files.
+Each page can also open its files in the [playground](https://apiward.github.io/apiward/playground/), to try them in the browser.
+
+To run the commands, clone the [repository](https://github.com/apiward/apiward), copy the folder of the example, and run the commands in the copy. Some of them write files.

@@ -16,6 +16,7 @@ import { fileURLToPath } from "node:url";
 import { guidePages } from "./guides.ts";
 import { manualPages } from "./manual.ts";
 import { forwardTo, MOVED } from "./page.ts";
+import { filesOfSample, SAMPLES } from "./samples.ts";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const OUT = join(ROOT, "build", "site");
@@ -77,14 +78,7 @@ for (const name of PICTURES) cpSync(join(ROOT, "docs", "images", name), join(OUT
 // Each sample is one JSON bundle { path: text }: one request, and GitHub Pages
 // won't serve dotfiles such as .apiward.yaml.
 mkdirSync(join(OUT, "samples"), { recursive: true });
-const sampleSets: Record<string, string> = { coffee: "coffee-3.1.yaml", trains: "trains-3.0.yaml", petstore: "petstore-3.0.yaml", orders: "orders", versions: "versions", cinema: "cinema-3.2.yaml", swagger: "parcels-2.0.yaml", graphql: "graphql", kong: "kong", agents: "agents", secrets: "secrets", spectral: "spectral", dictionary: "../../../examples/data-dictionary", changes: "changes" };
-for (const [name, source] of Object.entries(sampleSets)) {
-  const p = join(WEB, "samples", source);
-  const bundle: Record<string, string> = {};
-  if (statSync(p).isDirectory()) for (const f of walk(p).filter((f) => !f.endsWith(".md")).sort()) bundle[relative(p, f).split(sep).join("/")] = readFileSync(f, "utf8");
-  else bundle[source] = readFileSync(p, "utf8");
-  writeFileSync(join(OUT, "samples", `${name}.json`), `${JSON.stringify(bundle)}\n`);
-}
+for (const name of SAMPLES.keys()) writeFileSync(join(OUT, "samples", `${name}.json`), `${JSON.stringify(filesOfSample(name))}\n`);
 
 // 3. Everything but the pages goes into a folder named after its content. Browsers keep
 // files for a while (GitHub Pages: 10 minutes), and one old script among new ones stops
