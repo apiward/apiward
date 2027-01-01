@@ -58,6 +58,8 @@ npm trusts that workflow file by name ([trusted publishing](https://docs.npmjs.c
 npm trust github apiward --file release.yml --repo apiward/apiward --env npm --allow-publish
 ```
 
+**Old versions:** [SECURITY.md](SECURITY.md#supported-versions) says how long a version is kept without a warning. After a minor release, the script prints the `npm deprecate` command for those that are too old now. Run it once the version is published: npm asks for your second factor, so the workflow doesn't do it. An empty message takes a warning back.
+
 The VS Code Marketplace trusts the workflow in the same way, with the environment `marketplace`. After a move to another owner, the first release makes a new container image, which is private: make it public in the settings of the package, then use "Re-run failed jobs".
 
 ## Automation
