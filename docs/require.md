@@ -38,6 +38,18 @@ Without `only` and `except`, an entry is for all operations. Both take the same 
 | `tags` | One of them is enough |
 | `apis` | Names of APIs in the config, such as `[shop, "*-internal"]`. A request to [`apiward serve`](service.md) has to have `api` then |
 
+To check what your API sends to others, say `in`:
+
+```yaml
+require:
+  signed:
+    in: [webhooks, callbacks]
+    header: [X-Signature]
+    required: true
+```
+
+`in` takes `paths`, `webhooks` and `callbacks`. Without it, an entry is only for `paths`: others implement the rest, and seldom need the same. For a webhook or a callback, the filter `paths` takes its name with a `/` before it, such as `paths: [/orderShipped]`.
+
 ## What they need
 
 | Field | Where it has to be |
@@ -50,11 +62,13 @@ Without `only` and `except`, an entry is for all operations. Both take the same 
 
 It follows every `$ref`. A property can be in `properties`, `required` or `patternProperties`. It can come from `allOf`, has to be in each variant of `oneOf` and `anyOf`, and in the items if the body is a list. Only JSON, XML and forms have properties, so an image is fine without them.
 
+`required: true` asks for more: a header, query parameter or cookie has to be required then, and not only described.
+
 Two more fields help those who read the finding: `message` says why it matters, and `severity` is `error` (default), `warn`, `info` or `off`.
 
 **What can't be read isn't reported:** if a parameter or a schema is on another server, nobody can tell what it has. If a whole path is there, you get one finding that says so. Neither is a property that only `then`, `else` or `dependentSchemas` have. Variants that can't have properties, such as `null`, don't count. A body without a schema is reported.
 
-**What isn't there isn't checked:** an operation without a request body needs no property in it, and an operation that doesn't describe a `4XX` isn't reported for that. Parameters count too if they are optional.
+**What isn't there isn't checked:** an operation without a request body needs no property in it, and an operation that doesn't describe a `4XX` isn't reported for that. Parameters count too if they are optional, unless the entry has `required: true`.
 
 **What operations share** is reported once. If fifty operations use `components/responses/Error`, and it has no `code`, that is one finding at the answer.
 
@@ -72,4 +86,4 @@ access:
 
 A [waiver](configuration.md#waivers) can accept a single operation, and a [baseline](configuration.md#baselines) all that are there today. For everything that `require` doesn't have, [write a rule](rules.md). Which names are right at all is a matter of the [data dictionary](dictionary.md).
 
-The operations of `paths` are checked. Those of `webhooks` and `callbacks`, and GraphQL schemas, aren't so far.
+GraphQL schemas aren't checked so far.

@@ -1,6 +1,6 @@
 /** What the operations of an API have: parameters, fields, and the properties and headers of their bodies. For `require`. */
-import { compileSchema, parseJson, patternProblem, type AnswerAttributes, type ApiGraph, type BodyAttributes, type OperationAttributes } from "@apiward/engine";
-import { pathsIn } from "./mock/index.ts";
+import { compileSchema, parseJson, patternProblem, type AnswerAttributes, type ApiGraph, type BodyAttributes, type OperationAttributes, type OperationSource } from "@apiward/engine";
+import { pathItemAt, pathsIn, type PathItem } from "./mock/index.ts";
 import { isObj, Places, step, text, type Obj, type Place } from "./mock/place.ts";
 import type { Family } from "./types.ts";
 
@@ -29,8 +29,15 @@ interface Form {
   readonly isAny: boolean;
 }
 
+interface Found extends PathItem {
+  readonly source: OperationSource;
+  readonly path: string;
+  /** More about it is in a file that can't be read. */
+  readonly isPartly: boolean;
+}
+
 /** `problem` is called during `visit` for what the last question can't be answered for, and after it for the whole API. */
-export function attributesOf(graph: ApiGraph, family: Family, visit: (operation: OperationAttributes) => void, problem: (text: string, path?: string) => void): void {
+export function attributesOf(graph: ApiGraph, family: Family, visit: (operation: OperationAttributes) => void, problem: (text: string, path?: string, source?: OperationSource) => void, sources: ReadonlySet<OperationSource>): void {
   const places = new Places(graph, family);
 
   /** By the name and the schema, which many can share. */
@@ -206,8 +213,8 @@ export function attributesOf(graph: ApiGraph, family: Family, visit: (operation:
     uri === from.uri && pointer.length >= from.pointer.length && from.pointer.every((s, i) => s === pointer[i]) ? {} : { shared: String(pointer.at(-1) ?? key) };
 
   interface Parameters {
-    /** As `query page`; the case of a header doesn't matter. */
-    readonly keys: ReadonlySet<string>;
+    /** As `query page`, and whether it is required; the case of a header doesn't matter. */
+    readonly keys: ReadonlyMap<string, boolean>;
     /** One of them is in a file that can't be read, so it can be any. */
     readonly isUnsure: boolean;
     /** Swagger 2.0 has the body here. */
@@ -224,7 +231,7 @@ export function attributesOf(graph: ApiGraph, family: Family, visit: (operation:
     if (found === undefined) {
       const all = places.list(owner, "parameters").map((place) => ({ place, where: text(place, "in") ?? "", name: text(place, "name") ?? "" }));
       found = {
-        keys: new Set(all.map((p) => parameterKey(p.where, p.name))),
+        keys: new Map(all.map((p) => [parameterKey(p.where, p.name), p.where === "path" || (isObj(p.place.value) && p.place.value["required"] === true)])),
         isUnsure: Array.isArray(list) && all.length < list.length,
         body: all.find((p) => p.where === "body")?.place,
         fields: new Set(all.filter((p) => p.where === "formData").map((p) => p.name)),
@@ -282,22 +289,58 @@ export function attributesOf(graph: ApiGraph, family: Family, visit: (operation:
     return { uri: operation.uri, pointer: operation.pointer, property: (name) => isUnsure || all.some((p) => p.isUnsure || p.fields.has(name)) };
   };
 
-  const all = pathsIn(places, family);
-  const unread = "the $ref of some paths can't be read";
-  const partly = new Set<string>();
-  const paths = places.at(places.root, "paths");
-  if (paths !== undefined && isObj(paths.value)) {
-    for (const path in paths.value) {
-      if (!path.startsWith("/") || !isPartly(step(paths, path))) continue;
-      partly.add(path);
-      problem(unread, path);
+  const all: Found[] = [];
+  const unread: Readonly<Record<OperationSource, string>> = { paths: "the $ref of some paths can't be read", webhooks: "the $ref of some webhooks can't be read", callbacks: "the $ref of some callbacks can't be read" };
+  for (const source of ["paths", "webhooks"] as const) {
+    if (source === "webhooks" && family !== "3.1" && family !== "3.2") continue;
+    // Operations of both can have callbacks
+    if (!sources.has(source) && !sources.has("callbacks")) continue;
+    const isWanted = sources.has(source);
+    const partly = new Set<string>();
+    const map = places.at(places.root, source);
+    if (isWanted && isObj(map?.value)) {
+      for (const path in map.value) {
+        if ((source === "paths" && !path.startsWith("/")) || !isPartly(step(map, path))) continue;
+        partly.add(path);
+        problem(unread[source], path, source);
+      }
+    }
+    for (const found of pathsIn(places, family, source)) all.push({ ...found, source, isPartly: partly.has(found.path) });
+  }
+  if (sources.has("callbacks") && family !== "2.0") addCallbacks();
+  /** Each once, also if thousands of operations share it. Callbacks can have callbacks, thousands deep. */
+  function addCallbacks(): void {
+    const known = new Map<Place, PathItem>();
+    const done = new Set<unknown>();
+    const isNew = (value: unknown) => typeof value === "object" && value !== null && !done.has(value) && done.add(value) !== undefined;
+    for (const { operations } of all) { // `all` grows
+      if (!isNew(operations)) continue; // thousands of paths can share very many
+      for (const [, operation] of operations) {
+        if (all.length > MOST_OPERATIONS) return;
+        const map = isNew(operation.value) ? places.at(operation, "callbacks") : undefined;
+        if (!isObj(map?.value) || !isNew(map.value)) continue;
+        for (const name in map.value) {
+          const callback = places.at(map, name);
+          if (callback === undefined) problem(unread.callbacks, name, "callbacks");
+          if (!isObj(callback?.value) || !isNew(callback.value)) continue;
+          for (const url in callback.value) {
+            const item = url.startsWith("x-") ? undefined : step(callback, url);
+            if (item === undefined) continue;
+            const found = pathItemAt(places, item, family, known);
+            const isPart = isPartly(item);
+            if (isPart) problem(unread.callbacks, name, "callbacks");
+            if (found !== undefined) all.push({ ...found, source: "callbacks", path: name, isPartly: isPart });
+          }
+        }
+      }
     }
   }
+  const wanted = all.filter((p) => sources.has(p.source));
   /** What several paths lead to. */
   const once = new Set<unknown>();
   const several = new Set<unknown>();
   let seen = 0;
-  for (const { operations } of all) {
+  for (const { operations } of wanted) {
     for (const [, { value }] of operations) {
       if (seen++ >= MOST_OPERATIONS) break;
       (once.has(value) ? several : once).add(value);
@@ -305,8 +348,7 @@ export function attributesOf(graph: ApiGraph, family: Family, visit: (operation:
   }
   let count = 0;
   let more = 0;
-  for (const { path, items, operations } of all) {
-    const isUnsure = partly.has(path);
+  for (const { source, path, items, operations, isPartly: isUnsure } of wanted) {
     if (count >= MOST_OPERATIONS) {
       more += operations.length;
       continue;
@@ -317,9 +359,11 @@ export function attributesOf(graph: ApiGraph, family: Family, visit: (operation:
       const { value } = operation;
       if (!isObj(value)) continue;
       visit({
+        source,
         method,
         path,
-        isShared: several.has(value),
+        // Callbacks have no place of their own in the description
+        isShared: source !== "callbacks" && several.has(value),
         uri: operation.uri,
         pointer: operation.pointer,
         tags: tagsOf(value["tags"]),
@@ -328,11 +372,17 @@ export function attributesOf(graph: ApiGraph, family: Family, visit: (operation:
           const instead = where === "header" && family !== "2.0" ? IGNORED.get(name.toLowerCase()) : undefined;
           if (instead !== undefined) problem(`OpenAPI 3 ignores a header parameter called ${name}; ${instead}`);
           const key = parameterKey(where, name);
-          if (instead !== undefined) return true;
+          if (instead !== undefined) return "required";
           const all = [operation, ...items].map(parametersOf);
-          if (all.some((p) => p.isUnsure || p.keys.has(key)) || isUnsure) return true;
+          // The operation's own counts before that of its path
+          for (const p of all) {
+            const isRequired = p.keys.get(key);
+            if (isRequired !== undefined) return isRequired ? "required" : "optional";
+            if (p.isUnsure) return "required";
+          }
+          if (isUnsure) return "required";
           const query = where === "query" ? all.find((p) => p.query !== undefined)?.query : undefined;
-          return query !== undefined && propertyOf(query, true)(name);
+          return query !== undefined && propertyOf(query, true)(name) ? "required" : "missing";
         },
         request: () => requestOf(items, operation, isUnsure),
         statuses: () => (isObj(value["responses"]) ? Object.keys(value["responses"]) : []),

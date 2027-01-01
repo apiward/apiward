@@ -102,7 +102,7 @@ function fitting<O>(operations: readonly O[], check: (o: O) => Found): O[] {
 
 const withoutMark = (path: string | undefined) => path?.split(/[?#]/, 1)[0];
 
-interface PathItem {
+export interface PathItem {
   /** The path item, and what its `$ref` leads to if there is more next to it. The first one that says something counts. */
   readonly items: readonly Place[];
   readonly operations: readonly (readonly [string, Place])[];
@@ -136,7 +136,7 @@ export const tooMany = (count: number) => `the API has ${count.toLocaleString("e
 const MOST_STEPS = 32;
 
 /** `known` has what references lead to: thousands of paths can share it. */
-function pathItemAt(places: Places, item: Place, family: Family, known: Map<Place, PathItem>): PathItem | undefined {
+export function pathItemAt(places: Places, item: Place, family: Family, known: Map<Place, PathItem>): PathItem | undefined {
   const next = nextOf(places, item);
   if (next === undefined) return hasRef(item) ? partOf(places, item, family) : { items: [item], operations: [...new Map(operationsIn(places, item, family))] };
   let behind = known.get(next);

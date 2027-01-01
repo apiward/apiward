@@ -193,6 +193,47 @@ describe("what every operation needs", () => {
     assert.deepEqual((await issues("  o: { except: { paths: [/a] }, field: [x-owner] }\n", shop)).map((i) => i.location.pointer), ["/paths/~1b"]);
   });
 
+  it("is for webhooks and callbacks if the entry says so", async () => {
+    const paid = { "{$request.body#/url}": { post: { callbacks: { inner: { "https://x.example": { put: { responses } } } }, responses } }, "x-note": { post: {} } };
+    const shop = {
+      ...api({
+        "/orders": { post: { callbacks: { paid: { $ref: "#/components/callbacks/Paid" } }, responses } },
+        "/refunds": { post: { callbacks: { refunded: { $ref: "#/components/callbacks/Paid" }, lost: { $ref: "https://other.example/c.json" } }, responses } },
+      }, { callbacks: { Paid: paid } }),
+      webhooks: { orderShipped: { post: { parameters: [header("X-Signature")], responses } }, orderLost: { post: { responses } } },
+    };
+    const needs = (more: string) => found(`  signed: { ${more}header: [X-Signature] }\n`, shop);
+    const says = (who: string) => `error ${who} needs the header X-Signature, as require.signed says`;
+    assert.deepEqual(await needs(""), [says("POST /orders"), says("POST /refunds")]);
+    assert.deepEqual(await needs("in: [webhooks], "), [says("POST webhook orderLost")]);
+    assert.deepEqual(await needs("in: [webhooks], except: { paths: [/orderLost] }, "), []);
+    // Once, also if several operations have it
+    const unread = "error require can't be checked everywhere: the $ref of some callbacks can't be read";
+    assert.deepEqual((await needs("in: [callbacks], ")).sort(), [says("POST callback paid"), says("PUT callback inner"), unread].sort());
+    assert.equal((await needs("in: [paths, webhooks, callbacks], ")).length, 6);
+    // At its own place
+    const [lost] = await issues("  signed: { in: [webhooks], header: [X-Signature] }\n", shop);
+    assert.equal(lost?.location.pointer, "/webhooks/orderLost/post");
+    // OpenAPI 3.0 has no webhooks
+    assert.deepEqual(await found("  signed: { in: [webhooks], header: [X-Signature] }\n", { ...shop, openapi: "3.0.3" }), []);
+  });
+
+  it("can ask for required parameters", async () => {
+    const trace = (more: object) => ({ ...header("X-Trace"), ...more });
+    const shop = api({
+      "/yes": { get: { parameters: [trace({ required: true })], responses } },
+      "/no": { get: { parameters: [trace({})], responses } },
+      "/own": { parameters: [trace({ required: true })], get: { parameters: [trace({ required: false })], responses } },
+      "/path": { parameters: [trace({ required: true })], get: { responses } },
+      "/none": { get: { responses } },
+    });
+    const optional = (path: string) => `error GET ${path} needs the header X-Trace to be required, not optional, as require.t says`;
+    assert.deepEqual(await found("  t: { required: true, header: [X-Trace] }\n", shop), [optional("/no"), optional("/own"), "error GET /none needs the header X-Trace, as require.t says"]);
+    assert.equal((await found("  t: { header: [X-Trace] }\n", shop)).length, 1);
+    assert.deepEqual(errors("require: { a: { required: true, field: [x-owner] } }\n"), ["require.a.required: this is about header, query or cookie, and none of them is there"]);
+    assert.equal(errors("require: { a: { in: [hooks], field: [x-owner] } }\n").length, 1);
+  });
+
   it("says what is wrong with an entry", () => {
     assert.match(errors("require: { a: { only: { paths: [/a] } } }\n")[0] ?? "", /^require\.a: it has to name something that operations need/);
     assert.match(errors("require: { a: { field: [x], responses: [404] } }\n")[0] ?? "", /^require\.a\.responses: this needs property or responseHeader/);

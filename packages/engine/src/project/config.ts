@@ -201,6 +201,7 @@ export function loadConfig(text: string, uri: string, options: { readonly settin
     const say = (message: string, ...at: (string | number)[]) => void errors.push(errorAt(doc, ["require", name, ...at], `${["require", name, ...at].join(".")}: ${message}`));
     if (![...PARAMETER_PLACES, "field", "property", "responseHeader"].some((key) => Object.hasOwn(r, key))) say("it has to name something that operations need: header, query, path, cookie, field, property or responseHeader");
     if (r.responses !== undefined && r.property === undefined && r.responseHeader === undefined) say("this needs property or responseHeader", "responses");
+    if (r.required !== undefined && r.header === undefined && r.query === undefined && r.cookie === undefined) say("this is about header, query or cookie, and none of them is there", "required");
   }
   const cycle = lineageCycle(apis);
   if (cycle !== undefined) errors.push(errorAt(doc, ["apis", cycle[0] as string, "supersedes"], `supersedes forms a cycle: ${cycle.join(" → ")}`));
