@@ -5,6 +5,7 @@ import {
 import { openapiPack as pack, upgradeOpenApi } from "@apiward/format-openapi";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { TrafficCheck } from "../../engine/src/traffic.ts";
 import { hostile } from "./hostile.ts";
 import { cpuTime, within } from "./slow-input.ts";
 
@@ -65,7 +66,11 @@ async function inputOf(api: Record<string, unknown>): Promise<Input> {
   const read = (description: unknown) => new MemoryHost({ [URI]: JSON.stringify(description) });
   const other = structuredClone(api) as { components: { pathItems: { X: Record<string, Record<string, unknown>> } } };
   const item = other.components.pathItems.X;
-  item["post"] = { ...item["post"], responses: { 201: { description: "Created" } } };
+  // The last of everything changes, and each operation has one answer more: what is the same can be skipped
+  const post = item["post"] as { responses?: Record<string, unknown>; requestBody?: { content: Record<string, unknown> } } | undefined;
+  for (const { content, headers } of [...Object.values(post?.responses ?? {}), ...(post?.requestBody ? [post.requestBody] : [])] as Record<string, Record<string, unknown> | undefined>[])
+    for (const map of [content, headers]) if (map !== undefined) map[Object.keys(map).at(-1)!] = { schema: { type: "integer" } };
+  item["post"] = { ...post, responses: { ...post?.responses, 201: { description: "Created" } } };
   const host = read(api);
   return { host, graph: await pack.assemble(URI, host), changed: await pack.assemble(URI, read(other)) };
 }
@@ -99,5 +104,34 @@ describe("every feature with small descriptions that are made to take long", () 
       assert.ok(problems.some((p) => left.test(p.message)));
     assert.equal(pack.docs!(graph, VERSION).overview().left, 24_750_000);
     assert.match(diffApis(graph, changed, pack).toolErrors.join(), /too many/);
+  });
+
+  it("doesn't say that a request isn't in the contract when it can be one of those left out", async () => {
+    const exchange = { at: "1", origin: "https://a.example.com", method: "M1", query: "", path: "/p4999", headers: {}, status: 200, answerHeaders: {} };
+    const told = async (name: string) => {
+      const { graph } = await inputOf(hostile()[name]!());
+      return new TrafficCheck(graph, pack.traffic!(graph, VERSION)).addUnknown({}, exchange, "/p4999");
+    };
+    assert.deepEqual([await told("a path item with many operations"), await told("many tags")], [false, true]);
+  });
+
+  it("says it once for all rules of Kong", async () => {
+    const api = JSON.stringify(hostile()["a path item with many operations"]!());
+    const { issues } = await check([{ id: "a", entry: URI }], { host: new MemoryHost({ [URI]: api }), packs: [pack], optional: ["kong"] });
+    assert.deepEqual(issues.filter((i) => i.message.includes("too large")).map((i) => [i.ruleId, i.message]), [["kong/paths-required", "The API is too large for the rules about Kong, so 24,950,000 of its operations aren't looked at"]]);
+  });
+
+  it("compares a large API whose operations share their errors", async () => {
+    const error = { description: "Error", headers: Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`X-${i}`, { schema: { type: "string" } }])), content: { "application/json": { schema: { type: "object" } } } };
+    const names = ["400", "401", "403", "404", "500"];
+    const load = (also: object) => pack.assemble(URI, new MemoryHost({ [URI]: JSON.stringify({
+      openapi: "3.1.0", info: { title: "A", version: "1" },
+      paths: Object.fromEntries(Array.from({ length: 10_000 }, (_, i) => [`/p${i}`, { get: { responses: Object.fromEntries(names.map((n) => [n, { $ref: `#/components/responses/E${n}` }])) } }])),
+      components: { responses: Object.fromEntries(names.map((n) => [`E${n}`, { ...error, headers: { ...error.headers, ...also } }])) },
+    }) }));
+    const [b, same, a] = [await load({}), await load({}), await load({ "X-New": { schema: { type: "string" } } })];
+    assert.deepEqual([diffApis(b, same, pack).toolErrors, diffApis(b, same, pack).changes], [[], []]);
+    const { toolErrors, changes } = diffApis(b, a, pack);
+    assert.deepEqual([toolErrors, changes.length], [[], 50_000]);
   });
 });
