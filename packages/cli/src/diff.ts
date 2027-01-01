@@ -164,8 +164,6 @@ export interface ApiDiff {
   /** Set when this is only about one client of the API, and what it uses by its `file`. */
   readonly consumer?: string;
   readonly file?: string;
-  /** How much of what the client expects didn't hold before the change either. */
-  readonly unmet?: number;
   readonly result?: DiffResult;
   /** Why there is nothing to compare (e.g. a new API). */
   readonly note?: string;
@@ -494,7 +492,7 @@ export function formatDiffText(diffs: readonly ApiDiff[], options: { showSafe: b
     if (d.consumer === undefined) lines.push(`  ${s.breaking} breaking, ${s.risky} risky, ${s.safe} safe${options.showSafe || s.safe === 0 ? "" : " (--show-safe to list)"}`);
     else {
       lines.push(s.failing > 0 ? `  to accept: change ${d.file} once those who look after ${d.consumer} agree` : s.breaking + s.risky === 0 ? "  ✔ What it uses still fits" : `  ${s.breaking} breaking, ${s.risky} risky`);
-      if (d.unmet !== undefined) lines.push(`  ${d.unmet} of its expectations didn't hold before either: apiward diff ${d.file} <the API's file> shows ${d.unmet === 1 ? "it" : "them"}`);
+      if (r.unmet !== undefined && r.unmet > 0) lines.push(`  ${r.unmet} of its expectations didn't hold before either: apiward diff ${d.file} <the API's file> shows ${r.unmet === 1 ? "it" : "them"}`);
     }
     if (d.traffic !== undefined) lines.push(`  ${usageText(d.traffic)}`);
     lines.push("");

@@ -69,10 +69,36 @@ describe("clients of an API", () => {
     const p = project({ typo: uses({ titel: text }), gone: uses({}), wrong: "type Query { a: Int }", broken: "{" });
     p.write("gone.json", "");
     const { status, out } = p.diff();
-    assert.equal(status, 3);
+    assert.equal(status, 3, out);
     assert.match(out, /shop, as typo uses it \(typo\.json\)\n {2}✔ What it uses still fits\n {2}1 of its expectations didn't hold before either: apiward diff typo\.json/);
     for (const id of ["gone", "wrong", "broken"]) assert.match(out, new RegExp(`✖ shop, as ${id} uses it \\(${id}\\.json\\): .*${id}\\.json`), id);
     assert.match(p.run("check").all, /No problems|✔/);
+  });
+
+  it("have expectations by place, whatever the API has instead", () => {
+    const number = { price: { type: "number" } };
+    const ref = (name: string) => json({ $ref: `#/components/schemas/${name}` });
+    const shop = (names: Record<string, string>, price: string) => api(Object.fromEntries(Object.entries(names).map(([path, name]) => [path, { get: { responses: { 200: ref(name) } } }])), { components: { schemas: { Book: { type: "object", required: ["price"], properties: { price: { type: price } } }, Good: { type: "object", required: ["price"], properties: number } } } });
+    const p = project({ billing: shop({ "/a": "Good", "/b": "Good", "/c": "Good" }, "number") }, shop({ "/a": "Book", "/b": "Book", "/c": "Good" }, "string"));
+    p.change(shop({ "/a": "Book", "/b": "Book", "/c": "Book" }, "string"));
+    const more = p.diff();
+    assert.equal(more.status, 2);
+    assert.match(more.out, /as billing uses it.*\n {2}✖ breaking Response property "price" of GET \/c changed type/);
+    p.change(shop({ "/a": "Book", "/b": "Good", "/c": "Good" }, "string"));
+    assert.match(p.diff().out, /as billing uses it.*\n {2}✔/, "one fewer");
+    p.change(shop({ "/a": "Book", "/b": "Book", "/c": "Good" }, "boolean"));
+    assert.match(p.diff().out, /as billing uses it.*\n {2}✔/, "it never was a number");
+  });
+
+  it("are compared although a file of the API was broken before, and not if one of their own is", () => {
+    const now = { ...OLD, paths: { ...OLD.paths, "/other": { $ref: "./other.json" } } };
+    const p = project({ billing: uses({ title: text }), lost: { ...OLD, paths: { "/books": { get: { responses: { 200: json({ $ref: "./gone.json" }) } } } } }, inside: { ...OLD, paths: { "/books": { get: { responses: { 200: json({ $ref: "#/components/schemas/Gone" }) } } } } } }, now);
+    p.write("other.json", { get: { responses: { 200: { description: "x" } } } });
+    const { status, out } = p.diff();
+    assert.equal(status, 3, out);
+    assert.match(out, /as billing uses it.*\n {2}✔/);
+    assert.match(out, /✖ shop, as lost uses it \(lost\.json\): lost\.json can't be compared: .*gone\.json.* \(lost\.json:1\)/);
+    assert.match(out, /✖ shop, as inside uses it \(inside\.json\): inside\.json can't be compared: .*Gone/);
   });
 
   it("have schemas for GraphQL", () => {

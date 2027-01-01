@@ -176,8 +176,9 @@ shop, as reader uses it (consumers/reader.yaml)
 ```
 
 - **It fails the check, also if a waiver accepts the change.** The client's file is the agreement: when its team no longer needs something, it is removed there.
-- **Only what held before the change counts.** What a client leaves out, such as how to sign in, isn't reported. If something in its file never fitted the API, a line says so.
+- **Only what held before the change counts.** What a client leaves out, such as how to sign in, isn't reported. If something in its file didn't fit the API before either, a line says so. What a shared schema of the client says counts once for all other schemas that refer to it.
 - **What no client lists can still be in use.** So it stays a breaking change in the general result.
+- **The file has to be valid.** With an error in it, such as a `$ref` that leads nowhere, a break could be missed, so the run stops with exit code 3.
 - **The client writes what it needs:** `required` in an answer for what it can't do without, and in a request for what it always sends.
 - A new API, and [a new version of one](#a-new-version-of-an-api), has no clients to break yet, so their files aren't compared.
 

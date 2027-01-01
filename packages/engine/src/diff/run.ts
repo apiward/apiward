@@ -41,6 +41,11 @@ export interface DiffOptions {
   readonly trace?: boolean;
   /** What recorded traffic uses of the base revision. Each change then says whether it was seen. */
   readonly usage?: ApiUsage;
+  /**
+   * If `before` isn't an older revision, but what a client uses of the API: the older revision. What the client expects
+   * and that one didn't fulfil either is left out, and counted in `unmet`.
+   */
+  readonly known?: ApiGraph;
 }
 
 export interface ChangeLocation {
@@ -96,6 +101,8 @@ export interface DiffResult {
   readonly summary: DiffSummary;
   /** With `descriptions`: how large the API is as tools of an AI agent. */
   readonly tools?: ToolsChange;
+  /** With `known`: how much of what the client expects didn't hold there either. */
+  readonly unmet?: number;
   /** Input problems (missing pack support, unreadable revision): exit code 3. */
   readonly toolErrors: readonly string[];
 }
@@ -127,7 +134,7 @@ export function diffApis(before: ApiGraph, after: ApiGraph, pack: FormatPack, op
   if (before.entry === undefined && before.roots === undefined) toolErrors.push(`the base revision could not be read${reason(before, options.root)}`);
   if (after.entry === undefined && after.roots === undefined) toolErrors.push(`the new revision could not be read${reason(after, options.root)}`);
   // A referenced file that can't be read looks like a schema that allows anything
-  const brokenBefore = new Set(unreadable(before).map((d) => fileName(d.uri)));
+  const brokenBefore = new Set(unreadable(options.known ?? before).map((d) => fileName(d.uri)));
   for (const d of toolErrors.length === 0 ? unreadable(after) : []) {
     if (!brokenBefore.has(fileName(d.uri))) toolErrors.push(`a file of the new revision could not be read: ${fileName(d.uri)}: ${d.message}`);
   }
@@ -149,8 +156,16 @@ export function diffApis(before: ApiGraph, after: ApiGraph, pack: FormatPack, op
 
   const kinds = new Map(pack.diff.kinds.map((k) => [k.id, k]));
   let raw: readonly RawChange[];
+  let unmet: number | undefined;
   try {
     raw = pack.diff.diff({ before, after, beforeVersion, afterVersion, ...(options.descriptions === true ? { descriptions: true } : {}) });
+    if (options.known !== undefined) {
+      const earlier = pack.diff.diff({ before, after: options.known, beforeVersion, afterVersion: pack.version(options.known) ?? afterVersion });
+      const known = new Set(earlier.map(expectationOf));
+      raw = raw.filter((r) => !known.has(expectationOf(r)));
+      // A client rarely says how it signs in
+      unmet = mergeShared(earlier, {}).filter((r) => r.kind !== "security-added" && toChange(r, kinds.get(r.kind) ?? UNKNOWN_KIND, lineage, {}, undefined).class === "breaking").length;
+    }
   } catch (err) {
     const problem = err instanceof DiffProblem ? err.message : isTooDeep(err) ? "the schemas lead to each other in chains that are too long to compare them all" : undefined;
     if (problem === undefined) throw err;
@@ -186,8 +201,11 @@ export function diffApis(before: ApiGraph, after: ApiGraph, pack: FormatPack, op
   };
   const measured = options.descriptions === true && pack.tools !== undefined;
   const [was, is] = measured ? [sizeOf(before, beforeVersion), sizeOf(after, afterVersion)] : [];
-  return { ...base, beforeVersion, afterVersion, changes, summary: summarize(changes), ...(measured ? { tools: { ...(was && { before: was }), ...(is && { after: is }) } } : {}), toolErrors: [] };
+  return { ...base, beforeVersion, afterVersion, changes, summary: summarize(changes), ...(measured ? { tools: { ...(was && { before: was }), ...(is && { after: is }) } } : {}), ...(unmet !== undefined ? { unmet } : {}), toolErrors: [] };
 }
+
+/** What a client expects where, of a change that says it isn't so. Not what is there instead: that can be another thing each time. */
+const expectationOf = (r: RawChange) => JSON.stringify([r.kind, r.direction, r.subject, r.group, r.details?.field, r.details?.before, r.details?.field === "enum" ? r.details.after : undefined]);
 
 /**
  * Report an edit to a shared element once, with the places it was found in,
