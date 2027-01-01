@@ -36,6 +36,13 @@ describe("messages that say what is the matter (#426)", () => {
       assert.match(out, new RegExp(`changed type from ${was.type} to ${is.type}`));
       assert.match(out, /Add a property or parameter with a new name/);
     }
+    // Fewer types are safe in an answer, but losing the properties isn't
+    const lost = (schema: object) => api({ responses: { 200: json(schema) } });
+    for (const type of [{}, { type: ["object", "string"] }]) {
+      save("a.json", { ...lost({ ...object, type: undefined, ...type }), openapi: "3.1.0" });
+      save("b.json", { ...lost({ type: "string" }), openapi: "3.1.0" });
+      assert.match(run("diff", "a.json", "b.json"), /breaking Response property "a" of GET \/a was removed/);
+    }
     // The same type on both sides, or none
     for (const type of [{ type: "array" }, {}, { type: "string" }]) {
       save("a.json", query({ ...type, items: { type: "string" } }));
