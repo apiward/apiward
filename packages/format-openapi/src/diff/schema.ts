@@ -205,6 +205,23 @@ function combine(parts: readonly Located[]): Located {
   return { ...first, node: at.node };
 }
 
+/** Schemas with one of the places that a `$dynamicRef` in them can lead to, and the keys of those references. */
+const decided = new WeakMap<Node, ReadonlySet<string>>();
+
+/** What a schema means if a `$dynamicRef` in it leads to `target`, which applies together with what is next to it. */
+function leadingTo(loc: Located, { key }: Dynamic, target: Located): Located {
+  const meant = combine([loc, target]);
+  decided.set(meant.node, new Set([...(decided.get(loc.node) ?? []), key]));
+  return meant;
+}
+
+/** Where the `$dynamicRef`s in a schema can lead, if that is several places and none of them was chosen. */
+function severalOf(graph: ApiGraph, view: View, loc: Located): Dynamic[] {
+  if (!view.setting.has("$dynamicRef")) return [];
+  const known = decided.get(loc.node);
+  return view.layers.flatMap((l) => dynamicOf(graph, l) ?? []).filter((d) => d.several && known?.has(d.key) !== true);
+}
+
 /** A schema that only allows null. */
 function isNull(node: Node): boolean {
   if (node.kind !== "object" || node.entries.some((e) => e.key !== "type" && !ANNOTATION_KEYS.has(e.key))) return false;
@@ -790,6 +807,8 @@ interface Edge {
   readonly a: Located;
   /** Change kinds to leave out for this pair itself (not its descendants). */
   readonly ignore?: ReadonlySet<string>;
+  /** They are what one use of a schema means, with what is next to the reference there, and not the named schema. */
+  readonly ofUse?: true;
 }
 
 /** A change that is only one if something changed in these pairs, such as those in `not`. Comparing them at once could be too deep for the stack. */
@@ -901,7 +920,13 @@ export class SchemaDiffer {
       }
       return true;
     });
-    return out;
+    if (!stateOf(this.before).dynamic && !stateOf(this.after).dynamic) return out;
+    // Each place that a `$dynamicRef` can lead to is compared, and for people the same change in all of them is one
+    const seen = new Set<string>();
+    return out.filter((c) => {
+      const key = JSON.stringify([c.kind, c.path, c.of, c.detail, c.anchor]);
+      return !seen.has(key) && seen.add(key);
+    });
   }
 
   /**
@@ -1152,7 +1177,7 @@ export class SchemaDiffer {
     const visited: PairResult[] = [];
     /** Which pairs lead to one, also when it was seen before. */
     const from = new Map<PairResult, PairResult[]>();
-    type Item = { parent?: PairResult; b: Located; a: Located; way: Way | undefined; anchor: string | undefined; depth: number; ignore?: ReadonlySet<string> };
+    type Item = { parent?: PairResult; b: Located; a: Located; way: Way | undefined; anchor: string | undefined; depth: number; ignore?: ReadonlySet<string>; ofUse?: true };
     let queue: Item[] = [{ b: b0, a: a0, way: undefined, anchor: undefined, depth: 0 }];
     while (queue.length > 0) {
       const next: Item[] = [];
@@ -1173,7 +1198,7 @@ export class SchemaDiffer {
         if (anchoring) this.walked.set(r.b.node, r.a.node, dir, true);
         if (anchoring && get(r.b.node, "discriminator") !== undefined) this.parents.push({ b: r.b, a: r.a, dir });
         let { way, anchor } = item;
-        const name = anchoring && item.depth > 0 ? this.componentName(r.a, this.after) : undefined;
+        const name = anchoring && item.depth > 0 && item.ofUse !== true ? this.componentName(r.a, this.after) : undefined;
         if (name !== undefined) {
           if (!this.anchored.enter(r.b.node, r.a.node, dir)) continue; // reported from an earlier operation
           way = undefined;
@@ -1185,7 +1210,7 @@ export class SchemaDiffer {
         if (anchoring) visited.push(r);
         if (!visit(local, way, anchor)) return;
         for (const e of anchoring ? (r.changed ?? r.children) : r.children) {
-          next.push({ ...(anchoring ? { parent: r } : {}), b: e.b, a: e.a, way: e.prefix.length === 0 ? way : { up: way, names: e.prefix }, anchor, depth: item.depth + 1, ...(e.ignore ? { ignore: e.ignore } : {}) });
+          next.push({ ...(anchoring ? { parent: r } : {}), b: e.b, a: e.a, way: e.prefix.length === 0 ? way : { up: way, names: e.prefix }, anchor, depth: item.depth + 1, ...(e.ignore ? { ignore: e.ignore } : {}), ...(e.ofUse ? { ofUse: true } : {}) });
         }
       }
       queue = next;
@@ -1494,17 +1519,16 @@ export class SchemaDiffer {
     const values = (key: string) => valuesOf(bv, av, key);
 
     // A schema that became one of several places, or the other way round: each has to fit
-    const placed = (v: View, graph: ApiGraph) => {
+    const [from, to] = [severalOf(this.before, bv, b), severalOf(this.after, av, a)];
+    const [places] = from.length > 0 ? from : to;
+    if (from.length + to.length === 1 && places !== undefined && places.targets.length > 0) {
+      const [v, whole] = from.length > 0 ? [bv, b] : [av, a];
       const [only] = v.layers;
-      const plain = v.layers.length === 1 && only?.node.kind === "object" && only.node.entries.every((e) => e.key === "$dynamicRef" || ANNOTATION_KEYS.has(e.key));
-      const found = plain ? dynamicOf(graph, only as Located) : undefined;
-      return found?.several === true ? found.targets : undefined;
-    };
-    const [from, to] = [placed(bv, this.before), placed(av, this.after)];
-    if ((from === undefined) !== (to === undefined) && !(from === undefined ? bv : av).setting.has("$dynamicRef")) {
-      for (const x of from ?? to ?? []) {
+      const isAlone = v.layers.length === 1 && only?.node.kind === "object" && only.node.entries.every((e) => e.key === "$dynamicRef" || ANNOTATION_KEYS.has(e.key));
+      for (const target of places.targets) {
         this.step(DYNAMIC_STEP);
-        children.push(from !== undefined ? { prefix: [], b: x, a } : { prefix: [], b, a: x });
+        const meant = isAlone ? target : leadingTo(whole, places, target);
+        children.push({ prefix: [], b: from.length > 0 ? meant : b, a: from.length > 0 ? a : meant, ...(isAlone ? {} : { ofUse: true }) });
       }
       return;
     }
@@ -1830,8 +1854,7 @@ export class SchemaDiffer {
   /** Where a `$dynamicRef` can lead. */
   private places({ bv, av, b, a, dir, children, result }: Comparison): void {
     // With several places to go to, any of them can be the one. A single one is a part of the schema
-    const places = (v: View, graph: ApiGraph) => (v.setting.has("$dynamicRef") ? v.layers.flatMap((l) => dynamicOf(graph, l) ?? []).filter((d) => d.several) : []);
-    const [was, is] = [places(bv, this.before), places(av, this.after)];
+    const [was, is] = [severalOf(this.before, bv, b), severalOf(this.after, av, a)];
     if (was.length > 0 && is.length > 0) {
       const { pairs, other } = this.placePairs(was, is, dir);
       if (other) {
