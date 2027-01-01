@@ -151,6 +151,31 @@ describe("every feature with small descriptions that are made to take long", () 
     }
   });
 
+  it("doesn't compare a large answer for each operation when its status becomes a range", async () => {
+    const load = (status: string, type: string) => pack.assemble(URI, new MemoryHost({ [URI]: JSON.stringify({
+      openapi: "3.1.0", info: { title: "A", version: "1" },
+      paths: Object.fromEntries(Array.from({ length: 5000 }, (_, i) => [`/p${i}`, { get: { responses: { [status]: { $ref: "#/components/responses/R" } } } }])),
+      components: { responses: { R: { description: "x", headers: Object.fromEntries(Array.from({ length: 5000 }, (_, i) => [`X-${i}`, { schema: { type: i === 0 ? type : "string" } }])) } } },
+    }) }));
+    const [b, a] = [await load("200", "string"), await load("2XX", "integer")];
+    const start = cpuTime();
+    assert.match(diffApis(b, a, pack).toolErrors.join(), /too many media types or headers in common/);
+    within(cpuTime() - start, 5000);
+  });
+
+  it("lists the changes of a schema that very many answers share", async () => {
+    const load = (type: string) => pack.assemble(URI, new MemoryHost({ [URI]: JSON.stringify({
+      openapi: "3.1.0", info: { title: "A", version: "1" },
+      paths: Object.fromEntries(Array.from({ length: 10_000 }, (_, i) => [`/p${i}`, { get: { responses: Object.fromEntries(["400", "401", "403", "404", "500"].map((n) => [n, { $ref: `#/components/responses/E${n}` }])) } }])),
+      components: {
+        responses: Object.fromEntries(["400", "401", "403", "404", "500"].map((n) => [`E${n}`, { description: "x", content: { "application/json": { schema: { $ref: "#/components/schemas/Error" } } } }])),
+        schemas: { Error: { type: "object", properties: Object.fromEntries(Array.from({ length: 21 }, (_, i) => [`p${i}`, { type }])) } },
+      },
+    }) }));
+    const { toolErrors, changes } = diffApis(await load("string"), await load("integer"), pack);
+    assert.deepEqual([toolErrors, changes.length], [[], 21]);
+  });
+
   it("compares answers that were shared and are written out now", async () => {
     const error = (also: object) => ({ description: "Error", headers: Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`X-${i}`, { schema: { type: "string" } }]).concat(Object.entries(also))) });
     const load = (one: (name: string) => object) => pack.assemble(URI, new MemoryHost({ [URI]: JSON.stringify({
