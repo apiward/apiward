@@ -117,7 +117,7 @@ button.link:hover { text-decoration: underline; }
 .uses ul { list-style: none; margin: 0; padding: 0; }
 .uses li { padding: 2px 0; overflow-wrap: anywhere; }
 .editor { flex: 1; display: flex; min-height: 0; background: var(--code-bg); }
-.gutter { width: 56px; overflow: hidden; position: relative; border-right: 1px solid var(--border); flex: none; }
+.gutter { width: 68px; overflow: hidden; position: relative; border-right: 1px solid var(--border); flex: none; }
 #gutter-lines { position: relative; padding-top: 8px; }
 .ln { position: absolute; right: 8px; left: 0; height: var(--line); text-align: right; font: 12px/var(--line) var(--mono); color: var(--line-no); padding-right: 6px; margin-top: 8px; }
 .ln.err, .ln.warn, .ln.info, .ln.brk { cursor: pointer; font-weight: 700; }
@@ -125,7 +125,12 @@ button.link:hover { text-decoration: underline; }
 .ln.warn { color: var(--warn); border-right: 3px solid var(--warn); }
 .ln.brk { color: var(--break); border-right: 3px solid var(--break); }
 .ln.info { color: var(--info); border-right: 3px solid var(--info); }
+.fold { position: absolute; left: 0; width: 20px; height: var(--line); margin-top: 8px; text-align: center; font: 12px/var(--line) var(--mono); color: var(--line-no); cursor: pointer; }
+.fold:hover, .fold.folded { color: var(--text); }
 .code { flex: 1; position: relative; min-width: 0; }
+.fold-clip { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 2; }
+#fold-labels { position: absolute; top: 8px; left: 12px; font: 12px/var(--line) var(--mono); }
+.fold-label { position: absolute; height: calc(var(--line) - 4px); margin: 2px 0 0; padding: 0 6px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--code-bg); color: var(--muted); font: 12px/1 var(--mono); white-space: nowrap; cursor: pointer; pointer-events: auto; }
 #text { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; outline: 0; resize: none; padding: 8px 12px; margin: 0; background: transparent; color: var(--text); font: 12px/var(--line) var(--mono); line-height: var(--line); tab-size: 2; white-space: pre; overflow: auto; z-index: 1; }
 .hl { position: absolute; left: 0; right: 0; background: var(--warn-soft); border-left: 3px solid var(--warn); pointer-events: none; z-index: 0; }
 

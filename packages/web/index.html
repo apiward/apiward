@@ -124,6 +124,7 @@
         <h2 id="editor-title" class="mono">—</h2>
         <span class="spacer"></span>
         <span class="small muted" id="cursor"></span>
+        <button id="fold-all" class="btn small" type="button" title="Collapse paths, operations, schemas and other blocks, or open all again. One block: the arrow at its line, or Ctrl+Shift+[ and ] (on a Mac Cmd+Option+[ and ])" hidden>Collapse all</button>
         <button id="ref-back" class="btn small" type="button" title="Back to where the cursor was" hidden>← Back</button>
         <button id="ref-go" class="btn small" type="button" title="Go to what this refers to (F12, or Ctrl and a click)" hidden>Go to definition</button>
         <button id="ref-uses" class="btn small" type="button" title="What refers to the definition at the cursor (Shift+F12)" hidden>Find uses</button>
@@ -135,6 +136,7 @@
         <div class="gutter" id="gutter" aria-hidden="true"><div id="gutter-lines"></div></div>
         <div class="code">
           <div class="hl" id="hl" hidden></div>
+          <div class="fold-clip"><div id="fold-labels"></div></div>
           <textarea id="text" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off" aria-label="File contents"></textarea>
         </div>
       </div>

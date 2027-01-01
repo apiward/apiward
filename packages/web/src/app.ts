@@ -2,6 +2,7 @@
  * Playground UI. Everything that touches the page lives here; checks run in
  * worker.ts. User content is only ever put on the page with textContent.
  */
+import { Editor, IS_MAC } from "./editor.ts";
 import type { DocsSource, DocsWant, Mistake, MockAsk } from "@apiward/docs";
 import { DocsView, h, type Page } from "@apiward/docs/ui";
 import type { LinksFound, LinksWant, Spot as Place } from "./links.ts";
@@ -63,6 +64,8 @@ const el = {
   gutter: $("gutter"),
   gutterLines: $("gutter-lines"),
   hl: $("hl"),
+  foldLabels: $("fold-labels"),
+  foldAll: $("fold-all"),
   counts: $("counts"),
   resultsTitle: $("results-title"),
   problems: $("problems"),
@@ -564,15 +567,17 @@ function select(path: string, line?: number) {
 // ---------- editor ----------
 /** The file in the editor. */
 let shown: string | undefined;
+const editor = new Editor(el.text, edited);
+const { folding } = editor;
 function renderEditor(line?: number) {
   const path = state.selected;
   const text = path === undefined ? "" : (state.files[path] ?? "");
   el.editorTitle.textContent = path === undefined ? "No file" : display(path);
   el.editorTitle.title = path ?? "";
   // After a check it is often the same one, and stays where it is
-  const isNew = el.text.value !== text.replace(/\r\n?/g, "\n") || shown !== path;
+  const isNew = editor.text !== text.replace(/\r\n?/g, "\n") || shown !== path;
   shown = path;
-  if (isNew) el.text.value = text;
+  if (isNew) editor.set(path ?? "", text);
   el.text.readOnly = path === undefined || /^https?:/.test(path);
   el.text.placeholder = path === undefined ? "Paste an OpenAPI document or GraphQL schema here, or drop files on the left" : "";
   renderGutter();
@@ -589,37 +594,77 @@ function lineCount(text: string): number {
   return n;
 }
 
-let lines = 1;
 function renderGutter() {
-  lines = lineCount(el.text.value);
-  el.gutterLines.style.height = `${lines * LINE + 40}px`;
+  el.gutterLines.style.height = `${folding.rows * LINE + 40}px`;
+  const isAnyFolded = folding.folded.length > 0;
+  el.foldAll.textContent = isAnyFolded ? "Expand all" : "Collapse all";
+  el.foldAll.hidden = !isAnyFolded && !hasBlocks();
   paintGutter();
   paintHighlight();
+}
+
+/** Whether something in the first lines can be collapsed. All of a description is in such blocks. */
+function hasBlocks(): boolean {
+  for (let n = 1; n <= Math.min(folding.lines, 200); n++) if (folding.isBlock(n)) return true;
+  return false;
+}
+/** A hidden line is at the one of its block. */
+const shownLine = (line: number) => folding.lineOf(folding.rowOf(line));
+function foldWith(change: () => void) {
+  editor.fold(change);
+  renderGutter();
+  showCursor();
+}
+const toggleFold = (line: number) => foldWith(() => (folding.hiddenAt(line) > 0 ? folding.open([line]) : folding.fold([line])));
+function toggleAll() {
+  // What was at the top stays there
+  const line = folding.lineOf(Math.floor(el.text.scrollTop / LINE));
+  foldWith(() => (folding.folded.length > 0 ? folding.openAll() : folding.foldAll()));
+  el.text.scrollTop = folding.rowOf(line) * LINE;
 }
 
 function paintGutter() {
   const top = el.text.scrollTop;
   const first = Math.max(0, Math.floor(top / LINE) - 5);
-  const last = Math.min(lines, Math.ceil((top + el.text.clientHeight) / LINE) + 5);
+  const last = Math.min(folding.rows, Math.ceil((top + el.text.clientHeight) / LINE) + 5);
   const marks = new Map<number, string>();
   if (state.tab === "changes") {
-    for (const c of changes()) if (c.path === state.selected && c.class !== "safe" && c.accepted === undefined && marks.get(c.line) !== "brk") marks.set(c.line, c.class === "breaking" ? "brk" : "warn");
+    for (const c of changes()) if (c.path === state.selected && c.class !== "safe" && c.accepted === undefined && marks.get(shownLine(c.line)) !== "brk") marks.set(shownLine(c.line), c.class === "breaking" ? "brk" : "warn");
   } else
   for (const i of visibleIssues(false)) {
     if (i.path !== state.selected) continue;
-    const prev = marks.get(i.line);
-    if (prev !== "err") marks.set(i.line, i.severity === "error" ? "err" : prev === "warn" || i.severity === "warn" ? "warn" : "info");
+    const line = shownLine(i.line);
+    const prev = marks.get(line);
+    if (prev !== "err") marks.set(line, i.severity === "error" ? "err" : prev === "warn" || i.severity === "warn" ? "warn" : "info");
   }
   const frag = document.createDocumentFragment();
-  for (let n = first; n < last; n++) {
-    const d = h("div", { class: `ln ${marks.get(n + 1) ?? ""}` }, String(n + 1));
-    d.style.top = `${n * LINE}px`;
-    const issueLine = n + 1;
-    if (marks.has(issueLine)) d.addEventListener("click", () => focusFirstIssueAt(issueLine));
+  const labels = document.createDocumentFragment();
+  for (let row = first; row < last; row++) {
+    const line = folding.lineOf(row);
+    const d = h("div", { class: `ln ${marks.get(line) ?? ""}` }, String(line));
+    d.style.top = `${row * LINE}px`;
+    if (marks.has(line)) d.addEventListener("click", () => focusFirstIssueAt(line));
     frag.append(d);
+    if (!folding.isBlock(line)) continue;
+    const hidden = folding.hiddenAt(line);
+    const arrow = h("div", { class: `fold${hidden > 0 ? " folded" : ""}`, title: hidden > 0 ? "Expand" : "Collapse" }, hidden > 0 ? "▸" : "▾");
+    arrow.style.top = d.style.top;
+    arrow.addEventListener("click", () => toggleFold(line));
+    frag.append(arrow);
+    if (hidden === 0) continue;
+    const label = h("button", { class: "fold-label", type: "button", "aria-label": `Expand line ${line}` }, `⋯ ${plural(hidden, "line")}`);
+    label.style.top = d.style.top;
+    label.style.left = `${folding.lineText(line).replaceAll("\t", "  ").length + 1}ch`;
+    label.addEventListener("click", () => {
+      toggleFold(line);
+      el.text.focus({ preventScroll: true });
+    });
+    labels.append(label);
   }
   el.gutterLines.replaceChildren(frag);
   el.gutterLines.style.transform = `translateY(${-top}px)`;
+  el.foldLabels.replaceChildren(labels);
+  el.foldLabels.style.transform = `translate(${-el.text.scrollLeft}px, ${-top}px)`;
 }
 
 function paintHighlight() {
@@ -629,19 +674,9 @@ function paintHighlight() {
     return;
   }
   el.hl.hidden = false;
-  el.hl.style.top = `${(f.line - 1) * LINE - el.text.scrollTop + 8}px`;
-  const span = f.endLine - f.line + 1;
+  el.hl.style.top = `${folding.rowOf(f.line) * LINE - el.text.scrollTop + 8}px`;
+  const span = folding.rowOf(f.endLine) - folding.rowOf(f.line) + 1;
   el.hl.style.height = `${(span > 12 ? 1 : Math.max(1, span)) * LINE}px`; // whole-document issues: mark the first line
-}
-
-function offsetOfLine(text: string, line: number): number {
-  let offset = 0;
-  for (let n = 1; n < line; n++) {
-    const next = text.indexOf("\n", offset);
-    if (next === -1) return text.length;
-    offset = next + 1;
-  }
-  return offset;
 }
 
 /** Whether all of the editor is in view. */
@@ -654,17 +689,16 @@ const showEditor = () => document.querySelector(".editor-pane")?.scrollIntoView(
 
 function jumpTo(line: number, column = 1) {
   showEditor();
-  const offset = offsetOfLine(el.text.value, line) + column - 1;
-  el.text.scrollTop = Math.max(0, (line - 1) * LINE - el.text.clientHeight / 3);
+  editor.select(Math.min(folding.startOf(line) + column - 1, editor.text.length));
+  renderGutter();
+  el.text.scrollTop = Math.max(0, folding.rowOf(line) * LINE - el.text.clientHeight / 3);
   el.text.focus({ preventScroll: true });
-  el.text.setSelectionRange(offset, offset);
   showCursor();
-  paintGutter();
   paintHighlight();
 }
 
 function focusFirstIssueAt(line: number) {
-  const at = (x: Spot) => x.path === state.selected && x.line === line;
+  const at = (x: Spot) => x.path === state.selected && shownLine(x.line) === line;
   if (state.tab === "changes") {
     const i = changes().findIndex(at);
     if (i !== -1) focusSpot(changes()[i] as PlainChange, `change-${i}`, true);
@@ -999,13 +1033,10 @@ async function applyFix(issue: number, fix: number) {
   const line = lineCount(text.slice(0, edit.start));
   if (state.selected !== edit.path) select(edit.path, line);
   el.text.focus({ preventScroll: true });
-  let done = false;
-  if (el.text.value === text) {
-    el.text.setSelectionRange(edit.start, edit.end);
-    // Deprecated, but the only way to change a text box that its undo knows about
-    done = edit.text === "" ? document.execCommand("delete") : document.execCommand("insertText", false, edit.text);
-  }
-  if (!done || el.text.value !== text.slice(0, edit.start) + edit.text + text.slice(edit.end)) {
+  if (editor.text === text && !el.text.readOnly) {
+    editor.replace(edit);
+    jumpTo(line);
+  } else {
     // Windows line endings: the text box has others
     const after = text.slice(0, edit.start) + edit.text + text.slice(edit.end);
     moveSteps(edit.path, text, after);
@@ -1015,7 +1046,7 @@ async function applyFix(issue: number, fix: number) {
     el.uses.hidden = true;
     renderEditor(line);
     schedule(0);
-  } else jumpTo(line);
+  }
 }
 
 // ---------- share links ----------
@@ -1075,15 +1106,15 @@ function plural(n: number, word: string) {
 }
 
 // ---------- events ----------
-el.text.addEventListener("input", () => {
+function edited() {
   const path = state.selected ?? "openapi.yaml";
   if (state.selected === undefined) {
     state.selected = path;
     renderTree();
   }
   // A text box has no Windows line endings
-  moveSteps(path, (state.files[path] ?? "").replaceAll("\r\n", "\n"), el.text.value);
-  state.files[path] = el.text.value;
+  moveSteps(path, (state.files[path] ?? "").replaceAll("\r\n", "\n"), editor.text);
+  state.files[path] = editor.text;
   state.edited = true;
   delete state.sample;
   delete state.fixed;
@@ -1095,7 +1126,7 @@ el.text.addEventListener("input", () => {
   el.uses.hidden = true;
   renderGutter();
   schedule();
-});
+}
 el.text.addEventListener("scroll", () => {
   paintGutter();
   paintHighlight();
@@ -1109,11 +1140,11 @@ function lineAbove(before: string): string {
   return all.findLast((line) => /\w/.test(line) && depth(line) < own) ?? "";
 }
 function showCursor() {
-  const before = el.text.value.slice(0, el.text.selectionStart);
+  const before = editor.text.slice(0, editor.cursor);
   const line = lineCount(before);
   el.cursor.textContent = `Ln ${line}, Col ${before.length - before.lastIndexOf("\n")}`;
   // Whether it leads somewhere is found out when somebody goes there. A line can be a whole file
-  const around = el.text.value.slice(Math.max(before.lastIndexOf("\n") + 1, before.length - 300), before.length + 300).split("\n", 1)[0] ?? "";
+  const around = editor.text.slice(Math.max(before.lastIndexOf("\n") + 1, before.length - 300), before.length + 300).split("\n", 1)[0] ?? "";
   const isGraphql = /\.(graphqls?|gql)$/i.test(state.selected ?? "");
   el.refGo.hidden = el.refUses.hidden || !(isGraphql ? /[a-z]/i.test(around) : /\$ref|\$dynamicRef|operationRef|mapping|security|["' ]#\//i.test(around) || /^\s*["']?(mapping|security)["']?\s*:/.test(lineAbove(before)));
 }
@@ -1122,11 +1153,18 @@ el.text.addEventListener("click", showCursor);
 el.text.addEventListener("keydown", (e) => {
   if (e.key === "Tab" && !e.shiftKey && !el.text.readOnly) {
     e.preventDefault();
-    el.text.setRangeText("  ", el.text.selectionStart, el.text.selectionEnd, "end");
-    el.text.dispatchEvent(new Event("input"));
+    editor.replace({ ...editor.selection, text: "  " });
+  }
+  // As in VS Code
+  if ((e.code === "BracketLeft" || e.code === "BracketRight") && (IS_MAC ? e.metaKey && e.altKey : e.ctrlKey && e.shiftKey)) {
+    e.preventDefault();
+    const at = folding.lineAt(editor.cursor);
+    const line = e.code === "BracketLeft" && folding.hiddenAt(at) === 0 ? folding.blockAt(at) : at;
+    if (line !== undefined && (folding.hiddenAt(line) === 0) === (e.code === "BracketLeft")) toggleFold(line);
   }
 });
 new ResizeObserver(() => paintGutter()).observe(el.text);
+el.foldAll.addEventListener("click", toggleAll);
 
 // ---------- references ----------
 /** Where the cursor was before each step to a definition or a use. */
@@ -1135,7 +1173,7 @@ let steps: Place[] = [];
 let lastAsked = 0;
 
 function cursorAt(): Place | undefined {
-  const before = el.text.value.slice(0, el.text.selectionStart);
+  const before = editor.text.slice(0, editor.cursor);
   return state.selected === undefined ? undefined : { path: state.selected, line: lineCount(before), column: before.length - before.lastIndexOf("\n") };
 }
 
@@ -1221,13 +1259,12 @@ async function findUses() {
   el.uses.querySelector<HTMLElement>("li button")?.focus({ preventScroll: true });
 }
 
-const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
 el.refGo.addEventListener("click", () => void follow());
 el.refUses.addEventListener("click", () => void findUses());
 el.refBack.addEventListener("click", back);
 el.text.addEventListener("click", (e) => {
   // On a Mac, Ctrl and a click is the right button
-  if ((isMac ? e.metaKey : e.ctrlKey) && el.text.selectionStart === el.text.selectionEnd) void follow();
+  if ((IS_MAC ? e.metaKey : e.ctrlKey) && el.text.selectionStart === el.text.selectionEnd) void follow();
 });
 el.uses.addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
@@ -1242,7 +1279,7 @@ el.text.addEventListener("keydown", (e) => {
 });
 document.querySelector<HTMLElement>(".editor-pane")?.addEventListener("keydown", (e) => {
   // As in VS Code. Alt and an arrow moves by words on a Mac
-  if (!(isMac ? e.ctrlKey && !e.shiftKey && e.code === "Minus" : e.altKey && e.key === "ArrowLeft")) return;
+  if (!(IS_MAC ? e.ctrlKey && !e.shiftKey && e.code === "Minus" : e.altKey && e.key === "ArrowLeft")) return;
   // Also without a step left: the browser would leave the page, and what was written is only here
   e.preventDefault();
   if (steps.length > 0) back();
@@ -1388,7 +1425,7 @@ function switchTo(mode: State["mode"]) {
 /** The docs of the operation at the cursor. Elsewhere, the docs as they were. */
 el.toDocs.addEventListener("click", async () => {
   await newest();
-  const line = el.text.value.slice(0, el.text.selectionStart).split("\n").length;
+  const line = editor.text.slice(0, editor.cursor).split("\n").length;
   const found = state.selected === undefined ? undefined : await docsAsk<{ api: string; operation: string } | undefined>({ at: { path: state.selected, line } }).catch(() => undefined);
   if (found === undefined) return switchTo("docs");
   docsOld = false; // `show` asks for the newest
