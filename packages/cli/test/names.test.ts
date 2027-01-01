@@ -191,7 +191,7 @@ describe("apiward dictionary", () => {
   });
 
   it("says what it can't compare", () => {
-    assert.match(run("a.json", "c.graphql").out, /c\.graphql: the names of GraphQL are only compared with a data dictionary[\s\S]*Nothing to compare/);
+    assert.match(run("a.json", "c.graphql").out, /c\.graphql: GraphQL, whose names only count with a data dictionary[\s\S]*Nothing to compare/);
     assert.equal(run("a.json", "none.json").status, 3);
     config("dictionary: { mayDiffer: { status: '' } }\n");
     assert.equal(run().status, 3);

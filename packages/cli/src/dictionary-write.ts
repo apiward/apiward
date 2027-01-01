@@ -17,6 +17,8 @@ const HEAD = `# yaml-language-server: $schema=https://cdn.jsdelivr.net/npm/apiwa
 #   - { pattern: "(Str|Obj)$", message: Leave the technical type out of the name }
 # What it is for. Headers and cookies only count if they are here:
 # in: [property, parameter, header]
+# With GraphQL:
+# in: [property, parameter, field, argument]
 `;
 
 export interface Written {
@@ -58,6 +60,8 @@ export function writeDictionary(all: readonly ApiWithNames[], mayDiffer: Readonl
   /** The case of a header doesn't matter, so the first one counts. */
   const headers = new Map<string, string>();
   const tooLong = new Set<string>();
+  /** Registered spellings that an API has, for each style. */
+  const inUse = new Set<string>();
   for (const { api, family, names } of all) {
     for (const found of names) {
       if (!places.includes(found.in)) continue;
@@ -69,11 +73,22 @@ export function writeDictionary(all: readonly ApiWithNames[], mayDiffer: Readonl
       const status = statusOf(found);
       if (status === "reported") left.set(value.name, (left.get(value.name) ?? new Set()).add(value.in));
       if (value.name.length > LONGEST_NAME) tooLong.add(value.name);
+      if (status === "fine" && before?.dictionary.terms.has(value.name) === true) inUse.add(`${styleOf(value.in)} ${plainName(value.name)}`);
       if (status !== "new" || value.name.length > LONGEST_NAME) continue;
       const uses = byName.get(value.name);
       if (uses === undefined) byName.set(value.name, [{ api, family, value }]);
       else uses.push({ api, family, value });
     }
+  }
+
+  // Another spelling of a registered name goes on being reported, if its own style has the registered one
+  for (const [name, uses] of byName) {
+    const wrong = uses.filter(({ value }) => !differing.has(plainName(name)) && inUse.has(`${styleOf(value.in)} ${plainName(name)}`));
+    if (wrong.length === 0) continue;
+    left.set(name, new Set([...(left.get(name) ?? []), ...wrong.map((u) => u.value.in)]));
+    const others = uses.filter((u) => !wrong.includes(u));
+    if (others.length > 0) byName.set(name, others);
+    else byName.delete(name);
   }
 
   // Properties, parameters, headers and cookies can have different spellings

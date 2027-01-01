@@ -750,7 +750,7 @@ async function runDictionaryWrite(files: string[], opts: CheckFlags): Promise<nu
   const loaded = there.text === undefined ? undefined : loadDictionary(there.text, uri);
   if (loaded !== undefined && loaded.dictionary === undefined) throw new ConfigProblem(loaded.errors);
   const { collectNames } = await import("./names.ts");
-  const { about, all } = await collectNames(apis, packs, host, config);
+  const { about, all } = await collectNames(apis, packs, host, config, loaded?.dictionary?.in);
   for (const { api, note, failed } of about) if (note !== undefined) process.stderr.write(`${visible(`${failed === true ? "✖ " : ""}${api}: ${note}`)}\n`);
   if (about.some((a) => a.failed)) throw new UsageError("nothing was written, because not all APIs could be read");
   const { writeDictionary, writtenText } = await import("./dictionary-write.ts");
@@ -762,7 +762,7 @@ async function runDictionaryWrite(files: string[], opts: CheckFlags): Promise<nu
   }
   if (written.text !== undefined) await writeFile(fileURLToPath(uri), written.text);
   // It takes all APIs to tell
-  const isWhole = opts.api === undefined && files.length === 0;
+  const isWhole = opts.api === undefined && files.length === 0 && about.every((a) => a.note === undefined);
   process.stdout.write(writtenText(isWhole ? written : { ...written, unused: [], unusedExcepts: [] }, path, loaded !== undefined));
   if (config !== undefined && config.dictionary === undefined) {
     const key = config.usesNames ? "names" : "dictionary";

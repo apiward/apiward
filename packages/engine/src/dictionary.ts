@@ -1,5 +1,5 @@
 /** The data dictionary of a project, and the rule that it makes: names that aren't registered, that the team doesn't want, or that have another type. */
-import { PLACES, styleOf, type NamedValue, type NamePlace } from "./api-names.ts";
+import { isForGraphql, PLACES, styleOf, type NamedValue, type NamePlace } from "./api-names.ts";
 import type { Meaning } from "./docs.ts";
 import type { FormatPack } from "./format.ts";
 import { guide } from "./guide.ts";
@@ -90,13 +90,13 @@ function checkerFor(place: NamePlace, dictionary: Dictionary, differing: Readonl
   const anyCase = (map: ReadonlyMap<string, Term>) => (place === "header" ? new Map([...map].map(([name, term]) => [name.toLowerCase(), term])) : undefined);
   const [termsAnyCase, othersAnyCase] = [anyCase(terms), anyCase(others)];
   const found = (severity: Setting, message: string): Finding | undefined => (severity === "off" ? undefined : { severity, message });
-  // A header is written in another way than a property with the same words, so only names that are meant for headers say how
-  const isOfOwnStyle = (place === "header" || place === "cookie") && dictionary.in.some((other) => styleOf(other) !== place);
+  // A header is written in another way than a property with the same words, and GraphQL often is, so only names that are meant for them say how
+  const style = styleOf(place);
+  const isOfOwnStyle = style !== "property" && style !== "parameter" && dictionary.in.some((other) => styleOf(other) !== style);
   const examples = [...terms.values()].filter((term) => !isOfOwnStyle || term.in !== undefined);
   const spelled = new Map(examples.map(({ name }) => [plainName(name), name]));
-  // GraphQL can have a name for the same in its own spelling, which the message still compares with the others
-  const isOwnSpelling = (near: string) => styleOf(place) === "graphql" && terms.get(near)?.in === undefined;
-  const extendable = new Map(examples.filter((t) => t.extended !== "off").map((t) => [wordsOf(t.name).join(" "), t]));
+  // The words are the same in any spelling, but those of a header have more around them
+  const extendable = new Map((style === "graphql" ? [...terms.values()] : examples).filter((t) => t.extended !== "off").map((t) => [wordsOf(t.name).join(" "), t]));
   const longest = [...extendable.keys()].reduce((most, words) => Math.max(most, words.split(" ").length), 0);
   const bits = new Map([...terms.values()].flatMap((t) => (t.types === undefined ? [] : [[t.name, fittingBits(bitsOf(plainTypes(t.types)))] as const])));
   /** The longest term that is in a longer name. */
@@ -131,7 +131,7 @@ function checkerFor(place: NamePlace, dictionary: Dictionary, differing: Readonl
     const elsewhere = dictionary.terms.get(name)?.in;
     if (elsewhere !== undefined) return { severity: unregistered, isUnregistered: true, message: `${shown} is in the data dictionary for ${elsewhere.join(" and ")}, but not for ${place}` };
     const near = spelled.get(plainName(name));
-    return { severity: unregistered, isUnregistered: true, message: `${shown} isn't in the data dictionary${near !== undefined ? `, which has ${near}` : ""}`, isNew: near === undefined || isOwnSpelling(near) || differing.has(plainName(name)) };
+    return { severity: unregistered, isUnregistered: true, message: `${shown} isn't in the data dictionary${near !== undefined ? `, which has ${near}` : ""}`, isNew: near === undefined || differing.has(plainName(name)) };
   };
 }
 
@@ -231,7 +231,7 @@ export const everywhere = (setting: Setting): Record<NamePlace, Setting> => Obje
 /** Each place is reported, so that a waiver for one isn't one for the others, and a baseline still fits when one of them goes. */
 export function dictionaryRule(dictionary: Dictionary, packs: readonly Pick<FormatPack, "id" | "names">[], mayDiffer?: MayDiffer): Rule {
   return {
-    meta: dictionary.in.some((place) => styleOf(place) === "graphql") ? DICTIONARY : { ...DICTIONARY, formats: ["openapi"] },
+    meta: isForGraphql(dictionary.in) ? DICTIONARY : { ...DICTIONARY, formats: ["openapi"] },
     create: (ctx) => ({
       visit: {},
       end: () => {

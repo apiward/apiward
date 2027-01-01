@@ -52,7 +52,7 @@ The spelling doesn't matter there. When a name doesn't differ any more, the resu
 
 ## Register the names
 
-A data dictionary says once what each name means and which type it has. `apiward check` then reports the names in your OpenAPI descriptions that aren't in it: all properties, and the parameters in paths, queries and forms, or [the places that you choose](#choose-the-places). GraphQL schemas aren't checked so far. Put it in a file of its own, and name that in `.apiward.yaml`:
+A data dictionary says once what each name means and which type it has. `apiward check` then reports the names in your OpenAPI descriptions that aren't in it: all properties, and the parameters in paths, queries and forms, or [the places that you choose](#choose-the-places). It can be [for GraphQL](#graphql) too. Put it in a file of its own, and name that in `.apiward.yaml`:
 
 ```yaml
 dictionary:

@@ -8,6 +8,8 @@ export const USUAL_PLACES: readonly NamePlace[] = ["property", "query", "path", 
 /** A team can write parameters in another way than properties. */
 export const styleOf = (place: NamePlace): "property" | "parameter" | "header" | "cookie" | "graphql" => (place === "query" || place === "path" || place === "form" ? "parameter" : place === "field" || place === "argument" ? "graphql" : place);
 
+export const isForGraphql = (places: readonly NamePlace[]): boolean => places.some((place) => styleOf(place) === "graphql");
+
 export interface NamedValue {
   readonly name: string;
   readonly in: NamePlace;

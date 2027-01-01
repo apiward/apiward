@@ -14,6 +14,7 @@ it("has the fields and arguments with their types, and where they are", async ()
 type Root { find(id: ID!, filter: Filter, first: Int = 1): [Customer!]! }
 input Filter { city: String, near: Point }
 scalar Point
+scalar Int
 enum Kind { A }
 interface Node { id: ID! }
 type Customer implements Node { "" id: ID!  "What they pay" total: Float kind: Kind! friends(first: Int): [Customer] best: Customer where: Point missing: Gone }

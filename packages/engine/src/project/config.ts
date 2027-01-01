@@ -1,4 +1,6 @@
 import type { AccessClass } from "../access-policy.ts";
+import { isForGraphql } from "../api-names.ts";
+import type { Dictionary } from "../dictionary.ts";
 import { PARAMETER_PLACES, unusedRequirements, type Requirement } from "../require.ts";
 import { fitsName } from "../operation-filter.ts";
 import { resolveUri } from "../host.ts";
@@ -271,6 +273,10 @@ export function viewsOf(config: ProjectConfig): ProjectConfig[] {
 export function viewPointer(view: ProjectConfig): string[] {
   return view.ruleset === undefined ? [] : ["rulesets", view.ruleset];
 }
+
+/** What to tell about a dictionary that has nothing to check in this project. */
+export const idleDictionary = (config: Pick<ProjectConfig, "uri" | "onlyGraphql">, dictionary: Dictionary): string[] =>
+  config.onlyGraphql && !isForGraphql(dictionary.in) ? [`dictionary.file in ${config.uri.replace(/^.*\//, "")}: all APIs are GraphQL, and the dictionary isn't for GraphQL: add field and argument to its in`] : [];
 
 /** What to tell about fields that are accepted and do nothing yet, and names of APIs that aren't there. */
 export function unusedFields(config: ProjectConfig): string[] {

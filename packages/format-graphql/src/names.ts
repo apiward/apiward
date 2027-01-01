@@ -10,7 +10,8 @@ function typeOf(type: string, types: SchemaModel["types"]): string | undefined {
   if (type.startsWith("[")) return "array";
   const name = type.replace(/!$/, "");
   const found = types.get(name);
-  if (found === undefined || found.kind === "SCALAR") return found?.builtin === true && Object.hasOwn(SCALARS, name) ? SCALARS[name] : undefined;
+  // Generated schemas can also declare those that are built in
+  if (found === undefined || found.kind === "SCALAR") return Object.hasOwn(SCALARS, name) ? SCALARS[name] : undefined;
   return found.kind === "ENUM" ? "string" : "object";
 }
 

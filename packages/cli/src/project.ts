@@ -11,6 +11,7 @@ import {
   ACCESS_POLICY,
   DICTIONARY,
   dictionaryRule,
+  idleDictionary,
   loadDictionary,
   accessPolicy,
   REQUIRED,
@@ -188,11 +189,8 @@ export async function prepareProject(
     if (loaded === undefined) errors.push(errorIn(config.doc, config.uri, ["dictionary", "file"], `dictionary.file: ${file.error ?? "there is no such file"}`));
     else if (loaded.dictionary === undefined) errors.push(...loaded.errors);
     else {
-      const rule = dictionaryRule(loaded.dictionary, [openapiPack, graphqlPack], config.mayDiffer);
-      byId.set(DICTIONARY.id, { ...rule, tier: 1, baseUri: config.uri, source: config.dictionary });
-      if (config.onlyGraphql && rule.meta.formats?.includes("graphql") !== true) {
-        notes.push(`dictionary.file in ${config.uri.replace(/^.*\//, "")}: all APIs are GraphQL, and the dictionary isn't for GraphQL: add field and argument to its in`);
-      }
+      byId.set(DICTIONARY.id, { ...dictionaryRule(loaded.dictionary, [openapiPack, graphqlPack], config.mayDiffer), tier: 1, baseUri: config.uri, source: config.dictionary });
+      notes.push(...idleDictionary(config, loaded.dictionary));
     }
   }
 
