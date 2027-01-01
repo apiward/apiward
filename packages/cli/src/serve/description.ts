@@ -12,7 +12,7 @@ export const MOST_ITEMS = 50;
 /** In one answer, if a request says how many it wants. */
 export const MOST_RULES = 1000;
 
-const NOT_CHECKED = "What could not be checked: `breaking-changes` when they are mandatory and there is no `base`, and `traffic` when rules of `apiward verify` are mandatory, `access-policy` when the policy has classes for certain APIs and the config has no API with this name, and `kong` when the config names plugin files for the API and the request doesn't have all of them";
+const NOT_CHECKED = "What could not be checked: `breaking-changes` when they are mandatory and there is no `base`, and `traffic` when rules of `apiward verify` are mandatory, `access-policy` and `required` when `access` or `require` in the config has entries for certain APIs and the config has no API with this name, and `kong` when the config names plugin files for the API and the request doesn't have all of them";
 
 const schemas: Json = {
   PluginFiles: {
@@ -42,7 +42,7 @@ const schemas: Json = {
       },
     ],
   },
-  ApiName: string("Name of the API, as in `.apiward.yaml`. Its own rules, waivers and baseline apply, if it has any. Needed if the access policy of the service has classes for certain APIs", { minLength: 1 }),
+  ApiName: string("Name of the API, as in `.apiward.yaml`. Its own rules, waivers and baseline apply, if it has any. Needed if `access` or `require` of the service has entries for certain APIs", { minLength: 1 }),
   RulesetName: string("Name of a rule set of this service, which is then used instead of its general rules. GET /v1/rules lists them. Not needed for an API that has one in `.apiward.yaml`", { minLength: 1 }),
   RulesUsed: object({ revision: string("Changes when the rules do; see GET /v1/rules"), ruleset: { type: ["string", "null"], description: "The rule set. Null for the general rules" } }, [], "The rules that were used"),
   Issue: object(
@@ -334,7 +334,7 @@ export function describeService(version: string, auth: boolean | OAuthInfo, most
   const kong = { kong: orNull(ref("PluginFiles")) };
   const precheck = { ...spec, ...base, ...api, ...kong, acceptBreaking: textOrNull("The reason for intended breaking changes. They then don't fail the check, if the config has `acceptBreaking: true` in its gate", { minLength: 1 }) };
   const query = (name: string, schema: Json, description: string): Json => ({ name, in: "query", required: false, description, schema });
-  const apiQuery = query("api", ref("ApiName"), "Name of the API, when the body is the description itself. Needed if the access policy of the service has classes for certain APIs");
+  const apiQuery = query("api", ref("ApiName"), "Name of the API, when the body is the description itself. Needed if `access` or `require` of the service has entries for certain APIs");
   const rulesetQuery = query("ruleset", ref("RulesetName"), "Name of a rule set");
   return {
     openapi: "3.1.0",

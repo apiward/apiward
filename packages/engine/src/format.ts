@@ -1,3 +1,4 @@
+import type { OperationAttributes } from "./require.ts";
 import type { AccessVisitor, ApiAccess } from "./access.ts";
 import type { ApiNames } from "./api-names.ts";
 import type { Fix } from "./fix.ts";
@@ -176,6 +177,8 @@ export interface FormatPack {
   cases?(graph: ApiGraph, version: string, seed: number): ApiCases;
   /** The credentials that each operation asks for. */
   access?(graph: ApiGraph, version: string, visitor?: AccessVisitor): ApiAccess;
+  /** What each operation has, for what a project requires. `problem` gets what can't be looked at: during `visit` for what was just asked, and after it for the whole API, or for a path that can't be read. */
+  attributes?(graph: ApiGraph, version: string, visit: (operation: OperationAttributes) => void, problem: (text: string, path?: string) => void): void;
   /** Its properties and parameters with their types, to compare them with those of other APIs. */
   names?(graph: ApiGraph, version: string): ApiNames;
   /** Compares recorded requests and answers with the API (FR-MOCK-9). */

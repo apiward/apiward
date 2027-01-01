@@ -4,6 +4,7 @@ import { DICTIONARY } from "../dictionary.ts";
 import { closest } from "../fix.ts";
 import type { FormatPack } from "../format.ts";
 import type { SeveritySetting } from "../rules.ts";
+import { REQUIRED } from "../require.ts";
 import { TOOLS_LIMIT } from "../tools-limit.ts";
 import { TRAFFIC_RULES } from "../traffic.ts";
 
@@ -12,10 +13,11 @@ export type BuiltInIds = ReadonlyMap<string, string | undefined>;
 
 /** For `extended`, if an API has a limit. */
 export const NEEDS_LIMIT = "tools.maxCharacters";
-/** Rules that are made from a setting of the project: the setting, and what a format has to have. */
+/** Rules that are made from a setting of the project: the setting, what a format has to have, and the field of `ProjectConfig`. */
 export const PROJECT_RULES = [
-  { meta: ACCESS_POLICY, needs: "access", part: "access" },
-  { meta: DICTIONARY, needs: "dictionary.file", part: "names" },
+  { meta: ACCESS_POLICY, needs: "access", part: "access", field: "access" },
+  { meta: REQUIRED, needs: "require", part: "attributes", field: "require" },
+  { meta: DICTIONARY, needs: "dictionary.file", part: "names", field: "dictionary" },
 ] as const;
 
 export function builtInIds(packs: readonly FormatPack[], versions: readonly string[]): BuiltInIds {

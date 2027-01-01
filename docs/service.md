@@ -92,7 +92,7 @@ Also found, but not a reason to stop: 2 warnings, 5 info
 
 **Where `base` comes from.** Take the previous version from git, such as `git show v1.4.0:openapi.yaml`, and not from a gateway. `base` is optional: without it only the rules count, and `diff` is null. To insist on it, see [Breaking changes](#breaking-changes).
 
-**What `api` is for.** With it, the settings of that API in `.apiward.yaml` apply: its own rules, accepted breaking changes, waivers, baseline, and [limit for AI agents](agents.md#a-limit-for-ci). It is needed if the [access policy](access.md#say-what-is-intended) has classes with `apis`.
+**What `api` is for.** With it, the settings of that API in `.apiward.yaml` apply: its own rules, accepted breaking changes, waivers, baseline, and [limit for AI agents](agents.md#a-limit-for-ci). It is needed if the [access policy](access.md#say-what-is-intended) has classes with `apis`, or if [`require`](require.md) has entries with them.
 
 **What fails** is up to you: see [Decide what is mandatory](#decide-what-is-mandatory).
 
@@ -103,6 +103,7 @@ Also found, but not a reason to stop: 2 warnings, 5 info
 | `breaking-changes` | They are mandatory, and the request has no `base` |
 | `traffic` | The gate names rules of [`apiward verify`](verify.md), such as `traffic/*`, and the service has no recorded requests |
 | `access-policy` | The access policy has classes for certain APIs, and the config has no API with the name in `api`: another class may count than you think |
+| `required` | [`require`](require.md) has entries for certain APIs, and the config has no API with the name in `api`: what they need isn't checked |
 | `kong` | The config has [plugin files](#kongs-plugins) for this API, and the request doesn't have all of them |
 
 ### Several APIs at once

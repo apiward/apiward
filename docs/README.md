@@ -18,6 +18,7 @@ Apiward checks API descriptions, OpenAPI and GraphQL: whether they are correct, 
 
 ## Security
 
+- [What is required](require.md): headers, parameters, properties and fields that every operation needs, except some
 - [Who can call what](access.md): which operations are public, and which credentials the others need
 - [Data dictionary](dictionary.md): properties and parameters that have another type or spelling in another API
 - [Leaked credentials](secrets.md): finding API keys, passwords and private keys in descriptions

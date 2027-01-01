@@ -2,7 +2,7 @@
  * What decides whether an API passes (`gate:` in the config). The owner of the rules lists the mandatory ones;
  * everything else is reported and doesn't fail anything. Without a gate, errors and breaking changes do.
  */
-import { ACCESS_POLICY, formatOf, isInline, PROJECT_RULES, severityFor, TOOLS_LIMIT, TRAFFIC_RULES, viewPointer, type CheckResult, type ConfigError, type DiffResult, type FormatPack, type Gate, type Issue, type ProjectConfig, type Rule, type Severity, type TrafficRule } from "@apiward/engine";
+import { formatOf, isInline, PROJECT_RULES, REQUIRED, severityFor, TOOLS_LIMIT, TRAFFIC_RULES, viewPointer, type CheckResult, type ConfigError, type DiffResult, type FormatPack, type Gate, type Issue, type ProjectConfig, type Rule, type Severity, type TrafficRule } from "@apiward/engine";
 import { ConfigProblem, type ProjectRun } from "./project.ts";
 import { OPTIONAL_PACKS } from "./packs.ts";
 import { complianceRules, optionalRules, recommendedRules } from "./runner.ts";
@@ -104,13 +104,13 @@ export function verifyGates(config: ProjectConfig, run: ProjectRun, custom: read
         const pack = [...packs].find(([, rules]) => [...rules.keys()].some((id) => covers(entry, id)))?.[0];
         if (covers(entry, TOOLS_LIMIT.id)) return void say(`"${entry}" checks nothing without tools.maxCharacters in ${at[0] === "apis" ? "this API" : "an API"}`);
         const own = PROJECT_RULES.find((r) => covers(entry, r.meta.id));
-        if (own !== undefined) return void say(`"${entry}" checks nothing ${(own.meta === ACCESS_POLICY ? config.access : config.dictionary) === undefined ? `without ${own.needs} in the config` : "for GraphQL"}`);
+        if (own !== undefined) return void say(`"${entry}" checks nothing ${config[own.field] === undefined ? `without ${own.needs} in the config` : "for GraphQL"}`);
         return void say(
           pack !== undefined ? `"${entry}" isn't in use; add apiward:${pack} to extends` : `there is no rule "${entry}"; see apiward explain for the built-in ones, or use ${SPECIFICATION} or ${BREAKING_CHANGES}`,
         );
       }
       const setting = (id: string) => api?.overrides?.get(id) ?? run.overrides.get(id);
-      const isOff = (id: string) => !compliance.has(id) && severityFor(setting(id) ?? known.get(id) ?? "error", options.context) === "off";
+      const isOff = (id: string) => (id === REQUIRED.id && config.require?.every((r) => r.severity === "off") === true) || (!compliance.has(id) && severityFor(setting(id) ?? known.get(id) ?? "error", options.context) === "off");
       // `agents/*` means those that run: nobody turned off a built-in rule that is off by default
       const byDefault = (id: string) => entry !== id && setting(id) === undefined && [...packs.values()].some((rules) => rules.has(id));
       const off = found.find((id) => isOff(id) && !byDefault(id)) ?? (found.every(isOff) ? found[0] : undefined);

@@ -9,6 +9,8 @@ import { dirname, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import {
+  entriesForApis,
+  idleEntries,
   at,
   loadDictionary,
   check,
@@ -390,8 +392,7 @@ async function runProject(files: string[], opts: CheckFlags, from: Host = host, 
   for (const { run } of views) for (const uri of [...run.packFiles, ...run.modules.map((m) => m.module)]) inputs?.addFile(uri);
   const here = folderUri(cwd);
   if (others.size > 0) {
-    const named = (config.access ?? []).filter((c) => c.apis !== undefined).map((c) => c.name);
-    if (named.length > 0) notes.push(`${[...others].join(", ")}: not an API of the config, so access there can take another class than one with apis (${named.join(", ")})`);
+    for (const { setting, entries } of entriesForApis(config)) notes.push(`${[...others].join(", ")}: not an API of the config, so ${setting === "access" ? "access there can take another class than one with apis" : "require there can miss what depends on apis"} (${entries.join(", ")})`);
     // Places in these are relative to this folder, as without a config. Those of the project's APIs have to match their baselines
     const part = (v: (typeof views)[number], other: boolean) => {
       const apis = v.run.apis.filter((a) => others.has(a.id) === other);
@@ -407,7 +408,8 @@ async function runProject(files: string[], opts: CheckFlags, from: Host = host, 
     verifyGates(view.config, view.run, rules, { context, recommended: view.run.recommended || opts.recommended === true }),
   );
   // Those about rules in TypeScript are known now
-  const own = [...new Set([...before, ...notesOf(views)])];
+  const idle = idleEntries([project ?? config], views.flatMap((v) => v.run.rules), result);
+  const own = [...new Set([...before, ...notesOf(views), ...idle])];
   const root = files.length > 0 ? here : config.root;
   return { result, root, notes: [...own, ...notes], warnings: [...own.filter((n) => !limits.has(n)), ...waiverNotes(result, root)], config };
 }

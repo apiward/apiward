@@ -1,8 +1,10 @@
-import { fitsName, type AccessClass } from "../access-policy.ts";
+import type { AccessClass } from "../access-policy.ts";
+import { PARAMETER_PLACES, unusedRequirements, type Requirement } from "../require.ts";
+import { fitsName } from "../operation-filter.ts";
 import { resolveUri } from "../host.ts";
 import { at, positionAt, toValue, type Document, type Node, type Position, type PointerSegment } from "../model.ts";
-import { readsCompanions, type ApiSpec, type CheckOptions } from "../engine.ts";
-import type { SeveritySetting } from "../rules.ts";
+import { readsCompanions, type ApiSpec, type CheckOptions, type CheckResult } from "../engine.ts";
+import type { Rule, SeveritySetting } from "../rules.ts";
 import { compileSchema, type CompiledSchema } from "../schema/index.ts";
 import { parseJson } from "../syntax/json.ts";
 import { parseYaml } from "../syntax/yaml/index.ts";
@@ -101,6 +103,8 @@ export interface ProjectConfig {
   readonly doc: Document;
   /** Fields that are set and do nothing yet, such as "mock". */
   readonly unused: readonly string[];
+  /** What operations have to have. */
+  readonly require?: readonly Requirement[];
   /** Names in the access policy that fit no API here. */
   readonly unmatched: readonly string[];
 }
@@ -190,6 +194,12 @@ export function loadConfig(text: string, uri: string, options: { readonly settin
   const classes = Object.entries(raw.access ?? {});
   const rest = classes.findIndex(([, c]) => Object.keys(c).length === 1);
   if (rest >= 0 && rest < classes.length - 1) errors.push(errorAt(doc, ["access", classes[rest + 1]?.[0] as string], `access.${classes[rest + 1]?.[0]}: nothing is left for it, because ${classes[rest]?.[0]} before it takes every operation`));
+  const required = Object.entries(raw.require ?? {});
+  for (const [name, r] of required) {
+    const say = (message: string, ...at: (string | number)[]) => void errors.push(errorAt(doc, ["require", name, ...at], `${["require", name, ...at].join(".")}: ${message}`));
+    if (![...PARAMETER_PLACES, "field", "property", "responseHeader"].some((key) => Object.hasOwn(r, key))) say("it has to name something that operations need: header, query, path, cookie, field, property or responseHeader");
+    if (r.responses !== undefined && r.property === undefined && r.responseHeader === undefined) say("this needs property or responseHeader", "responses");
+  }
   const cycle = lineageCycle(apis);
   if (cycle !== undefined) errors.push(errorAt(doc, ["apis", cycle[0] as string, "supersedes"], `supersedes forms a cycle: ${cycle.join(" → ")}`));
   if (errors.length > 0) return { errors };
@@ -212,6 +222,7 @@ export function loadConfig(text: string, uri: string, options: { readonly settin
       ...(dictionary !== undefined ? { dictionary: resolveUri(root, dictionary) } : {}),
       ...(raw.names !== undefined ? { usesNames: true as const } : {}),
       ...(raw.access !== undefined ? { access: classes.map(([name, c]) => ({ name, ...c })) } : {}),
+      ...(raw.require !== undefined ? { require: required.map(([name, { responses, ...r }]) => ({ name, ...r, ...(responses !== undefined ? { responses: responses.map(String) } : {}) })) } : {}),
       rulesets: Object.fromEntries(
         Object.entries(raw.rulesets ?? {}).map(([name, s]) => [name, { extends: s.extends ?? [], rules: s.rules ?? {}, ...(s.gate !== undefined ? { gate: gateFrom(s.gate) } : {}), ...(s.onlyFor !== undefined ? { onlyFor: s.onlyFor } : {}) }]),
       ),
@@ -222,11 +233,14 @@ export function loadConfig(text: string, uri: string, options: { readonly settin
       doc,
       unmatched: [
         // The service can be asked about others
-        ...(dictionary !== undefined && options.settingsOnly !== true && apis.length > 0 && apis.every((a) => formatOf(a) === "graphql") ? ["dictionary.file: all APIs are GraphQL, and the dictionary only checks OpenAPI so far"] : []),
-        ...classes.flatMap(([name, c]) => (c.apis ?? []).flatMap((pattern) => {
+        ...([["dictionary.file", "the dictionary", dictionary], ["require", "it", raw.require]] as const).flatMap(([setting, it, value]) => (value !== undefined && options.settingsOnly !== true && apis.length > 0 && apis.every((a) => formatOf(a) === "graphql") ? [`${setting}: all APIs are GraphQL, and ${it} only checks OpenAPI so far`] : [])),
+        ...[
+          ...classes.map(([name, c]) => ["access", name, c.apis] as const),
+          ...required.flatMap(([name, r]) => [["require", name, r.only?.apis] as const, ["require", name, r.except?.apis] as const]),
+        ].flatMap(([setting, name, patterns]) => (patterns ?? []).flatMap((pattern) => {
           const fitting = apis.filter((a) => fitsName(pattern, a.id));
-          if (fitting.length === 0) return [`access.${name}: no API is called ${JSON.stringify(pattern)}`];
-          return fitting.every((a) => formatOf(a) === "graphql") ? [`access.${name}: ${JSON.stringify(pattern)} is GraphQL, and access only checks OpenAPI`] : [];
+          if (fitting.length === 0) return [`${setting}.${name}: no API is called ${JSON.stringify(pattern)}`];
+          return fitting.every((a) => formatOf(a) === "graphql") ? [`${setting}.${name}: ${JSON.stringify(pattern)} is GraphQL, and ${setting} only checks OpenAPI`] : [];
         })),
       ],
       unused: [
@@ -327,6 +341,7 @@ interface RawConfig {
   rules?: Record<string, unknown>;
   gate?: RawGate;
   access?: Record<string, Omit<AccessClass, "name">>;
+  require?: Record<string, Omit<Requirement, "name" | "responses"> & { readonly responses?: readonly (string | number)[] }>;
   dictionary?: RawDictionary;
   names?: RawDictionary;
   rulesets?: Record<string, RawRuleSet>;
@@ -383,4 +398,19 @@ function dedupe(errors: ConfigError[]): ConfigError[] {
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+/** The entries of `access` and `require` that are for certain APIs: for another name, they can say something else. */
+export function entriesForApis({ access = [], require = [] }: Pick<ProjectConfig, "access" | "require">): { readonly setting: "access" | "require"; readonly entries: readonly string[] }[] {
+  return [
+    { setting: "access" as const, entries: access.filter((c) => c.apis !== undefined).map((c) => c.name) },
+    { setting: "require" as const, entries: require.filter((r) => r.severity !== "off" && (r.only?.apis ?? r.except?.apis) !== undefined).map((r) => r.name) },
+  ].filter((e) => e.entries.length > 0);
+}
+
+/** What to tell about entries of `require` that fitted no operation, once all APIs of these parts of the config were checked. */
+export function idleEntries(parts: readonly ProjectConfig[], rules: readonly Rule[], result: CheckResult): string[] {
+  const others = new Set(result.apis.filter((a) => a.format === "graphql").map((a) => a.api));
+  const apis = parts.flatMap((c) => c.apis.filter((a) => formatOf(a) !== "graphql" && !others.has(a.id)).map((a) => a.id));
+  return unusedRequirements(rules, apis).map((name) => `require.${name} in ${(parts[0]?.uri ?? "").replace(/^.*\//, "")} checks nothing: its only fits no operation`);
 }

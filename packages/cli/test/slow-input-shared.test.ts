@@ -1,10 +1,59 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { check, diffApis, MemoryHost } from "@apiward/engine";
+import { check, diffApis, MemoryHost, requireRule } from "@apiward/engine";
 import { openapiPack, upgradeOpenApi } from "@apiward/format-openapi";
 import { cpuTime, quick, within } from "./slow-input.ts";
 
 describe("text made to be slow: what thousands of operations share", () => {
+  it("what a project requires of operations that share all they have", async () => {
+    const count = 5000;
+    const name = (i: number) => `n${i}`;
+    const map = <T>(make: (i: number) => T) => Object.fromEntries(Array.from({ length: count }, (_, i) => [name(i), make(i)]));
+    const ref = (i: number) => ({ $ref: `#/components/schemas/${name(i % count)}` });
+    const schemas = map((i) => ({ allOf: [ref(i + 1), ref(i * 7), ref(i * 13)], oneOf: [ref(i + 2), ref(i + 3)] }));
+    const content = { "application/json": { schema: ref(0) } };
+    const answer = { description: "", headers: map(() => ({})), content };
+    const item = { parameters: Array.from({ length: count }, (_, i) => ({ name: name(i), in: "query" })), get: { tags: Array.from({ length: count }, (_, i) => name(i)), requestBody: { content }, responses: Object.fromEntries(Array.from({ length: 400 }, (_, i) => [String(200 + i), { $ref: "#/components/responses/A" }])) } };
+    const doc = { openapi: "3.1.0", info: { title: "A", version: "1" }, paths: Object.fromEntries(Array.from({ length: count }, (_, i) => [`/p${i}`, { $ref: "#/components/pathItems/X" }])), components: { schemas, responses: { A: answer }, pathItems: { X: item } } };
+    const rule = requireRule([{ name: "a", only: { tags: ["none", "n1"] }, query: ["x"], property: ["x"] }, { name: "b", responses: ["4XX"], property: ["x"], responseHeader: ["x"] }], openapiPack.attributes);
+    const start = cpuTime();
+    const { issues } = await check([{ id: "a", entry: "mem:///a.json" }], { host: new MemoryHost({ "mem:///a.json": JSON.stringify(doc) }), packs: [openapiPack], rules: [rule] });
+    within(cpuTime() - start, 15_000);
+    assert.ok(issues.filter((i) => i.ruleId === "apiward/required").length >= count);
+  });
+
+  it("operations and parameters that thousands of paths share, for what a project requires", async () => {
+    const count = 8000;
+    const each = <T>(make: (i: number) => [string, T]) => Object.fromEntries(Array.from({ length: count }, (_, i) => make(i)));
+    const run = async (doc: object, requirement: object) => {
+      const start = cpuTime();
+      const { issues } = await check([{ id: "a", entry: "mem:///a.json" }], { host: new MemoryHost({ "mem:///a.json": JSON.stringify(doc) }), packs: [openapiPack], rules: [requireRule([{ name: "a", ...requirement }], openapiPack.attributes)] });
+      within(cpuTime() - start, 15_000);
+      return issues.filter((i) => i.ruleId === "apiward/required").map((i) => i.message);
+    };
+    const info = { title: "A", version: "1" };
+    const many = { openapi: "3.2.0", info, paths: each((i) => [`/p${i}`, { $ref: "#/components/pathItems/X" }]), components: { pathItems: { X: { additionalOperations: each((i) => [`M${i}`, { responses: {} }]) } } } };
+    assert.ok((await run(many, { field: ["x-owner"], header: ["a", "b", "c", "d"] })).some((m) => m.includes("63,950,000 of its operations aren't looked at")));
+    const methods = Object.fromEntries(["get", "put", "post", "delete", "options", "head", "patch"].map((m) => [m, { responses: {} }]));
+    const old = { swagger: "2.0", info, paths: each((i) => [`/p${i}`, { $ref: "#/x-items/X" }]), "x-items": { X: { ...methods, parameters: Array.from({ length: count }, (_, i) => ({ name: `q${i}`, in: "query", type: "string" })) } } };
+    assert.deepEqual((await run(old, { property: ["code"] })).filter((m) => m.includes("everywhere")), ["require can't be checked everywhere: the API is too large, so 6,000 of its operations aren't looked at"]);
+    const sharing = (operation: object, method = "post") => ({ openapi: "3.2.0", info, paths: Object.fromEntries(Array.from({ length: 50_000 }, (_, i) => [`/p${i}`, { $ref: "#/components/pathItems/X" }])), components: { pathItems: { X: method === "post" ? { post: operation } : { additionalOperations: { [method]: operation } } } } });
+    const code = { schema: { properties: { code: {} } } };
+    const inputs: [object, object][] = [
+      [sharing({ "x-owner": Object.fromEntries(Array.from({ length: 20_000 }, (_, i) => [`k${i}`, 1])), responses: {} }), { field: ["x-owner"] }],
+      [sharing({ "x-owner": `${" ".repeat(1_000_000)}a`, responses: {} }), { field: ["x-owner"] }],
+      [sharing({ requestBody: { content: each((i) => [`application/v${i}+json`, code]) }, responses: {} }), { property: ["code"] }],
+      [sharing({ "x-owner": "a", responses: {} }, "M".repeat(1_000_000)), { only: { methods: ["GET"] }, field: ["x-owner"] }],
+    ];
+    for (const [doc, requirement] of inputs) assert.deepEqual(await run(doc, requirement), []);
+    const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
+    const circle = { openapi: "3.1.0", info, paths: Object.fromEntries(Array.from({ length: 300 }, (_, i) => [`/p${i}`, { post: { requestBody: { content: { "application/json": { schema: ref("S") } } }, responses: {} } }])), components: { schemas: { S: { allOf: Array(1000).fill(ref("A")) }, A: { allOf: [ref("S")], oneOf: Array(50_000).fill(true) } } } };
+    await run(circle, { property: ["code"] });
+    const lists = { required: Array.from({ length: 50_000 }, (_, i) => `n${i}`), patternProperties: each((i) => [`^(a|b${i})+$`, {}]) };
+    const patterns = { ...circle, components: { schemas: { S: { allOf: Array(1000).fill(ref("A")) }, A: { allOf: [ref("S")], ...lists } } } };
+    assert.equal((await run(patterns, { property: ["code"] })).length, 300);
+  });
+
   it("headers that thousands of answers share, behind long and many references", async () => {
     const count = 20_000;
     const inAnswer = (to: (i: number) => string) => ({ description: "OK", headers: Object.fromEntries(Array.from({ length: count }, (_, i) => [`X-${i}`, { $ref: to(i) }])) });
