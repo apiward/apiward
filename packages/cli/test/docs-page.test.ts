@@ -1,43 +1,26 @@
 /** `--docs`. scripts/docs-smoke.ts uses the page in a browser. */
 import assert from "node:assert/strict";
-import { execFileSync, spawn, type ChildProcess } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { after, before, describe, it } from "node:test";
+import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { before, describe, it } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { folder, launch } from "./folder.ts";
 
 const at = (path: string) => fileURLToPath(new URL(path, import.meta.url));
-const temp = realpathSync(mkdtempSync(join(tmpdir(), "apiward-docs-page-")));
-const running: ChildProcess[] = [];
+const temp = folder().dir;
 before(() => {
   if (!existsSync(at("../../../build/docs/apiward-docs.js"))) execFileSync(process.execPath, [at("../../../scripts/build-docs.ts")]);
 });
-after(async () => {
-  await Promise.all(running.filter((p) => p.exitCode === null && p.signalCode === null).map((p) => new Promise((done) => (p.on("exit", done), p.kill("SIGKILL")))));
-  rmSync(temp, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
-});
 
-let n = 0;
 async function start(args: string[], files: Record<string, string> = {}, env: Record<string, string> = {}) {
-  const cwd = join(temp, String(n++));
-  mkdirSync(cwd);
-  for (const [name, text] of Object.entries(files)) {
-    mkdirSync(dirname(join(cwd, name)), { recursive: true });
-    writeFileSync(join(cwd, name), text);
-  }
-  const proc = spawn(process.execPath, [at("../src/main.ts"), ...args, "--port", "0"], { cwd, env: { ...process.env, ...env } });
-  running.push(proc);
-  let out = "";
-  for (const s of [proc.stdout, proc.stderr]) s.on("data", (d) => (out += d));
-  const ready = args[0] === "serve" ? /Rules: / : /upload with|operations?\)/;
-  for (let i = 0; i < 1000 && !ready.test(out) && proc.exitCode === null; i++) await new Promise((r) => setTimeout(r, 20));
+  const { output, until } = launch(folder(files).dir, [...args, "--port", "0"], env);
+  await until(args[0] === "serve" ? /Rules: / : /upload with|operations?\)/);
   await new Promise((r) => setTimeout(r, 50));
-  const url = /(?:mocks on|listening on) (http:\S+)/.exec(out)?.[1];
-  assert.ok(url !== undefined, out);
+  const url = /(?:mocks on|listening on) (http:\S+)/.exec(output())?.[1];
+  assert.ok(url !== undefined, output());
   const get = (path: string, init: RequestInit = {}) => fetch(url + path, { redirect: "manual", ...init });
   const apis = async (headers = {}) => ((await (await get("/docs/apis.json", { headers })).json()) as { apis: unknown }).apis;
-  return { get, apis, output: () => out };
+  return { get, apis, output };
 }
 const spec = (title: string, server: string, path = '"200": { description: OK }') => `openapi: 3.1.0\ninfo: { title: ${title}, version: 1.0.0 }\nservers: [{ url: "https://a.test${server}" }]\npaths: { /n: { get: { responses: { ${path} } } } }\n`;
 

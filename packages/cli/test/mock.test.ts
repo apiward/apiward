@@ -1,52 +1,22 @@
 import assert from "node:assert/strict";
-import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
 import { createServer } from "node:net";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { after, describe, it } from "node:test";
-import { fileURLToPath } from "node:url";
+import { describe, it } from "node:test";
 import { describeSessions } from "../src/mock/sessions.ts";
+import { folder, launch, MAIN, runIn } from "./folder.ts";
 
-const MAIN = fileURLToPath(new URL("../src/main.ts", import.meta.url));
-const temp = realpathSync(mkdtempSync(join(tmpdir(), "apiward-mock-test-")));
-const running: ChildProcess[] = [];
-after(() => {
-  for (const p of running) p.kill("SIGKILL");
-  rmSync(temp, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
-});
 
-let n = 0;
-function project(files: Record<string, string>) {
-  const dir = join(temp, String(n++));
-  mkdirSync(dir);
-  const write = (name: string, text: string) => writeFileSync(join(dir, name), text);
-  for (const [name, text] of Object.entries(files)) write(name, text);
-  return { dir, write };
-}
 async function start(files: Record<string, string>, args: string[] = []) {
-  const { dir, write } = project(files);
-  const proc = spawn(process.execPath, [MAIN, "mock", "--port", "0", ...args], { cwd: dir });
-  running.push(proc);
-  let out = "";
-  for (const s of [proc.stdout, proc.stderr]) s.on("data", (d) => (out += d));
-  const until = async (pattern: RegExp) => {
-    for (let i = 0; i < 1000; i++) {
-      const m = pattern.exec(out);
-      if (m) return m;
-      if (proc.exitCode !== null) break;
-      await new Promise((r) => setTimeout(r, 20));
-    }
-    throw new Error(`${pattern} did not come (exit code ${proc.exitCode}): ${out}`);
-  };
+  const { dir, write } = folder(files);
+  const { proc, until, output } = launch(dir, ["mock", "--port", "0", ...args]);
   const url = (await until(/mocks on (http:\S+)[^]*operation/))[1] as string;
-  return { proc, write, until, get: async (path: string, init?: RequestInit) => fetch(url + path, init), output: () => out };
+  return { proc, write, until, get: async (path: string, init?: RequestInit) => fetch(url + path, init), output };
 }
 /** What it says when it can't start. */
 const refused = (files: Record<string, string>, args: string[] = []) => {
-  const r = spawnSync(process.execPath, [MAIN, "mock", "--port", "0", ...args], { cwd: project(files).dir, encoding: "utf8", timeout: 20_000 });
-  assert.equal(r.status, 3, r.stdout + r.stderr);
-  return r.stderr;
+  const { status, all, err } = runIn(folder(files).dir, ["mock", "--port", "0", ...args]);
+  assert.equal(status, 3, all);
+  return err;
 };
 
 const spec = (value: number, base = "/v1", version = "3.1.0") => `openapi: ${version}
@@ -165,7 +135,7 @@ paths:
     const busy = createServer();
     await new Promise<void>((done) => busy.listen(0, "127.0.0.1", done));
     const { port } = busy.address() as { port: number };
-    const proc = spawn(process.execPath, [MAIN, "mock", "a.yaml", "--port", String(port)], { cwd: project({ "a.yaml": spec(1) }).dir });
+    const proc = spawn(process.execPath, [MAIN, "mock", "a.yaml", "--port", String(port)], { cwd: folder({ "a.yaml": spec(1) }).dir });
     let err = "";
     proc.stderr.on("data", (d) => (err += d));
     assert.equal(await new Promise((done) => proc.on("close", done)), 3);

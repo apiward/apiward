@@ -1,37 +1,25 @@
 import assert from "node:assert/strict";
-import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync, type ChildProcess } from "node:child_process";
+import { chmodSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { after, describe, it } from "node:test";
-import { fileURLToPath } from "node:url";
+import { describe, it } from "node:test";
 import { check, MemoryHost, type MockAnswer } from "@apiward/engine";
 import { openapiPack } from "@apiward/format-openapi";
 import { describeUploads, MOST_MOCKS } from "../src/mock/description.ts";
 import { NotStarted, Processes } from "../src/mock/processes.ts";
 import { contractOf } from "./contract.ts";
+import { folder as newFolder, launch, MAIN } from "./folder.ts";
 
-const MAIN = fileURLToPath(new URL("../src/main.ts", import.meta.url));
 const NODE = process.execPath; // one test changes it
-const temp = realpathSync(mkdtempSync(join(tmpdir(), "apiward-uploads-test-")));
-const running: ChildProcess[] = [];
-after(async () => {
-  await Promise.all(running.filter((p) => p.exitCode === null && p.signalCode === null).map((p) => new Promise((done) => (p.on("exit", done), p.kill("SIGKILL")))));
-  rmSync(temp, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
-});
+const temp = newFolder().dir;
 
 const contract = contractOf(describeUploads("x", true));
 let n = 0;
 const folder = () => join(temp, String(n++));
 async function start({ dir = folder(), args = [], env = {} }: { dir?: string; args?: string[]; env?: Record<string, string> } = {}) {
-  const proc = spawn(NODE, [MAIN, "mock", "--uploads", dir, "--port", "0", ...args], { cwd: temp, env: { ...process.env, ...env } });
-  running.push(proc);
-  let out = "";
-  for (const s of [proc.stdout, proc.stderr]) s.on("data", (d) => (out += d));
-  for (let i = 0; i < 1000 && !/upload with/.test(out) && proc.exitCode === null; i++) await new Promise((r) => setTimeout(r, 20));
-  const url = /mocks on (http:\S+)/.exec(out)?.[1]?.replace("0.0.0.0", "127.0.0.1");
-  assert.ok(url !== undefined, out);
+  const { proc, until, output } = launch(temp, ["mock", "--uploads", dir, "--port", "0", ...args], env);
+  const url = (await until(/mocks on (http:\S+)[^]*upload with/))[1]!.replace("0.0.0.0", "127.0.0.1");
   /** Every answer has to be in the contract. The mocks have contracts of their own. */
   const get = async (path: string, init?: RequestInit) => {
     const r = await fetch(url + path, init);
@@ -42,7 +30,7 @@ async function start({ dir = folder(), args = [], env = {} }: { dir?: string; ar
     const r = await get(`/mocks/${name}`, { method: "PUT", body, headers });
     return { status: r.status, body: (await r.json()) as { urls: string[]; detail: string; problems: string[]; operations: number; expires: string; updated: string } };
   };
-  return { dir, proc, url, get, put, output: () => out };
+  return { dir, proc, url, get, put, output };
 }
 const spec = (value: unknown, more = "") => `openapi: 3.1.0
 info: { title: Orders, version: 1.0.0 }

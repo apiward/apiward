@@ -1,6 +1,5 @@
 /** `apiward:secrets`: a credential that is found isn't printed by anything that shows the finding. */
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
@@ -9,9 +8,8 @@ import { pathToFileURL } from "node:url";
 import { Server } from "../src/lsp/server.ts";
 import type { Message } from "../src/lsp/rpc.ts";
 import { runMcp } from "../src/mcp/server.ts";
-import { folder, MAIN, runIn } from "./folder.ts";
+import { folder, launch, MAIN, runIn } from "./folder.ts";
 
-const env = { ...process.env, NO_COLOR: "1" };
 
 // In pieces: a whole one in a file looks like a leak
 const TOKEN = "ghp_" + "k3Vx9QmT2bLr7YwN" + "c5HsJ8dFg4ZpR6uKa1Ee";
@@ -76,21 +74,11 @@ describe("a credential that was found", () => {
   });
 
   it("isn't in the answers of the service", async () => {
-    const proc = spawn(process.execPath, [MAIN, "serve", "--port", "0"], { cwd: project(), env });
-    try {
-      let out = "";
-      for (const s of [proc.stdout, proc.stderr]) s.on("data", (d) => (out += d));
-      let url: string | undefined;
-      for (let i = 0; i < 1000 && url === undefined && proc.exitCode === null; i++) {
-        await new Promise((r) => setTimeout(r, 20));
-        url = /listening on (http:\S+)/.exec(out)?.[1];
-      }
-      const res = await fetch(`${url}/v1/check`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ api: "a", spec: description() }) });
-      shows(await res.text(), "POST /v1/check");
-      hidden(out, "the log");
-    } finally {
-      proc.kill("SIGKILL");
-    }
+    const { until, output } = launch(project(), ["serve", "--port", "0"]);
+    const url = (await until(/listening on (http:\S+)/))[1] as string;
+    const res = await fetch(`${url}/v1/check`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ api: "a", spec: description() }) });
+    shows(await res.text(), "POST /v1/check");
+    hidden(output(), "the log");
   });
 
   it("isn't in what agents get over MCP", async () => {

@@ -1,10 +1,9 @@
 import assert from "node:assert/strict";
-import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { chmodSync, readFileSync } from "node:fs";
 import { request as httpRequest } from "node:http";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { after, before, describe, it } from "node:test";
+import { join } from "node:path";
+import { before, describe, it } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { compileSchema, parseJson } from "@apiward/engine";
 import { mostText, precheckBatch, type BatchItem } from "../src/serve/batch.ts";
@@ -13,41 +12,16 @@ import { OPERATIONS } from "../src/serve/operations.ts";
 import { serviceOf } from "../src/serve/rules.ts";
 import { sandboxUnsupported } from "../src/sandbox/index.ts";
 import { contractOf } from "./contract.ts";
+import { folder, launch, MAIN } from "./folder.ts";
 
-const MAIN = fileURLToPath(new URL("../src/main.ts", import.meta.url));
 const SAMPLES = fileURLToPath(new URL("../../web/samples/", import.meta.url));
-const temp = realpathSync(mkdtempSync(join(tmpdir(), "apiward-serve-test-")));
-const running: ChildProcess[] = [];
-after(() => {
-  for (const p of running) p.kill("SIGKILL");
-  rmSync(temp, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
-});
 
 type Json = any;
 const contract = contractOf(describeService("x", true));
-let n = 0;
 
 async function start(files: Record<string, string> = {}, args: string[] = [], env: Record<string, string> = {}) {
-  const dir = join(temp, String(n++));
-  mkdirSync(dir);
-  const write = (name: string, text: string) => {
-    mkdirSync(dirname(join(dir, name)), { recursive: true });
-    writeFileSync(join(dir, name), text);
-  };
-  for (const [name, text] of Object.entries(files)) write(name, text);
-  const proc = spawn(process.execPath, [MAIN, "serve", "--port", "0", ...args], { cwd: dir, env: { ...process.env, NO_COLOR: "1", ...env } });
-  running.push(proc);
-  let out = "";
-  for (const s of [proc.stdout, proc.stderr]) s.on("data", (d) => (out += d));
-  const until = async (pattern: RegExp) => {
-    for (let i = 0; i < 1000; i++) {
-      const m = pattern.exec(out);
-      if (m) return m;
-      if (proc.exitCode !== null) break;
-      await new Promise((r) => setTimeout(r, 20));
-    }
-    throw new Error(`${pattern} did not come (exit code ${proc.exitCode}): ${out}`);
-  };
+  const { dir, write } = folder(files);
+  const { proc, until, output } = launch(dir, ["serve", "--port", "0", ...args], env);
   const url = (await until(/listening on (http:\S+)/))[1] as string;
   const call = async (path: string, body?: unknown, headers: Record<string, string> = {}): Promise<{ status: number; type: string | null; body: Json; headers: Headers }> => {
     const raw = typeof body === "string";
@@ -57,7 +31,7 @@ async function start(files: Record<string, string> = {}, args: string[] = [], en
     contract.check({ method: body === undefined ? "GET" : "POST", target: path, ...(body === undefined ? {} : { request: { type, body: raw ? body : JSON.stringify(body) } }), status: res.status, type: res.headers.get("content-type"), body: text });
     return { status: res.status, type: res.headers.get("content-type"), body: JSON.parse(text), headers: res.headers };
   };
-  return { dir, proc, write, until, url, call, output: () => out };
+  return { dir, proc, write, until, url, call, output };
 }
 
 const spec = (extra = "", max = 10) => `openapi: 3.1.0
