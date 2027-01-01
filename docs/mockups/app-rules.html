@@ -19,7 +19,7 @@
     </nav>
     <div class="spacer"></div>
     <span class="muted small">Effective rules for</span>
-    <select class="select"><option>orders-v2</option><option>orders-v1 [deprecated]</option></select>
+    <select class="select" aria-label="API"><option>orders-v2</option><option>orders-v1 [deprecated]</option></select>
     <div class="seg"><button class="on">dev</button><button>ci</button></div>
   </header>
 
@@ -124,6 +124,7 @@
 
         <h3 class="mt" style="margin-bottom:6px">Tests</h3>
         <table>
+          <thead><tr><th>Result</th><th>Test</th><th>Findings</th></tr></thead>
           <tbody>
             <tr><td><span class="badge b-ok">pass</span></td><td class="mono small">fixtures/error-ok.yaml</td><td class="small muted">expects 0</td></tr>
             <tr><td><span class="badge b-ok">pass</span></td><td class="mono small">fixtures/error-missing.yaml</td><td class="small muted">expects 2</td></tr>
