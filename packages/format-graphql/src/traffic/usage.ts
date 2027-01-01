@@ -1,9 +1,47 @@
 /** What recorded requests use of a schema, for `apiward diff --traffic`. It has names of the schema only, and nothing that was sent. */
-import { isString, unknownUse, type ApiUsage, type Compared, type Exchange, type Observed, type RawChange, type TrafficOperation, type UsageSummary } from "@apiward/engine";
+import { at, get, isString, unknownUse, type ApiUsage, type Compared, type Exchange, type Observed, type RawChange, type TrafficOperation, type UsageSummary } from "@apiward/engine";
+import type { InputValue } from "../model.ts";
+import type { Literal, Variable } from "../syntax/query.ts";
+import type { Budget } from "./budget.ts";
 import type { Schema } from "./schema.ts";
 
-/** Takes the subject of a change that a request would notice, such as `Order.total`, `Query.orders(first)` or `Color.RED`. */
-export type Use = (subject: string) => void;
+/** What one request uses. */
+export interface Use {
+  /** Takes the subject of a change that the request would notice, such as `Order.total`, `Query.orders(first)` or `Color.RED`. */
+  readonly add: (subject: string) => void;
+  /** Its `variables`. */
+  readonly sent: Readonly<Record<string, unknown>>;
+}
+
+/** Somewhere in the request, an argument or input field has no value, or null. It can have one in another place. */
+const leftOut = (subject: string): string => `${subject} left out`;
+const asNull = (subject: string): string => `${subject} as null`;
+
+type Given = Literal | { readonly kind: "text" | "list" | "object" } | { readonly kind: "json"; readonly value: unknown };
+
+/** Which arguments or input fields are named in one place, and which of all have no value there. */
+export function noteGiven(use: Use, budget: Budget, subjectOf: (name: string) => string, all: ReadonlyMap<string, InputValue>, given: readonly (readonly [name: string, value: Given])[], variables: ReadonlyMap<string, Variable>): void {
+  budget.spend(all.size);
+  const values = new Map(given);
+  for (const name of all.keys()) {
+    const subject = subjectOf(name);
+    const value = values.get(name);
+    if (value !== undefined) use.add(subject);
+    const is = value === undefined ? undefined : valueOf(value, use, variables);
+    if (is === undefined) use.add(leftOut(subject));
+    else if (is === null) use.add(asNull(subject));
+  }
+}
+
+/** Undefined for none, as for a variable that isn't sent, and null for null. */
+function valueOf(given: Given, { sent }: Use, variables: ReadonlyMap<string, Variable>): true | null | undefined {
+  if (given.kind === "json") return given.value === undefined ? undefined : given.value === null ? null : true;
+  if (given.kind === "null") return null;
+  if (given.kind !== "variable") return true;
+  if (Object.hasOwn(sent, given.name)) return sent[given.name] === null ? null : true;
+  const preset = variables.get(given.name)?.default;
+  return preset === undefined ? undefined : preset.kind === "null" ? null : true;
+}
 
 /** An enum says another thing in answers than in requests. Not a subject: no name has a space. */
 export const answered = (type: string): string => `${type} in answers`;
@@ -85,8 +123,9 @@ export class GraphqlUsage implements ApiUsage {
   observed({ kind, direction, subject, before, after }: RawChange): Observed | undefined {
     if (before === undefined) return undefined;
     const where = "requests";
-    const text = (side: typeof before | undefined) => (isString(side?.node) ? side.node.value : "");
-    const required = direction === "input" && text(after).endsWith("!") && !text(before).endsWith("!");
+    const typeOf = (side: typeof before | undefined) => (isString(side?.node) ? side.node.value : undefined);
+    const [was, is] = direction === "input" ? [typeOf(before), typeOf(after)] : [];
+    const dot = subject.indexOf(".");
     let wanted = subject;
     let isAround = false;
     if (/-added(?:-|$)/.test(kind) && kind !== "deprecation-added") {
@@ -95,26 +134,39 @@ export class GraphqlUsage implements ApiUsage {
       [wanted, isAround] = [around, true];
     } else if (kind === "interface-removed") [wanted, isAround] = [subject.slice(0, subject.indexOf("&")), true];
     else if (kind === "directive-location-removed") [wanted, isAround] = [subject.slice(0, subject.indexOf(":")), true];
-    else if (kind === "enum-value-removed" && direction === "output") [wanted, isAround] = [answered(subject.slice(0, subject.indexOf("."))), true];
-    else if (/^(?:reference-|type-changed|default-|input-one-of-|directive-repeatable-|type-kind-)/.test(kind)) isAround = true;
+    else if (kind === "enum-value-removed" && direction === "output") [wanted, isAround] = [answered(subject.slice(0, dot)), true];
+    else if (/^(?:reference-|input-one-of-|directive-repeatable-|type-kind-)/.test(kind)) isAround = true;
     const owner = /^(.+)\(/.exec(wanted)?.[1] ?? (direction === "input" && /^[^@]+\./.test(wanted) ? wanted.slice(0, wanted.indexOf(".")) : undefined);
 
-    const users = this.using(wanted);
-    const could = owner === undefined ? undefined : this.using(owner);
+    // A default is for those who leave it out. Without it, or with only a new "!", the same ones break
+    const lostDefault = direction === "input" && kind === "reference-narrowed" && was === undefined;
+    const isMissing = kind === "default-value-changed" || lostDefault || (was !== undefined && is === `${was}!`);
+    // The type is in the argument or field, next to its default
+    const hasDefault = is !== undefined && after !== undefined && get(at(after.doc.root, after.pointer.slice(0, -1)), "default") !== undefined;
+    const without = lostDefault || kind === "default-value-changed" ? [leftOut(wanted)] : [...(hasDefault ? [] : [leftOut(wanted)]), asNull(wanted)];
+    const becameRequired = was !== undefined && is?.endsWith("!") === true && !was.endsWith("!");
+    // The name of an enum is another one where it is only answered
+    const isType = kind === "type-removed" || kind === "type-kind-changed";
+    const users = this.using(...(isMissing ? without : [wanted, ...(becameRequired ? without : []), ...(isType ? [answered(wanted)] : [])]));
     const sum = (list: Iterable<Alike>) => [...list].reduce((n, a) => n + a.count, 0);
-    const of = could === undefined ? this.requests - this.unread : sum(could);
-    const count = required && could !== undefined ? of - sum([...could].filter((a) => users.has(a))) : sum(users);
-    const how = required && could !== undefined ? ({ missing: true } as const) : isAround ? ({ around: true } as const) : {};
+    const of = owner === undefined ? this.requests - this.unread : sum(this.using(owner));
+    const count = sum(users);
+    const how = isMissing ? ({ missing: true } as const) : isAround ? ({ around: true } as const) : {};
     if (count > 0) return { status: "seen", in: where, count, of, ...how };
+    const events = this.schema.root("subscription")?.name;
+    if (subject === "schema.subscription" || (events !== undefined && (subject === events || subject.startsWith(`${events}.`)))) return unknownUse("recordings rarely have subscriptions, which don't go over HTTP", where);
     if (this.unread > 0) return unknownUse(`${this.unread.toLocaleString("en-US")} of its ${this.requests.toLocaleString("en-US")} requests can't be read, such as those with only the ID of a query`, where);
     return of === 0 ? { status: "unobserved", in: where, count: 0 } : { status: "not-seen", in: where, count: 0, of, ...how };
   }
 
-  /** A field of a type is also used by those who ask an interface for it. */
-  private using(subject: string): ReadonlySet<Alike> {
-    const dot = subject.indexOf(".");
-    const type = dot === -1 || subject.startsWith("@") ? undefined : this.schema.type(subject.slice(0, dot));
-    const same = [subject, ...(type?.interfaces ?? []).map((i) => `${i.name}${subject.slice(dot)}`)];
-    return new Set(same.flatMap((s) => this.users.get(s) ?? []));
+  /** Those who use one of these. A field of a type is also used by those who ask an interface for it. */
+  private using(...subjects: readonly string[]): ReadonlySet<Alike> {
+    const out = new Set<Alike>();
+    for (const subject of subjects) {
+      const dot = subject.indexOf(".");
+      const type = dot === -1 || subject.startsWith("@") ? undefined : this.schema.type(subject.slice(0, dot));
+      for (const s of [subject, ...(type?.interfaces ?? []).map((i) => `${i.name}${subject.slice(dot)}`)]) for (const a of this.users.get(s) ?? []) out.add(a);
+    }
+    return out;
   }
 }

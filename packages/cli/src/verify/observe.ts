@@ -49,7 +49,8 @@ export async function observeRecordings(files: readonly string[], bases: readonl
     if (base.retired === true) retired.add(api);
     usage.set(base, {
       add: (result, exchange) => counts.add(result, exchange),
-      summary: () => counts.summary(),
+      // For several GraphQL APIs at one address, none was counted
+      summary: () => (unclear.has(api) && counts.summary()?.requests === 0 ? undefined : counts.summary()),
       observed(change, names) {
         const seen = counts.observed(change, names);
         return seen !== undefined && seen.count === 0 && unclear.has(api) ? unknownUse("another API has the same address, so nobody can tell which requests were for it", seen.in) : seen;
@@ -66,6 +67,10 @@ export async function observeRecordings(files: readonly string[], bases: readonl
   const others = sortTraffic(exchanges, apis, server, false, rivals, {
     either: (e, api) => void (same.get(e) ?? same.set(e, new Set()).get(e) as Set<TrafficApi>).add(api),
     rival: () => void claimed++,
+    unclear(all) {
+      claimed++;
+      for (const api of all) unclear.add(api);
+    },
   });
   for (const all of same.values()) {
     const active = [...all].filter((api) => !retired.has(api));
@@ -73,7 +78,7 @@ export async function observeRecordings(files: readonly string[], bases: readonl
   }
   const left = apis.reduce((n, { check }) => n + check.compared - check.matched, others);
   // Otherwise a wrong address would look like an API that nobody uses
-  if (claimed === 0 && apis.length > 0 && apis.every((a) => a.check.matched === 0)) throw new VerifyProblem(nothingFits(exchanges, apis, server));
+  if (claimed === 0 && apis.length > 0 && apis.every(({ check }) => check.matched === 0 && !(Number(check.usage?.summary()?.requests) > 0))) throw new VerifyProblem(nothingFits(exchanges, apis, server));
   const some = (n: number, one: string, many: string) => `${n.toLocaleString("en-US")} recorded ${n === 1 ? `request ${one}` : `requests ${many}`}`;
   return {
     usage,

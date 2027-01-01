@@ -1,10 +1,11 @@
 /** `diff --traffic` for GraphQL: what the queries of recorded requests use of the old schema. */
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { it } from "node:test";
 import type { Change } from "@apiward/engine";
 import { folder } from "./folder.ts";
 
-const { run, write } = folder();
+const { dir, run, write } = folder();
 
 const SCHEMA = `
 directive @cached(seconds: Int) on FIELD
@@ -39,7 +40,7 @@ it("counts fields, arguments, input fields and enum values, by variables too", (
   ];
   assert.deepEqual(observed(without(", price: Int", "first: Int, ", ", old: Int", "text: String, ", " DATE", "(upper: Boolean)"), ...asks), {
     "Book.price": ["seen", 1, 3],
-    "Query.books(first)": ["seen", 1, 3],
+    "Query.books(first)": ["seen", 2, 3],
     "Filter.old": ["not-seen", 0, 2],
     "Filter.text": ["seen", 1, 2],
     "Sort.DATE": ["seen", 1, 1],
@@ -68,4 +69,60 @@ it("doesn't say that something isn't used if it couldn't read all requests", () 
   assert.deepEqual(observed(without(", price: Int"), ...asks), { "Book.price": ["unknown", 0, undefined] });
   assert.match(run("diff", "old.graphql", "new.graphql", "--traffic", "t.jsonl").out, /recorded: {2}unknown: 1 of its 2 requests can't be read, such as those with only the ID of a query\n/);
   assert.deepEqual(observed(without("id: ID!, tag: String, "), ...asks)["Book.id"], ["seen", 1, 1]);
+});
+
+it("counts who leaves something out or sends null, in each place", () => {
+  const more = (to: string) => (s: string) => s.replace("first: Int", to);
+  const query = "query A($n: Int) { books(first: $n) { id } }";
+  const asks: Ask[] = [{ query, variables: { n: 1 } }, { query, variables: { n: null } }, { query }, { query: "{ a: books(first: 1) { id } b: books { id } }" }, { query: "query A($n: Int = 3) { books(first: $n) { id } }" }];
+  assert.deepEqual(observed(more("first: Int!"), ...asks), { "Query.books(first)": ["seen", 3, 5, "missing"] });
+  write("new.graphql", more("first: Int! = 10")(SCHEMA));
+  const both = JSON.parse(run("diff", "old.graphql", "new.graphql", "--traffic", "t.jsonl", "--format", "json").out).apis[0].result.changes as Change[];
+  assert.deepEqual(Object.fromEntries(both.map((c) => [c.kind, c.observed?.count])), { "reference-narrowed": 1, "default-value-changed": 2 }, "the new default is for those who leave it out");
+  assert.deepEqual(observed(more("first: Int = 10"), ...asks), { "Query.books(first)": ["seen", 2, 5, "missing"] });
+  assert.deepEqual(observed(more("first: String!"), ...asks), { "Query.books(first)": ["seen", 5, 5, "around"] });
+  const sorts: Ask[] = [{ query: "query A($s: Sort) { books(filter: { sort: $s }) { id } }" }, { query: "query A($f: Filter) { books(filter: $f) { id } }", variables: { f: { sort: null } } }, { query: "{ books(filter: { sort: NAME }) { id } }" }];
+  assert.deepEqual(observed((s) => s.replace("sort: Sort", "sort: Sort!"), ...sorts), { "Filter.sort": ["seen", 2, 3, "missing"] });
+  const r = run("diff", write("old.graphql", SCHEMA.replace("first: Int", "first: Int! = 10")), write("new.graphql", SCHEMA.replace("first: Int", "first: Int!")), "--traffic", write("t.jsonl", lines({ query: "{ books { id } }" })));
+  assert.match(r.out, /recorded: {2}missing in 1 of 1 request\n/);
+});
+
+it("finds enums in answers, and directives everywhere in a query", () => {
+  assert.deepEqual(observed(without("enum Color { RED GREEN }", ", color: Color"), { query: "{ books { color } }" })["Color"], ["seen", 1, 1]);
+  const on = (s: string) => s.replace("on FIELD", "on FIELD | QUERY | FRAGMENT_DEFINITION | VARIABLE_DEFINITION");
+  for (const query of ["query A @cached { books { id } }", "query A($n: Int @cached) { books(first: $n) { id } }", "{ books { ...b } } fragment b on Book @cached { id }"]) {
+    const r = run("diff", write("old.graphql", on(SCHEMA)), write("new.graphql", SCHEMA.replace(/directive.*/, "")), "--traffic", write("t.jsonl", lines({ query })));
+    assert.match(r.out, /@cached was removed.*\n(?: +instead.*\n)? +recorded: {2}seen in 1 of 1 request\n/, query);
+  }
+});
+
+it("knows that recordings don't have subscriptions", () => {
+  const old = `${SCHEMA}type Subscription { added(of: String): Book, gone: Book }\n`;
+  const r = run("diff", write("old.graphql", old), write("new.graphql", old.replace(", gone: Book", "")), "--traffic", write("t.jsonl", lines({ query: "{ books { id } }" })));
+  assert.match(r.out, /recorded: {2}unknown: recordings rarely have subscriptions/);
+});
+
+it("needs no answers, and no requests that it can read", () => {
+  write("old.graphql", SCHEMA);
+  write("new.graphql", SCHEMA.replace(", price: Int", ""));
+  const bare = (body: object) => JSON.stringify({ request: { method: "POST", url: "/graphql", headers: { "content-type": "application/json" }, body }, response: { status: 200, headers: { "content-type": "application/json" } } });
+  const seen = run("diff", "old.graphql", "new.graphql", "--traffic", write("t.jsonl", bare({ query: "{ books { price } }" })));
+  assert.deepEqual([seen.status, /recorded: {2}seen in 1 of 1 request\n/.test(seen.out)], [2, true], seen.all);
+  const ids = run("diff", "old.graphql", "new.graphql", "--traffic", write("t.jsonl", lines({ extensions: { persistedQuery: { version: 1, sha256Hash: "a".repeat(64) } } })));
+  assert.deepEqual([ids.status, /recorded: {2}unknown: 1 of its 1 requests can't be read/.test(ids.out)], [2, true], ids.all);
+});
+
+it("says that it can't tell when two APIs have one address", () => {
+  const git = (...args: string[]) => execFileSync("git", ["-c", "user.email=t@example.com", "-c", "user.name=t", "-c", "commit.gpgsign=false", ...args], { cwd: dir, stdio: "ignore" });
+  for (const name of ["one", "two"]) write(`${name}.graphql`, SCHEMA);
+  write(".apiward.yaml", "extends: []\napis:\n  one: { entry: one.graphql }\n  two: { entry: two.graphql }\n");
+  git("init", "-q");
+  git("add", ".apiward.yaml", "one.graphql", "two.graphql");
+  git("commit", "-qm", "a");
+  write("one.graphql", SCHEMA.replace(", price: Int", ""));
+  write("t.jsonl", lines({ query: "{ books { price } }" }));
+  const r = run("diff", "--base", "HEAD", "--traffic", "t.jsonl");
+  assert.equal(r.status, 2, r.all);
+  assert.match(r.out, /recorded: {2}unknown: another API has the same address/);
+  assert.doesNotMatch(r.out, /no request was for it/);
 });

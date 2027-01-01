@@ -34,18 +34,21 @@ export interface Variable {
   readonly name: string;
   readonly type: string;
   readonly default?: Literal;
+  readonly directives: readonly Directive[];
 }
 
 export interface Operation {
   readonly type: "query" | "mutation" | "subscription";
   readonly name?: string;
   readonly variables: readonly Variable[];
+  readonly directives: readonly Directive[];
   readonly selections: Selections;
 }
 
 export interface Fragment {
   readonly name: string;
   readonly on: string;
+  readonly directives: readonly Directive[];
   readonly selections: Selections;
 }
 
@@ -108,7 +111,7 @@ class QueryParser {
       const described = this.tok.kind === "string" || this.tok.kind === "block";
       if (described) this.advance();
       if (!described && this.peek("{")) {
-        operations.push({ type: "query", variables: [], selections: this.selections(0) });
+        operations.push({ type: "query", variables: [], directives: [], selections: this.selections(0) });
         continue;
       }
       const word = this.name();
@@ -117,14 +120,14 @@ class QueryParser {
         if (name === "on") this.fail();
         if (this.name() !== "on") this.fail();
         const on = this.name();
-        this.directives();
+        const directives = this.directives();
         if (fragments.has(name)) ambiguous = true;
-        fragments.set(name, { name, on, selections: this.selections(0) });
+        fragments.set(name, { name, on, directives, selections: this.selections(0) });
       } else if (word === "query" || word === "mutation" || word === "subscription") {
         const name = this.tok.kind === "name" ? this.name() : undefined;
         const variables = this.variables();
-        this.directives();
-        operations.push({ type: word, ...(name !== undefined ? { name } : {}), variables, selections: this.selections(0) });
+        const directives = this.directives();
+        operations.push({ type: word, ...(name !== undefined ? { name } : {}), variables, directives, selections: this.selections(0) });
       } else this.fail();
     } while (this.tok.kind !== "eof");
     return { operations, fragments, ambiguous };
@@ -140,8 +143,8 @@ class QueryParser {
       this.expect(":");
       const type = this.type(0);
       const preset = this.skip("=") ? this.value(0) : undefined;
-      this.directives();
-      out.push({ name, type, ...(preset !== undefined ? { default: preset } : {}) });
+      const directives = this.directives();
+      out.push({ name, type, directives, ...(preset !== undefined ? { default: preset } : {}) });
     } while (!this.skip(")"));
     return out;
   }
