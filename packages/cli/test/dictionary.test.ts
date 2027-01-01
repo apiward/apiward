@@ -1,18 +1,10 @@
 /** The data dictionary: which names `check` reports, and what is a mistake in the file itself. */
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { after, describe, it } from "node:test";
-import { fileURLToPath } from "node:url";
+import { describe, it } from "node:test";
 import { check, dictionaryRule, loadDictionary, MemoryHost, type CheckOptions } from "@apiward/engine";
 import { openapiPack } from "@apiward/format-openapi";
 import { cpuTime, within } from "./slow-input.ts";
-
-const MAIN = fileURLToPath(new URL("../src/main.ts", import.meta.url));
-const dir = mkdtempSync(join(tmpdir(), "apiward-dictionary-"));
-after(() => rmSync(dir, { recursive: true, force: true }));
+import { folder } from "./folder.ts";
 
 const api = (properties: object, parameters: object[] = []) => ({ openapi: "3.1.0", info: { title: "A", version: "1" }, paths: { "/t": { get: { parameters, responses: { 200: { description: "OK" } } } } }, components: { schemas: { T: { type: "object", properties } } } });
 const text = { type: "string" };
@@ -180,11 +172,7 @@ flag:
 });
 
 describe("apiward check with a data dictionary", () => {
-  const write = (name: string, content: string) => writeFileSync(join(dir, name), content);
-  const run = (...args: string[]) => {
-    const r = spawnSync(process.execPath, [MAIN, ...args], { cwd: dir, encoding: "utf8", env: { ...process.env, NO_COLOR: "1" } });
-    return { status: r.status, all: r.stdout + r.stderr };
-  };
+  const { run, write } = folder();
   const config = (more = "") => write(".apiward.yaml", `extends: []\n${more}apis:\n  a: { entry: a.json }\n`);
   write("a.json", JSON.stringify(named("customerId", "other")));
 

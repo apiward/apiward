@@ -1,21 +1,13 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { execFileSync } from "node:child_process";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
-import { after, describe, it } from "node:test";
-import { fileURLToPath } from "node:url";
+import { describe, it } from "node:test";
 import type { Change } from "@apiward/engine";
+import { folder } from "./folder.ts";
 
-const MAIN = fileURLToPath(new URL("../src/main.ts", import.meta.url));
-const dir = mkdtempSync(join(tmpdir(), "apiward-diff-traffic-"));
-after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
-const env = { ...process.env, NO_COLOR: "1" };
-const run = (...args: string[]) => {
-  const r = spawnSync(process.execPath, [MAIN, "diff", ...args], { cwd: dir, encoding: "utf8", env });
-  return { status: r.status, out: r.stdout, err: r.stderr };
-};
-const put = (name: string, content: unknown) => (writeFileSync(join(dir, name), typeof content === "string" ? content : JSON.stringify(content)), name);
+const { dir, run: cli, write: put } = folder();
+const run = (...args: string[]) => cli("diff", ...args);
 
 type Json = Record<string, unknown>;
 const json = (schema: object) => ({ "application/json": { schema } });

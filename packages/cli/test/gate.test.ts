@@ -1,34 +1,23 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, describe, it } from "node:test";
-import { fileURLToPath } from "node:url";
 import { compileSchema, parseJson } from "@apiward/engine";
 import { describeService } from "../src/serve/description.ts";
+import { folder as newFolder, MAIN, runIn } from "./folder.ts";
 
 /** `gate:` in the config: which rules decide, for the service and for the commands. */
 
-const MAIN = fileURLToPath(new URL("../src/main.ts", import.meta.url));
-const temp = mkdtempSync(join(tmpdir(), "apiward-gate-"));
 const running: ChildProcess[] = [];
 after(() => {
   for (const p of running) p.kill("SIGKILL");
-  rmSync(temp, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 type Json = any;
 
 const env = { ...process.env, NO_COLOR: "1" };
-const folder = (config: string) => {
-  const dir = mkdtempSync(join(temp, "p-"));
-  writeFileSync(join(dir, ".apiward.yaml"), config);
-  return dir;
-};
-const run = (dir: string, ...args: string[]) => {
-  const r = spawnSync(process.execPath, [MAIN, ...args], { cwd: dir, encoding: "utf8", env });
-  return { status: r.status, out: r.stdout, err: r.stderr };
-};
+const folder = (config: string) => newFolder({ ".apiward.yaml": config }).dir;
+const run = (dir: string, ...args: string[]) => runIn(dir, args);
 
 async function serve(config: string) {
   const dir = folder(config);

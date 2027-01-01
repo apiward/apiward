@@ -1,24 +1,17 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { after, describe, it } from "node:test";
-import { fileURLToPath } from "node:url";
+import { describe, it } from "node:test";
 import { MemoryHost, type ApiAccess } from "@apiward/engine";
 import { openapiPack } from "@apiward/format-openapi";
 import { accessText, compareAccess } from "../src/access.ts";
 import { describeUploads } from "../src/mock/description.ts";
 import { describeService } from "../src/serve/description.ts";
 import { quick } from "./slow-input.ts";
+import { folder, MAIN } from "./folder.ts";
 
-const MAIN = fileURLToPath(new URL("../src/main.ts", import.meta.url));
-const dir = mkdtempSync(join(tmpdir(), "apiward-access-"));
-after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
-const run = (...args: string[]) => {
-  const r = spawnSync(process.execPath, [MAIN, ...args], { cwd: dir, encoding: "utf8", env: { ...process.env, NO_COLOR: "1" } });
-  return { status: r.status, out: r.stdout, err: r.stderr };
-};
+const { dir, run } = folder();
 
 const graphOf = (api: unknown) => openapiPack.assemble("mem:///a.json", new MemoryHost({ "mem:///a.json": JSON.stringify(api) }));
 const accessOf = async (api: unknown): Promise<ApiAccess> => {

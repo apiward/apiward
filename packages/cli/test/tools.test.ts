@@ -1,18 +1,10 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { after, describe, it } from "node:test";
-import { fileURLToPath } from "node:url";
+import { describe, it } from "node:test";
+import { folder } from "./folder.ts";
 
-const MAIN = fileURLToPath(new URL("../src/main.ts", import.meta.url));
-const dir = mkdtempSync(join(tmpdir(), "apiward-tools-"));
-after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
-const run = (...args: string[]) => {
-  const r = spawnSync(process.execPath, [MAIN, ...args], { cwd: dir, encoding: "utf8", env: { ...process.env, NO_COLOR: "1" } });
-  return { status: r.status, out: r.stdout, err: r.stderr };
-};
+const { dir, run } = folder();
 const spec = (operations: number, text = "") => JSON.stringify({ openapi: "3.1.0", info: { title: "A", version: "1" }, paths: Object.fromEntries(Array.from({ length: operations }, (_, i) => [`/a${i}`, { get: { operationId: `get${i}`, description: text.repeat(i + 1), responses: { 200: { description: "" } } } }])) });
 const files = { "a.json": spec(12, "Text. "), "b.json": spec(13, "Text. "), "g.graphql": "type Query { a: Int }\n", ".apiward.yaml": "extends: []\napis: { a: { entry: a.json }, g: { files: [g.graphql] } }\n" };
 for (const [name, text] of Object.entries(files)) writeFileSync(join(dir, name), text);

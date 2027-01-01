@@ -1,27 +1,13 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { after, describe, it } from "node:test";
-import { fileURLToPath } from "node:url";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { describe, it } from "node:test";
 import { sandboxUnsupported } from "../src/sandbox/index.ts";
-
-const MAIN = fileURLToPath(new URL("../src/main.ts", import.meta.url));
-const temp = realpathSync(mkdtempSync(join(tmpdir(), "apiward-explain-")));
-after(() => rmSync(temp, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
+import { folder } from "./folder.ts";
 
 function project(files: Record<string, string>) {
-  const dir = mkdtempSync(join(temp, "p-"));
-  for (const [name, text] of Object.entries(files)) {
-    mkdirSync(dirname(join(dir, name)), { recursive: true });
-    writeFileSync(join(dir, name), text);
-  }
-  const explain = (...args: string[]) => {
-    const r = spawnSync(process.execPath, [MAIN, "explain", ...args], { cwd: dir, encoding: "utf8", env: { ...process.env, NO_COLOR: "1" } });
-    return { status: r.status, out: r.stdout, err: r.stderr };
-  };
-  return { dir, explain };
+  const { dir, run } = folder(files);
+  return { dir, explain: (...args: string[]) => run("explain", ...args) };
 }
 
 const PACK = `name: team-rules

@@ -1,33 +1,22 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { after, describe, it } from "node:test";
-import { fileURLToPath } from "node:url";
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, it } from "node:test";
+import { folder, runIn } from "./folder.ts";
 
 /**
  * The first minutes with Apiward: `init`, `check` and `diff` as separate processes, in projects laid out
  * like real ones. `scripts/projects.ts` does the same with the real projects.
  */
 
-const main = fileURLToPath(new URL("../src/main.ts", import.meta.url));
-const temp = mkdtempSync(join(tmpdir(), "apiward-new-user-"));
-after(() => rmSync(temp, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
-
 function project(name: string, files: Readonly<Record<string, string>>) {
-  const dir = join(temp, name);
-  const write = (more: Readonly<Record<string, string>>) => {
-    for (const [path, text] of Object.entries(more)) {
-      mkdirSync(dirname(join(dir, path)), { recursive: true });
-      writeFileSync(join(dir, path), text);
-    }
-  };
+  // `init` can take the name of the folder
+  const made = folder();
+  const dir = join(made.dir, name);
+  const write = (more: Readonly<Record<string, string>>) => Object.entries(more).forEach(([path, text]) => made.write(`${name}/${path}`, text));
   write(files);
-  const run = (...args: string[]) => {
-    const r = spawnSync(process.execPath, [main, ...args], { cwd: dir, encoding: "utf8", env: { ...process.env, NO_COLOR: "1" } });
-    return { status: r.status, out: r.stdout, err: r.stderr };
-  };
+  const run = (...args: string[]) => runIn(dir, args);
   const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: dir, stdio: "pipe" });
   /** What `init` lists: name → file. */
   const init = () => {
