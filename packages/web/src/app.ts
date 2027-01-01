@@ -567,7 +567,7 @@ function select(path: string, line?: number) {
 // ---------- editor ----------
 /** The file in the editor. */
 let shown: string | undefined;
-const editor = new Editor(el.text, edited);
+const editor = new Editor(el.text, edited, renderGutter);
 const { folding } = editor;
 function renderEditor(line?: number) {
   const path = state.selected;

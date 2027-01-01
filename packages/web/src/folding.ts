@@ -208,20 +208,27 @@ export class Folding {
 
   /**
    * What an edit of the view is in the text. `caret` is where the cursor is after it, which tells equal lines apart;
-   * without it, the smallest difference is taken. Undefined: only the end of a collapsed line was deleted, which would take all of the
+   * without it, the smallest difference is taken. `selected` is what was selected in the view before: all of that was
+   * replaced, also if the new text has the same first lines. Undefined: only the end of a collapsed line was deleted, which would take all of the
    * block with it.
    */
-  editOf(view: string, caret?: number): Edit | undefined {
+  editOf(view: string, caret?: number, selected: { readonly start: number; readonly end: number } = { start: 0, end: 0 }): Edit | undefined {
     const old = this.view;
+    const after = view.length - (old.length - selected.end);
+    if (selected.start < selected.end && after >= selected.start && view.startsWith(old.slice(0, selected.start)) && view.endsWith(old.slice(selected.end))) {
+      return this.editAt(selected.start, selected.end, view.slice(selected.start, after));
+    }
     const most = Math.min(old.length, view.length);
     let end = 0;
     const limit = caret === undefined ? most : Math.min(most, view.length - caret);
     while (end < limit && old.charCodeAt(old.length - 1 - end) === view.charCodeAt(view.length - 1 - end)) end++;
     let start = 0;
     while (start < most - end && old.charCodeAt(start) === view.charCodeAt(start)) start++;
-    const { start: from, end: to } = this.range(start, old.length - end);
-    if (old.length - end - start === 1 && view.length === old.length - 1 && to - from > 1) return undefined;
-    return { start: from, end: to, text: view.slice(start, view.length - end) };
+    return this.editAt(start, old.length - end, view.slice(start, view.length - end));
+  }
+  private editAt(from: number, to: number, text: string): Edit | undefined {
+    const { start, end } = this.range(from, to);
+    return to - from === 1 && text === "" && end - start > 1 ? undefined : { start, end, text };
   }
 
   // ---------- inside ----------

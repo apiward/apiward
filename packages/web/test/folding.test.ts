@@ -102,6 +102,14 @@ describe("collapsed blocks in the editor", () => {
     assert.deepEqual([f.view, f.rows, f.range(0, f.view.length), f.range(6, 7)], ["a: 1\nb:", 2, { start: 0, end: 14 }, { start: 6, end: 7 }]);
   });
 
+  it("replaces all that was selected, also with a text that starts the same", () => {
+    const f = new Folding("info:\n  title: A\npaths: {}\n");
+    f.foldAll();
+    const text = "info:\n  title: B\npaths: {}\n";
+    f.edit(f.editOf(text, text.length, { start: 0, end: f.view.length })!);
+    assert.equal(f.text, text);
+  });
+
   it("tells equal lines apart by the cursor", () => {
     const f = new Folding("a:\n  b: 1\na:\n  b: 1\n");
     f.fold([1]);
@@ -124,13 +132,10 @@ describe("collapsed blocks in the editor", () => {
         const end = Math.min(f.view.length, start + random(3) * random(12));
         const text = pieces[random(pieces.length)]!;
         const view = f.view.slice(0, start) + text + f.view.slice(end);
-        // What stays the same at its start isn't replaced
-        let same = 0;
-        while (start + same < end && same < text.length && f.view[start + same] === text[same]) same++;
-        const at = f.range(start + same, end);
-        const expected = f.text.slice(0, at.start) + text.slice(same) + f.text.slice(at.end);
+        const at = f.range(start, end);
+        const expected = f.text.slice(0, at.start) + text + f.text.slice(at.end);
         const before = f.text;
-        const edit = f.editOf(view, start + text.length);
+        const edit = f.editOf(view, start + text.length, { start, end });
         if (edit === undefined) {
           assert.ok(end - start - text.length === 1 && at.end - at.start > 1);
           continue;

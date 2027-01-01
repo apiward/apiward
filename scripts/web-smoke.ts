@@ -712,6 +712,21 @@ paths:
   await undo();
   await undo();
   expect((await evaluate<string>(`document.getElementById('fold-all').textContent === 'Expand all' && document.getElementById('fold-all').click(), ${T}.value`)) === whole, "undo knows what was collapsed");
+  // Composed characters, as for Japanese, come in steps
+  await foldAll();
+  await goTo("tags:");
+  await evaluate(`${T}.setSelectionRange(${T}.selectionStart + 5, ${T}.selectionStart + 5)`);
+  for (const text of ["k", "か"]) await s("Input.imeSetComposition", { text, selectionStart: 1, selectionEnd: 1 });
+  await s("Input.insertText", { text: "か" });
+  expect((await evaluate<string>(`document.getElementById('fold-all').textContent === 'Expand all' && document.getElementById('fold-all').click(), ${T}.value`)) === whole.replace("\ntags:\n", "\ntags:か\n"), "a composed character leaves what is collapsed");
+  await undo();
+  expect((await evaluate<string>(`${T}.value`)) === whole, "and is taken back at once");
+  await foldAll();
+  await goTo("paths:");
+  await key("Backspace", "Backspace", 0, 8);
+  expect(await evaluate<boolean>(`${T}.value.includes('- name: Menu') && [...document.querySelectorAll('#gutter-lines .ln')].every((l, i) => i === 0 || l.textContent !== '45' || ${T}.value.split('\\n')[parseInt(l.style.top) / 20] === 'paths:')`), "Backspace after a collapsed block opens it, with the right line numbers");
+  await evaluate("document.getElementById('fold-all').click()");
+  expect((await evaluate<string>(`${T}.value`)) === whole, "and deletes nothing");
   await foldAll();
   await goTo("    Order:");
   await key("BracketRight", "]", isMac ? 5 : 10, 221);

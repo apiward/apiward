@@ -23,15 +23,23 @@ export class Editor {
   /** Blocks that were collapsed in files that aren't shown now. */
   private readonly others = new Map<string, { readonly text: string; readonly folded: readonly number[] }>();
   private name = "";
+  /** In the box, before the edit that is going on. */
+  private selected = { start: 0, end: 0 };
+  private readonly opened: () => void;
 
-  /** `changed`: after each edit by a person. */
-  constructor(box: HTMLTextAreaElement, changed: () => void) {
+  /** `changed`: after each edit by a person. `opened`: after a block opened without one. */
+  constructor(box: HTMLTextAreaElement, changed: () => void, opened: () => void) {
     this.box = box;
+    this.opened = opened;
     this.changed = changed;
-    box.addEventListener("input", (e) => this.input(e));
-    // It can't be written while somebody composes a character
-    box.addEventListener("compositionend", () => this.show());
+    // While somebody composes a character, the box can't be written. Then all of it is one edit
+    box.addEventListener("input", (e) => {
+      if (!(e instanceof InputEvent)) this.input();
+      else if (!e.isComposing) this.input(box.selectionEnd);
+    });
+    box.addEventListener("compositionend", () => this.input(box.selectionEnd));
     box.addEventListener("beforeinput", (e) => {
+      if (!e.isComposing) this.selected = { start: box.selectionStart, end: box.selectionEnd };
       if (e.inputType !== "historyUndo" && e.inputType !== "historyRedo") return;
       e.preventDefault();
       e.inputType === "historyUndo" ? this.undo() : this.redo();
@@ -43,6 +51,9 @@ export class Editor {
       // The browser's own one doesn't know what is collapsed
       e.preventDefault();
       key === "y" || e.shiftKey ? this.redo() : this.undo();
+    });
+    box.addEventListener("compositionstart", () => {
+      this.selected = { start: box.selectionStart, end: box.selectionEnd };
     });
     for (const type of ["copy", "cut"] as const) box.addEventListener(type, (e) => this.copy(e, type === "cut"));
   }
@@ -125,20 +136,22 @@ export class Editor {
     this.changed();
   }
 
-  private input(e: Event): void {
-    const isTyped = e instanceof InputEvent && e.inputType !== "";
-    const edit = this.folding.editOf(this.box.value, isTyped ? this.box.selectionEnd : undefined);
+  /** `caret`: only if a person did it. */
+  private input(caret?: number): void {
+    const edit = this.folding.editOf(this.box.value, caret, caret === undefined ? undefined : this.selected);
+    this.selected = { start: 0, end: 0 };
     if (edit === undefined) {
       // One more key press would have deleted a whole block that nobody sees
       const at = this.folding.toText(this.box.selectionEnd);
       this.folding.open([this.folding.lineAt(at)]);
       this.show();
-      return this.select(at);
+      this.select(at);
+      return this.opened();
     }
     if (edit.start === edit.end && edit.text === "") return;
     this.remember(edit);
     this.folding.edit(edit);
-    if (this.box.value !== this.folding.view && !(e instanceof InputEvent && e.isComposing)) {
+    if (this.box.value !== this.folding.view) {
       this.show();
       this.select(edit.start + edit.text.length);
     }
