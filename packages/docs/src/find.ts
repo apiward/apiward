@@ -28,7 +28,8 @@ interface Way {
   readonly step: string;
   readonly up: Way | undefined;
 }
-type Visit = (name: string, text: string, way: Way | undefined) => void;
+/** The text only when it is needed: a shared one can be at thousands of places. */
+type Visit = (name: string, text: () => string, way: Way | undefined) => void;
 
 /** The texts of an operation, or of a schema that opens on its own. Each place has a line: its name, a tab, and its text. */
 interface Unit {
@@ -52,6 +53,10 @@ interface Read {
 const MOST_HITS = 50;
 /** Stripe's API has 15 million. */
 const MOST_TEXT = 50_000_000;
+/** A place counts as so many characters more, for the time that it takes. Stripe's API has 110,000 places. */
+const EACH = 60;
+/** Of one place. */
+const MOST_AT_PLACE = 50_000;
 /** The page moves on in between. */
 const PAUSE_AFTER = 12;
 const AROUND = 60;
@@ -70,7 +75,12 @@ export class Finder {
   async find(text: string): Promise<DocsFound> {
     const words = wordsOf(text);
     if (words.length === 0) return { hits: [], more: 0, partial: false };
-    const read = await (this.known ??= this.read());
+    this.known ??= this.read().catch((e: unknown) => {
+      // The next search tries again
+      this.known = undefined;
+      throw e;
+    });
+    const read = await this.known;
     const inUnit = read.units.map(({ lines }) => bestOf(lines, words));
     const best = new Map<number, { readonly rank: number; readonly far: number; readonly lead: Lead }>();
     for (const rank of [0, 1, 2]) {
@@ -109,89 +119,98 @@ export class Finder {
     const from = new Map<string, { unit: number; way: Way | undefined }[]>();
     const later: string[] = [];
     let left = MOST_TEXT;
+    let cut = false;
     let since = performance.now();
     const add = async (of: Unit["of"]) => {
       if (left <= 0) return;
       const lines: string[] = [];
       const own = new Set<string>();
-      this.walk(of, (name, text) => {
-        const line = `${oneLine(name)}\t${oneLine(text)}`;
-        left -= line.length + 20;
+      const unsearched = this.walk(of, (name, text) => {
+        if (left <= 0) return;
+        const about = text();
+        if (about.length >= MOST_AT_PLACE) cut = true;
+        const line = `${oneLine(clip([name]))}\t${oneLine(about)}`;
+        left -= line.length + EACH;
         lines.push(line);
       }, (key, way) => {
         if (own.has(key)) return;
         own.add(key);
-        left -= 20;
+        left -= EACH;
         const known = from.get(key);
         if (known !== undefined) return void known.push({ unit: units.length, way });
         from.set(key, [{ unit: units.length, way }]);
         later.push(key);
       });
+      left -= unsearched * EACH;
       units.push({ of, lines: lines.join("\n").toLowerCase() });
       if (performance.now() - since > PAUSE_AFTER) (await pause(), (since = performance.now()));
     };
     for (const index of this.docs.overview().operations.keys()) await add({ index });
     // It grows on the way
     for (const key of later) await add({ key });
-    return { units, from, partial: left <= 0 };
+    return { units, from, partial: cut || left <= 0 };
   }
 
-  /** The same places in the same order each time. */
-  private walk(of: Unit["of"], visit: Visit, more: (key: string, way: Way | undefined) => void): void {
+  /** The same places in the same order each time. Returns how much else was made that has no place, as that takes time too. */
+  private walk(of: Unit["of"], visit: Visit, more: (key: string, way: Way | undefined) => void): number {
     const inside = (schema: DocsSchema, at: Way | undefined) => {
       for (const p of schema.properties ?? []) {
         const next = { step: `p:${p.name}`, up: at };
-        visit(p.name, textOf(p.schema), next);
+        visit(p.name, () => clip(textsOf(p.schema)), next);
         inside(p.schema, next);
       }
       for (const [i, { list }] of (schema.variants ?? []).entries()) for (const [j, v] of list.entries()) {
         const next = { step: `v:${i}:${j}`, up: at };
-        visit("", textOf(v), next);
+        visit("", () => clip(textsOf(v)), next);
         inside(v, next);
       }
       if (schema.more !== undefined) more(schema.more, at);
     };
     if ("key" in of) {
       const schema = this.docs.schema(of.key);
-      if (schema !== undefined) inside(schema, undefined);
-      return;
+      if (schema === undefined) return 0;
+      // Where there are very many fields, each has its text only here
+      visit("", () => clip(textsOf(schema)), undefined);
+      inside(schema, undefined);
+      return 0;
     }
     const o = this.docs.operation(of.index);
-    if (o === undefined) return;
+    if (o === undefined) return 0;
     const parameters = (list: DocsOperation["parameters"], kind: string, up?: Way) => {
       for (const p of list) {
         const next = { step: `${kind}:${kind === "param" ? `${p.in}:` : ""}${p.name}`, up };
-        visit(p.name, [p.about, textOf(p.schema)].join(" "), next);
+        visit(p.name, () => clip([p.about, ...textsOf(p.schema)]), next);
         inside(p.schema, next);
       }
     };
     const media = (list: readonly { readonly type: string; readonly schema?: DocsSchema }[], up: Way) => {
       for (const [i, { type, schema }] of list.entries()) {
         const next = { step: `media:${i}`, up };
-        visit(type, schema === undefined ? "" : textOf(schema), next);
+        visit(type, () => (schema === undefined ? "" : clip(textsOf(schema))), next);
         if (schema !== undefined) inside(schema, next);
       }
     };
-    visit(o.id ?? "", o.about ?? "", undefined);
+    visit(o.id ?? "", () => clip([o.about]), undefined);
     parameters(o.parameters, "param");
     if (o.body !== undefined) {
       const at = { step: "body", up: undefined };
-      visit("", o.body.about ?? "", at);
+      visit("", () => clip([o.body?.about]), at);
       media(o.body.media, at);
     }
     for (const r of o.responses) {
       const at = { step: `response:${r.name}`, up: undefined };
-      visit(r.name, r.about ?? "", at);
+      visit(r.name, () => clip([r.about]), at);
       parameters(r.headers, "header", at);
       media(r.media, at);
     }
+    return o.security.reduce((n, all) => all.reduce((m, { scopes }) => m + 1 + scopes.length, n + 1), (o.servers?.length ?? 0) + (o.lost?.length ?? 0));
   }
 
   private place(unit: Unit, line: number, before: readonly string[], words: readonly string[]): Pick<DocsHit, "where" | "text" | "steps"> {
     let [at, name, text]: [number, string, string] = [0, "", ""];
     let way: Way | undefined;
     this.walk(unit.of, (n, t, w) => {
-      if (at++ === line) [name, text, way] = [n, t, w];
+      if (at++ === line) [name, text, way] = [n, t(), w];
     }, () => {});
     const steps = [...before, ...stepsOf(way)];
     const inName = words.every((w) => name.toLowerCase().includes(w));
@@ -239,9 +258,23 @@ function stepsOf(way: Way | undefined): string[] {
 
 const oneLine = (text: string) => text.replace(/\s+/g, " ");
 
-function textOf(schema: DocsSchema): string {
-  const own = [schema.about, ...(schema.values ?? []), schema.example].filter((t) => t !== undefined).join(" ");
-  return schema.items === undefined ? own : `${own} ${textOf(schema.items)}`;
+function* textsOf(schema: DocsSchema): Generator<string | undefined> {
+  yield schema.about;
+  yield* schema.values ?? [];
+  yield schema.example;
+  if (schema.items !== undefined) yield* textsOf(schema.items);
+}
+
+/** Together, up to what one place may have. */
+function clip(texts: Iterable<string | undefined>): string {
+  let all = "";
+  for (const text of texts) {
+    if (text === undefined) continue;
+    if (all !== "") all += " ";
+    all += text.slice(0, MOST_AT_PLACE - all.length);
+    if (all.length >= MOST_AT_PLACE) break;
+  }
+  return all;
 }
 
 function labelOf(step: string): string[] {

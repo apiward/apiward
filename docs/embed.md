@@ -22,7 +22,7 @@ The search on the left finds operations by their path and title, and everything 
 | `Enter` | Opens a result, or the first one from the search |
 | `Escape` | Clears the search |
 
-In a very large API, over about 50 million characters, only the first part is searched, and the page says so.
+The search has limits for extremely large APIs, more than twice the size of Stripe's. If it can't read all of one, the page says so.
 
 ## Try it on your computer
 

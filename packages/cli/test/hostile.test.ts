@@ -57,6 +57,7 @@ const FEATURES = {
 const MORE: Readonly<Record<string, (input: Input) => unknown>> = {
   ...Object.fromEntries(Object.keys(pack.optional ?? {}).map((name) => [`apiward:${name}`, rules({ optional: [name] })])),
   "diff with descriptions": ({ graph, changed }) => diffApis(graph, changed, pack, { descriptions: true, trace: true }),
+  "search in the docs": ({ graph }) => openSession([{ id: "a", pack, graph }], (uri) => uri).find("a", "no such text"),
   upgrade: ({ host }) => upgradeOpenApi(URI, host, "3.2"),
 };
 

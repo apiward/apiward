@@ -60,6 +60,35 @@ describe("finding text inside operations", () => {
     assert.deepEqual(await brief(api, "c.sts"), []);
   });
 
+  it("finds the text of one of very many fields", async () => {
+    const properties = Object.fromEntries(Array.from({ length: 400 }, (_, i) => [`p${i}`, text(`Number ${i}.`)]));
+    assert.deepEqual(await brief({ paths: { "/a": { post: { requestBody: json({ type: "object", properties }), responses: {} } } } }, "number 399."), [[0, "Body · p399", "Number 399.", "body/media:0/p:p399"]]);
+  });
+
+  it("stays small when many fields share a long text", async () => {
+    const long = `${"long text ".repeat(10_000)}`;
+    const properties = Object.fromEntries(Array.from({ length: 10_000 }, (_, i) => [`p${i}`, { $ref: "#/components/schemas/Long" }]));
+    const all = await finder({ paths: { "/a": { post: { requestBody: json({ type: "object", properties }), responses: {} } } }, components: { schemas: { Long: text(long) } } });
+    const start = process.cpuUsage();
+    const { hits, partial } = await all.find("p7");
+    const { user, system } = process.cpuUsage(start);
+    assert.deepEqual([hits.map((h) => h.where), partial], [["Body · p7"], true]);
+    within((user + system) / 1000, 10_000, "the first search");
+  });
+
+  it("tries again after it failed", async () => {
+    const graph = await openapiPack.assemble("mem:///a.json", new MemoryHost({ "mem:///a.json": JSON.stringify({ openapi: "3.1.0", info, ...SHOP }) }));
+    const docs = openapiPack.docs!(graph, "3.1.0");
+    let fails = true;
+    const once = new Finder({ ...docs, overview: () => docs.overview(), schema: (key) => docs.schema(key), writtenAt: (i) => docs.writtenAt(i), operation: (i) => {
+      if (fails) throw new Error("not now");
+      return docs.operation(i);
+    } });
+    await assert.rejects(once.find("limit"), /not now/);
+    fails = false;
+    assert.equal((await once.find("limit")).hits.length, 1);
+  });
+
   it("stays fast and says so when a description is too large to search all of it", async () => {
     const properties = Object.fromEntries(Array.from({ length: 5000 }, (_, i) => [`p${i}`, text("some text that is shared")]));
     const paths = Object.fromEntries(Array.from({ length: 2000 }, (_, i) => [`/p${i}`, { post: { requestBody: json({ $ref: "#/components/schemas/S" }), responses: {} } }]));
