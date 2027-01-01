@@ -268,7 +268,7 @@ const requiresProperty = (ctx: RuleContext, doc: Document, schema: Node, name: s
     return isArray(req) && req.items.some((n) => isString(n) && n.value === name);
   });
 
-const MULTIPART_OR_FORM = /^(multipart\/[^;]+|application\/x-www-form-urlencoded)\s*(;.*)?$/i;
+const MULTIPART_OR_FORM = /^(multipart\/[^;]+|application\/x-www-form-urlencoded)\s*(;.*)?$/is;
 
 /** Before 3.2 encoding is only for request bodies. */
 function encodingApplies(family: Family, visit: Visit): boolean {

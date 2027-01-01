@@ -218,7 +218,7 @@ function newNames(map: ObjectNode): Map<string, string> {
   const out = new Map<string, string>();
   for (const { key } of map.entries) {
     if (/^[\w.-]+$/.test(key)) continue;
-    const base = key.replace(/[^\w.-]+/g, "_").replace(/^_+(?=.)|(?<=.)_+$/g, "");
+    const base = key.replace(/[^\w.-]+/g, "_").replace(/^_+(?=.)|(?<=[^_])_+$/g, "");
     let name = base;
     for (let i = 2; taken.has(name); i++) name = `${base}_${i}`;
     taken.add(name);

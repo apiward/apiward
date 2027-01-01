@@ -1305,7 +1305,7 @@ el.upgradeGo.addEventListener("click", () => void upgradeAll());
 el.download.addEventListener("click", () => {
   const { selected } = state;
   if (selected === undefined) return toast("Load some files first");
-  const name = (selected.replace(/[?#].*$/, "").split("/").at(-1) || "openapi.yaml").replace(/^\./, "");
+  const name = (selected.replace(/[?#].*$/s, "").split("/").at(-1) || "openapi.yaml").replace(/^\./, "");
   download(name, state.files[selected] ?? "", /\.json$/i.test(name) ? "application/json" : "text/plain");
 });
 el.search.addEventListener("input", () => renderIssueList());

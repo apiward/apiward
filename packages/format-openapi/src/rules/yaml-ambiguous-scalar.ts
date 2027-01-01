@@ -24,7 +24,7 @@ export const yamlAmbiguousScalar: Rule = {
     visit: {
       Root: () => {
         for (const doc of ctx.graph.documents.values()) {
-          if (!/\.ya?ml$/i.test(doc.uri.replace(/[?#].*$/, ""))) continue;
+          if (!/\.ya?ml$/i.test(doc.uri.replace(/[?#].*$/s, ""))) continue;
           scan(doc, doc.root, [], (node, pointer, message) => {
             const source = doc.text.slice(node.range.start, node.range.end);
             ctx.reportAt(doc, pointer, node, message, undefined, () => [{ title: `Quote it: "${source}"`, doc, change: { set: source, at: pointer }, ...(node.kind === "scalar" && node.value === source ? { safe: true } : { decision: true }) }]);
