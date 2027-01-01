@@ -1,8 +1,6 @@
 /** From a reference to what it leads to, and from a definition to all that refer to it: for editors. */
 import { at, get, getEntry, isString, keysTo, type ApiGraph, type Document, type Node, type PointerSegment, type Step, type Target } from "@apiward/engine";
-import { dynamicTargets } from "./assemble.ts";
-import { familyOf } from "./types.ts";
-import { walkParts } from "./walk.ts";
+import { DATA, dynamicTargets, hasAnchors, mappingTarget, NAMES } from "./assemble.ts";
 
 export interface Range {
   readonly start: number;
@@ -22,69 +20,83 @@ export interface Link {
   /** All that a `$dynamicRef` can lead to. Many of them have the same list. */
   readonly several?: readonly Target[];
   /** Where it is, as steps: a pointer for each of thousands of deep ones would be large. */
-  readonly from: { readonly pointer: readonly PointerSegment[]; readonly step: Step; readonly path: readonly PointerSegment[] };
+  readonly from: { readonly step: Step; readonly path: readonly PointerSegment[] };
 }
 
-export const pointerOf = ({ from }: Link): PointerSegment[] => [...from.pointer, ...keysTo(from.step), ...from.path];
+export const pointerOf = ({ from }: Link): PointerSegment[] => [...keysTo(from.step), ...from.path];
 
-/** What is there is data. */
-const DATA = new Set(["example", "examples", "default", "const", "enum", "value"]);
-/** What is in these has names that people chose. */
-const NAMED = new Set(["properties", "patternProperties", "$defs", "definitions", "schemas", "responses", "parameters", "headers"]);
-
-/** All of the files of an API, also in parts of them that it doesn't use. */
+/** All in the files of an API, also in parts that it doesn't use yet: those break like the others when a name changes. */
 export function linksOf(graph: ApiGraph, version: string | undefined): Link[] {
-  const family = version === undefined ? undefined : familyOf(version);
-  if (version === undefined || family === undefined) return [];
-  // Once, also when a part is used as several types
-  const links = new Map<Node, Link>();
-  const add = (start: Pick<Target, "doc" | "pointer">, step: Step, path: readonly PointerSegment[], ref: string, to: Target | undefined, several?: readonly Target[]) => {
+  const links: Link[] = [];
+  const add = (doc: Document, step: Step, path: readonly PointerSegment[], ref: string, to: Target | undefined, several?: readonly Target[]) => {
     const entry = getEntry(at(step.node, path.slice(0, -1)), String(path.at(-1)));
-    if (entry === undefined || links.has(entry.value)) return;
-    const { start: from } = entry.keyRange;
-    links.set(entry.value, { doc: start.doc, text: isString(entry.value) ? entry.value.range : entry.keyRange, range: { start: from, end: entry.value.range.end }, ref, from: { pointer: start.pointer, step, path }, ...(to !== undefined ? { to } : {}), ...(several !== undefined && several.length > 0 ? { several } : {}) });
+    if (entry === undefined) return;
+    links.push({ doc, text: isString(entry.value) ? entry.value.range : entry.keyRange, range: { start: entry.keyRange.start, end: entry.value.range.end }, ref, from: { step, path }, ...(to !== undefined ? { to } : {}), ...(several !== undefined && several.length > 0 ? { several } : {}) });
   };
-  walkParts(graph, family, version, {
-    refer: (start, step, path, ref, to) => {
-      const several = path[0] === "$dynamicRef" ? dynamicTargets(graph, start.doc, step.node)?.targets : undefined;
-      add(start, step, path, ref, to ?? several?.[0], several);
-    },
-    part: (start, step, type) => {
-      const { node } = step;
-      const ref = type === "Link" ? get(node, "operationRef") : undefined;
-      if (isString(ref)) add(start, step, ["operationRef"], ref.value, graph.resolve(start.doc, ref.value, node));
-      if (type === "SecurityRequirement" && node.kind === "object") for (const { key } of node.entries) add(start, step, [key], key, schemeOf(graph, key));
-    },
-  });
-  // What nothing uses yet has references too, and breaks like the others when a name changes
   for (const doc of graph.documents.values()) {
+    // YAML can have the same node at several places
     const seen = new Set<Node>();
-    const stack: Step[] = [{ node: doc.root, key: "" }];
-    for (let step = stack.pop(); step !== undefined; step = stack.pop()) {
-      const { node, key } = step;
+    /** `names`: its keys are names and not words of the specification. */
+    const stack: { readonly step: Step; readonly names: boolean }[] = [{ step: { node: doc.root, key: "" }, names: false }];
+    for (let next = stack.pop(); next !== undefined; next = stack.pop()) {
+      const { step, names } = next;
+      const { node } = step;
       if (node.kind === "scalar" || seen.has(node)) continue;
       seen.add(node);
       if (node.kind === "array") {
-        for (const [i, item] of node.items.entries()) stack.push({ node: item, key: i, up: step });
+        for (const [i, item] of node.items.entries()) stack.push({ step: { node: item, key: i, up: step }, names: false });
         continue;
       }
-      const ref = get(node, "$ref");
-      if (isString(ref) && !links.has(ref)) add({ doc, pointer: [] }, step, ["$ref"], ref.value, graph.resolve(doc, ref.value, node));
-      for (const e of node.entries) if (!DATA.has(e.key) || NAMED.has(String(key))) stack.push({ node: e.value, key: e.key, up: step });
+      if (!names) inObject(graph, version, doc, step, add);
+      for (const { key, value } of node.entries) {
+        const inside = { node: value, key, up: step };
+        if (names || !DATA.has(key)) stack.push({ step: inside, names: !names && NAMES.has(key) });
+        // Examples can be references, and what is in them is data
+        else if (key === "examples" && value.kind === "object") {
+          for (const e of value.entries) {
+            const ref = get(e.value, "$ref");
+            if (isString(ref)) add(doc, { node: e.value, key: e.key, up: inside }, ["$ref"], ref.value, graph.resolve(doc, ref.value, e.value));
+          }
+        }
+      }
     }
   }
-  return [...links.values()];
+  return links;
+}
+
+function inObject(graph: ApiGraph, version: string | undefined, doc: Document, step: Step, add: (doc: Document, step: Step, path: readonly PointerSegment[], ref: string, to: Target | undefined, several?: readonly Target[]) => void): void {
+  const { node } = step;
+  for (const key of ["$ref", "operationRef"]) {
+    const ref = get(node, key);
+    if (isString(ref)) add(doc, step, [key], ref.value, graph.resolve(doc, ref.value, node));
+  }
+  const dynamic = version !== undefined && hasAnchors(version) ? get(node, "$dynamicRef") : undefined;
+  if (isString(dynamic)) {
+    const several = dynamicTargets(graph, doc, node)?.targets;
+    add(doc, step, ["$dynamicRef"], dynamic.value, graph.resolve(doc, dynamic.value, node) ?? several?.[0], several);
+  }
+  const discriminator = get(node, "discriminator");
+  const mapping = get(discriminator, "mapping");
+  if (mapping?.kind === "object") for (const e of mapping.entries) if (isString(e.value)) add(doc, step, ["discriminator", "mapping", e.key], e.value.value, mappingTarget(graph, doc, e.value));
+  const fallback = get(discriminator, "defaultMapping");
+  if (isString(fallback)) add(doc, step, ["discriminator", "defaultMapping"], fallback.value, mappingTarget(graph, doc, fallback));
+  const security = get(node, "security");
+  if (security?.kind !== "array") return;
+  for (const [i, item] of security.items.entries()) {
+    if (item.kind !== "object") continue;
+    const place = { node: item, key: i, up: { node: security, key: "security", up: step } };
+    for (const { key } of item.entries) add(doc, place, [key], key, schemeOf(graph, doc, key));
+  }
 }
 
 /** By its name, or from OpenAPI 3.2 also by its address. */
-function schemeOf(graph: ApiGraph, name: string): Target | undefined {
+function schemeOf(graph: ApiGraph, from: Document, name: string): Target | undefined {
   const { entry } = graph;
-  if (entry === undefined) return undefined;
   for (const pointer of [["components", "securitySchemes", name], ["securityDefinitions", name]]) {
-    const node = at(entry.root, pointer);
-    if (node !== undefined) return { doc: entry, node, pointer };
+    const node = at(entry?.root, pointer);
+    if (entry !== undefined && node !== undefined) return { doc: entry, node, pointer };
   }
-  return name.includes("/") ? graph.resolve(entry, name) : undefined;
+  return name.includes("/") ? graph.resolve(from, name) : undefined;
 }
 
 const has = (range: Range, offset: number) => offset >= range.start && offset <= range.end;
@@ -107,13 +119,20 @@ export function definitionAt(links: readonly Link[], uri: string, offset: number
   const here = links.filter((l) => l.doc.uri === uri && has(l.range, offset));
   if (here.length > 0) return here.find((l) => l.to !== undefined)?.to;
   let best: { readonly to: Target; readonly size: number } | undefined;
-  const seen = new Set<unknown>();
+  const seen = new Set<readonly Target[]>();
+  /** With an alias of YAML, a definition has several names. */
+  const names = new Map<Node, Set<PointerSegment | undefined>>();
   const look = (to: Target) => {
-    if (to.doc.uri !== uri || seen.has(to.node)) return;
-    seen.add(to.node);
-    const range = { start: Math.min(nameOf(to).start, to.node.range.start), end: to.node.range.end };
-    const size = range.end - range.start;
-    if (has(range, offset) && (best === undefined || size < best.size)) best = { to, size };
+    if (to.doc.uri !== uri) return;
+    let known = names.get(to.node);
+    if (known === undefined) names.set(to.node, (known = new Set()));
+    if (known.has(to.pointer.at(-1))) return;
+    known.add(to.pointer.at(-1));
+    const name = nameOf(to);
+    const { start, end } = to.node.range;
+    // The name of an alias comes later
+    const size = has(name, offset) ? 0 : end - start;
+    if ((has(name, offset) || has({ start: Math.min(name.start, start), end }, offset)) && (best === undefined || size < best.size)) best = { to, size };
   };
   for (const { to, several } of links) {
     if (to !== undefined) look(to);

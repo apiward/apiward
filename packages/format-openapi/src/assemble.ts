@@ -170,8 +170,9 @@ function baseBelow(node: Node, around: Base): Base | undefined {
 }
 
 /** Keys whose value is data, unless they are names, such as the `default` response. */
-const DATA = new Set(["enum", "const", "default", "example", "examples"]);
-const NAMES = new Set(["webhooks", "properties", "patternProperties", "dependentSchemas", "$defs", "definitions", "schemas", "responses", "headers", "parameters", "requestBodies", "callbacks", "pathItems", "mediaTypes", "content", "encoding"]);
+export const DATA: ReadonlySet<string> = new Set(["enum", "const", "default", "example", "examples"]);
+/** What is in these has names that people chose. */
+export const NAMES: ReadonlySet<string> = new Set(["webhooks", "properties", "patternProperties", "dependentSchemas", "$defs", "definitions", "schemas", "responses", "headers", "parameters", "requestBodies", "callbacks", "pathItems", "mediaTypes", "content", "encoding"]);
 
 /** The names that schemas of a document give themselves. The first one counts. `address` is that of the document. */
 function anchorsOf(doc: Document, address: string): Anchors {

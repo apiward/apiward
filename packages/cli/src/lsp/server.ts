@@ -508,9 +508,11 @@ export class Server {
 
   /** The references of each API that reads this file. Without a project, the file is the API. None if it was edited while this was going on. */
   private async linksWith({ uri, text }: Document): Promise<Link[]> {
-    const unit = this.unitOf(uri);
+    let unit = this.unitOf(uri);
     // The check finds out which API reads which file
     while (!this.stopped && unit !== undefined && (this.running || this.dirty.has(unit.key))) await new Promise((resolve) => setTimeout(resolve, 20));
+    // With a changed configuration it is another one
+    unit = this.unitOf(uri);
     const entries = new Set<string>();
     for (const { run } of unit?.views ?? []) for (const { id, entry } of run.apis) if (entry !== undefined && unit?.apis.get(id)?.reads.has(uri) === true) entries.add(entry);
     const all: Link[][] = [];

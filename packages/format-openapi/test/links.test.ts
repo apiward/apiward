@@ -82,6 +82,42 @@ describe("references for editors", () => {
     assert.deepEqual(usesOf(links, body).map((l) => encodePointer(pointerOf(l))).sort(), ["/Unused/$ref", "/paths/~1pets/post/requestBody/$ref"], "also in what nothing uses");
   });
 
+  it("are found in parts that nothing uses, by all their kinds and with any name", async () => {
+    const files = {
+      "mem:///main.yaml": `openapi: 3.2.0
+info: { title: A, version: "1" }
+paths:
+  /a: { $ref: "paths/a.yaml" }
+components:
+  examples: { one: { $ref: "shared.yaml#/One" } }
+`,
+      "mem:///paths/a.yaml": `get:
+  security: [{ "../shared.yaml#/Key": [] }]
+  responses: { "200": { $ref: "../shared.yaml#/Ok" } }
+`,
+      "mem:///shared.yaml": `Ok: { description: OK }
+Key: { type: mutualTLS }
+One: { value: 1 }
+Cat: &cat { type: object }
+Alias: *cat
+Any:
+  discriminator: { propertyName: kind, mapping: { cat: "#/Cat" }, defaultMapping: "#/Cat" }
+Parts:
+  requestBodies:
+    default: { content: { application/json: { schema: { $ref: "#/Cat" } } } }
+  other: { $ref: "#/Alias" }
+  example: { $ref: "#/Cat" }
+`,
+    };
+    const all = linksOf(await openapiPack.assemble("mem:///main.yaml", new MemoryHost(files)), "3.2.0");
+    const shared = files["mem:///shared.yaml"];
+    const uses = (needle: string) => usesOf(all, definitionAt(all, "mem:///shared.yaml", shared.indexOf(needle) + 1)!).map((l) => encodePointer(pointerOf(l))).sort();
+    assert.deepEqual(uses("Key:"), ["/get/security/0/..~1shared.yaml#~1Key"]);
+    assert.deepEqual(uses("One:"), ["/components/examples/one/$ref"]);
+    const cat = ["/Any/discriminator/defaultMapping", "/Any/discriminator/mapping/cat", "/Parts/other/$ref", "/Parts/requestBodies/default/content/application~1json/schema/$ref"];
+    assert.deepEqual([uses("Cat:"), uses("Alias:")], [cat, cat], "an alias is the same definition");
+  });
+
   it("are all that a $dynamicRef can lead to", async () => {
     const schemas = { Page: { $defs: { item: { $dynamicAnchor: "item" } }, items: { $dynamicRef: "#item" } }, Pets: { $ref: "#/components/schemas/Page", $defs: { own: { $dynamicAnchor: "item", type: "object" } } } };
     const text = JSON.stringify({ openapi: "3.1.0", info: { title: "A", version: "1" }, paths: {}, components: { schemas } });
