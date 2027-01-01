@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, glob, readFileSync } from "node:fs";
+import { existsSync, glob } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -309,7 +309,7 @@ export async function checkLock(config: ProjectConfig, set: Pick<PackSet, "packs
   }
   let lock: LockFile;
   try {
-    lock = JSON.parse(readFileSync(path, "utf8")) as LockFile;
+    lock = JSON.parse(readFile(path) ?? "") as LockFile;
   } catch {
     return { errors: [{ uri, pointer: "", message: `${LOCK_FILE} is not valid JSON; run "apiward lock" to recreate it` }], wrote: false };
   }

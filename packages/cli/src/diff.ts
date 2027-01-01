@@ -31,12 +31,16 @@ import { diffConsumers } from "./consumers.ts";
 import { GitFiles } from "./git-files.ts";
 import { noSuchApi, expandGlobs, skipsFor } from "./project.ts";
 import { program } from "./programs.ts";
-import { canRead } from "./only-in.ts";
+import { inProject, isLimited } from "./only-in.ts";
 import { outside } from "./node-host.ts";
 
 const execFileAsync = promisify(execFile);
 
 const OUTSIDE = "is outside of the git repository";
+const NOT_OURS = "is outside of the project";
+
+/** An agent can't read what is outside of the project, so nobody can say what it has. */
+const isRefused = (err: unknown) => isLimited() && err instanceof HostError && err.code === "denied";
 
 /**
  * Reads files as they were at a git revision (`git show <rev>:<path>`), so
@@ -50,8 +54,6 @@ export class GitRevisionHost implements Host {
   private readonly files: GitFiles;
   /** By path. */
   private readonly unknown = new Map<string, string>();
-  /** Paths that lead out of the project, for an agent. */
-  private readonly refused = new Set<string>();
   /** Links and submodules, by path. Most descriptions never need them. */
   private special: ReadonlyMap<string, { readonly isLink: boolean; readonly hash: string }> | undefined;
   constructor(rev: string, cwd: string) {
@@ -79,10 +81,7 @@ export class GitRevisionHost implements Host {
   async readText(uri: string): Promise<string> {
     const rel = this.relPath(uri);
     if (rel === undefined) throw new HostError("denied", uri, `outside the git repository: ${uri}`);
-    if (!canRead(fileURLToPath(uri))) {
-      this.refused.add(rel);
-      throw outside(uri);
-    }
+    if (!inProject(fileURLToPath(uri))) throw outside(uri);
     try {
       const text = await this.files.read(`${this.commit}:${rel}`);
       // Git has the target of a link as its text, and nothing behind a link to a folder or in a submodule
@@ -90,7 +89,8 @@ export class GitRevisionHost implements Host {
         const behind = await this.behindLinks(rel);
         if (behind !== undefined) return behind;
         // Not the text of the link, which would look like a file without what is asked for
-        if (this.refuses(uri) || this.unknown.has(rel)) throw outside(uri);
+        const why = this.unknown.get(rel);
+        if (why !== undefined) throw why === OUTSIDE || why === NOT_OURS ? outside(uri) : new HostError("not-found", uri);
       }
       if (text === undefined) throw new HostError("not-found", uri);
       return text;
@@ -120,6 +120,10 @@ export class GitRevisionHost implements Host {
       if (found === undefined) [here, left] = [place, rest];
       else if (!found.isLink) {
         const cwd = join(this.repoRoot, place);
+        if (!inProject(join(cwd, ...rest))) {
+          this.unknown.set(path, NOT_OURS);
+          return undefined;
+        }
         const { stdout } = await execFileAsync(program("git"), ["show", `${found.hash}:${rest.join("/")}`], { cwd, encoding: "utf8", maxBuffer: 512 * 1024 * 1024 }).catch(() => ({ stdout: undefined }));
         // The commit of a submodule isn't always fetched
         if (stdout === undefined && !(await execFileAsync(program("git"), ["cat-file", "-e", `${found.hash}^{commit}`], { cwd }).then(() => true, () => false))) this.unknown.set(path, `is in the submodule ${place}, whose commit ${found.hash.slice(0, 7)} isn't fetched here`);
@@ -132,8 +136,8 @@ export class GitRevisionHost implements Host {
       }
     }
     if (here === path) return undefined;
-    if (!canRead(join(this.repoRoot, here))) {
-      this.refused.add(path);
+    if (!inProject(join(this.repoRoot, here))) {
+      this.unknown.set(path, NOT_OURS);
       return undefined;
     }
     return this.files.read(`${this.commit}:${here}`);
@@ -157,15 +161,9 @@ export class GitRevisionHost implements Host {
     return out.sort(byText);
   }
 
-  /** Whether a file wasn't read because it is outside of the project. After `readText`. */
-  refuses(uri: string): boolean {
-    return this.refused.has(this.relPath(uri) ?? "");
-  }
-
   /** Why nobody can say what a file had at the revision, although it can have been there. Undefined for one that wasn't. After `readText`. */
   unknownAt(uri: string): string | undefined {
     const path = this.relPath(uri);
-    if (this.refuses(uri)) return "is outside of the project";
     return path === undefined ? OUTSIDE : (this.unknown.get(path) ?? (this.ignoresAny([uri]) ? "is ignored by git" : undefined));
   }
 
@@ -230,25 +228,29 @@ async function exists(host: Host, uri: string | undefined): Promise<boolean> {
   try {
     await host.readText(uri);
     return true;
-  } catch {
-    return false;
+  } catch (err) {
+    return isRefused(err); // it isn't known, and "new" or "gone" would be a guess
   }
 }
 
 /** An API as it was. `lost` says why it can't be compared: it refers to a file of which nobody can say what it had. */
 export async function loadAtBase(pack: FormatPack, base: GitRevisionHost, head: Host, root: string, entry: string | undefined, files: readonly string[] | undefined): Promise<{ readonly graph: ApiGraph; readonly lost?: string }> {
   const missing = new Set<string>();
+  const refused = new Set<string>();
   const noting: Host = {
     readText: (uri) =>
       base.readText(uri).catch((err: unknown) => {
-        missing.add(uri);
+        (isRefused(err) ? refused : missing).add(uri);
         throw err;
       }),
   };
   const graph = await loadGraph(pack, noting, entry, files);
+  const named = (uri: string) => (uri.startsWith(root) ? uri.slice(root.length) : fileURLToPath(uri));
+  const [first] = refused;
+  if (first !== undefined) return { graph, lost: `${named(first)} ${NOT_OURS}` };
   for (const uri of missing) {
     const why = base.unknownAt(uri);
-    if (why !== undefined && (base.refuses(uri) || (await exists(head, uri)))) return { graph, lost: `${uri.startsWith(root) ? uri.slice(root.length) : fileURLToPath(uri)} ${why}` };
+    if (why !== undefined && (await exists(head, uri))) return { graph, lost: `${named(uri)} ${why}` };
   }
   return { graph };
 }
@@ -428,6 +430,7 @@ function sameSource(a: ApiConfig, b: ApiConfig): boolean {
 
 async function unreadable(host: Host, api: ApiConfig): Promise<string> {
   if (api.entry === undefined) return "no files match its `files` patterns, or they are not a recognized API description";
+  if (api.entry.startsWith("file:") && !inProject(fileURLToPath(api.entry))) return `its entry file ${NOT_OURS}`;
   return (await exists(host, api.entry)) ? "not a recognized API description" : "its entry file can't be read; if the API is gone, remove it from the config";
 }
 

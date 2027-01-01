@@ -45,6 +45,7 @@ import {
   type ProjectConfig,
   type Waiver,
 } from "@apiward/engine";
+import { canRead } from "./only-in.ts";
 
 const globAsync = promisify(glob) as (pattern: string | string[], options: { cwd: string; exclude?: (p: string) => boolean }) => Promise<string[]>;
 
@@ -97,6 +98,8 @@ export function findConfig(dir: string): string | undefined {
 }
 
 export async function readConfig(path: string, options: { readonly settingsOnly?: boolean } = {}): Promise<ProjectConfig> {
+  // A link can lead elsewhere, and the mistakes in it would be shown
+  if (!canRead(path)) throw new Error(`${path} is outside the project's folder, so it isn't read`);
   const { config, errors } = loadConfig(await readFile(path, "utf8"), pathToFileURL(path).href, options);
   if (config === undefined) throw new ConfigProblem(errors);
   return config;

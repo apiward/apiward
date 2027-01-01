@@ -3,8 +3,13 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { convertRuleset, type Conversion, type RulesetFiles } from "@apiward/format-openapi";
+import { canReadRules } from "./only-in.ts";
 
-export const readFile = (path: string): string | undefined => (statSync(path, { throwIfNoEntry: false })?.isFile() ? readFileSync(path, "utf8") : undefined);
+/** A file with rules or settings. */
+export const readFile = (path: string): string | undefined => {
+  if (!canReadRules(path)) throw new Error(`${path} is outside the project's folder, so it isn't read`);
+  return statSync(path, { throwIfNoEntry: false })?.isFile() ? readFileSync(path, "utf8") : undefined;
+};
 
 export const rulesetFiles = (read: (path: string) => string | undefined = readFile, name: (path: string) => string = (p) => p): RulesetFiles => ({
   read: (uri) => (uri.startsWith("file:") ? read(fileURLToPath(uri)) : undefined),

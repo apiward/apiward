@@ -1,7 +1,7 @@
-import { readFile, realpath } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { HostError, type Host } from "@apiward/engine";
-import { canRead, isLimited } from "./only-in.ts";
+import { canRead } from "./only-in.ts";
 
 /** Says nothing about whether there is such a file. */
 export const outside = (uri: string) => new HostError("denied", uri, `outside the project's folder, so it isn't read: ${uri}`);
@@ -22,11 +22,8 @@ export class NodeHost implements Host {
     if (!canRead(path)) throw outside(uri);
     let bytes: Uint8Array;
     try {
-      // A link in the project can lead out of it
-      if (isLimited() && !canRead(await realpath(path))) throw outside(uri);
       bytes = await readFile(path);
     } catch (err) {
-      if (err instanceof HostError) throw err;
       const code = (err as NodeJS.ErrnoException).code;
       if (code === "ENOENT" || code === "ENOTDIR" || code === "EISDIR") {
         this.seen?.(uri, undefined);

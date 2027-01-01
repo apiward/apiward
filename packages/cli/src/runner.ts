@@ -8,6 +8,8 @@ import { NodeHost } from "./node-host.ts";
 import { checkLock, LOCK_FILE, OPTIONAL_PACKS, resolvePacks, type PackFiles, type PackSet, type ResolvedPack } from "./packs.ts";
 import { ConfigProblem, noSuchApi, prepareProject, readOptional, type ProjectRun } from "./project.ts";
 import { createSandbox, sandboxUnsupported } from "./sandbox/index.ts";
+import { canReadRules } from "./only-in.ts";
+import { fileURLToPath } from "node:url";
 
 export const packs: readonly FormatPack[] = [openapiPack, graphqlPack];
 
@@ -252,6 +254,8 @@ export async function withProjectRules<T>(run: ProjectRun, fn: (rules: readonly 
       })),
     );
   }
+  const outside = run.modules.filter((m) => !canReadRules(fileURLToPath(m.module)));
+  if (outside.length > 0) throw new ConfigProblem(outside.map((m) => ({ uri: m.module, pointer: "", message: "outside the project's folder, so it isn't read" })));
   const sandbox = createSandbox({ ...options, modules: run.modules.map((m) => m.module) });
   try {
     const described = await sandbox.describe([]);
