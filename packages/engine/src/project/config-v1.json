@@ -28,7 +28,6 @@
       "propertyNames": { "pattern": "^[A-Za-z][A-Za-z0-9._-]*$" },
       "additionalProperties": { "$ref": "#/$defs/requirement" }
     },
-    "names": { "$ref": "#/properties/dictionary", "deprecated": true, "description": "The old name of `dictionary`" },
     "dictionary": {
       "type": "object",
       "description": "Names that all APIs of the project share, for apiward dictionary",

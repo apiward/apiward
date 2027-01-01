@@ -261,5 +261,3 @@ For the dictionary file, `apiward check` is enough. For `apiward dictionary`, th
 A tool can compare names and types, but not whether two teams mean the same by a word. For the style of names in each API, [write a rule](rules.md) with the function `casing`.
 
 `apiward dictionary` without a file doesn't compare GraphQL schemas. [With a dictionary](#graphql), `apiward check` does.
-
-In 0.68, the command was `apiward names`, and the field of `.apiward.yaml` was `names`. Both still work until the next major version.
