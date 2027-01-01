@@ -992,6 +992,13 @@ describe("openapi diff: anchors and references that can't be followed", () => {
   };
   const moved = (id: string) => with$({ $id: `https://x.example/${id}/`, $ref: "leaf" }, { A: { $id: "https://x.example/a/leaf", type: "string" }, B: { $id: "https://x.example/b/leaf", type: "integer" } });
   const far = (name: string) => object({ x: { $ref: `https://x.example/${name}.json` } });
+  /** #T can mean two schemas, and #U one. */
+  const manyT = small(request({ $dynamicRef: "#T" }), { components: { schemas: { P: { $dynamicAnchor: "T", ...object({ a: string }) }, U: { $dynamicAnchor: "T", ...object({ a: string }) } } } });
+  const oneU = (properties: Spec) => small(request({ $dynamicRef: "#U" }), { components: { schemas: { P: { $dynamicAnchor: "T", ...object({ a: string }) }, U: { $dynamicAnchor: "U", ...object(properties) } } } });
+  const kinds = ($dynamicRef: "#T" | "#U", age: Spec) => {
+    const base = { ...object({ kind: string }), discriminator: { propertyName: "kind" } };
+    return small(request({ $dynamicRef }), { components: { schemas: { P: { $dynamicAnchor: "T", ...base }, U: { $dynamicAnchor: $dynamicRef.slice(1), ...base }, Dog: { allOf: [{ $ref: "#/components/schemas/U" }, object({ age })] } } } });
+  };
   const tree = (type: string, more: Spec = {}) => with$({ $ref: "#/components/schemas/Tree" }, { ...more, Tree: { $dynamicAnchor: "node", type: "object", properties: { value: { type }, children: { type: "array", items: { $dynamicRef: "#node" } } } } });
   const generic = (type: string) => with$({ $ref: "#/components/schemas/Pets" }, { List: { type: "array", items: { $dynamicRef: "#item" }, $defs: { any: { $dynamicAnchor: "item" } } }, Pets: { $ref: "#/components/schemas/List", $defs: { pet: { $dynamicAnchor: "item", type } } } });
   table([
@@ -999,14 +1006,19 @@ describe("openapi diff: anchors and references that can't be followed", () => {
     ["a pointer instead of the $anchor", node("string"), with$({ $ref: "#/components/schemas/N" }, { N: { type: "string" } }), []],
     ["in a tree with $dynamicRef", tree("string"), tree("integer"), ["breaking type-changed POST /p response 200 application/json value"]],
     ["in one of the places a $dynamicRef can lead to", generic("string"), generic("integer"), ["breaking type-changed POST /p response 200 application/json []"]],
-    ["only a $dynamicRef leads there", with$({ type: "array", items: { $dynamicRef: "#n" } }, { N: { $dynamicAnchor: "n", type: "string" } }), with$({ type: "array", items: { $dynamicRef: "#n" } }, { N: { $dynamicAnchor: "n", type: "integer" } }), ["breaking type-changed POST /p response 200 application/json []"]],
+    ["only a $dynamicRef leads there", with$({ type: "array", items: { $dynamicRef: "#n" } }, { N: { $dynamicAnchor: "n", type: "string" } }), with$({ type: "array", items: { $dynamicRef: "#n" } }, { N: { $dynamicAnchor: "n", type: "integer" } }), ["breaking type-changed response schema N"]],
     ["one more schema with the same $dynamicAnchor", tree("string"), tree("string", { Strict: { $dynamicAnchor: "node", $ref: "#/components/schemas/Tree", unevaluatedProperties: false } }), []],
     ["one schema less with the same $dynamicAnchor", tree("string", { Strict: { $dynamicAnchor: "node", $ref: "#/components/schemas/Tree" } }), tree("string"), []],
     ["several places that all have new names", several("A", "string"), several("B", "integer"), ["breaking type-changed response schema B", "breaking type-changed response schema B2"]],
     ["one place is gone and another one is new", places({ Cats: string, Birds: string }), places({ Birds: string, Dogs: integer }), ["risky reference-unresolved #n"]],
     ["one place has another name", places({ Cats: string, Birds: string }), places({ Birds: string, Felines: string }), []],
     ["a $ref becomes a $dynamicRef to several", small(request({ $ref: "#/components/schemas/N" }), { components: { schemas: { N: string } } }), small(request({ $dynamicRef: "#n" }), { components: { schemas: { A: { $dynamicAnchor: "n", ...integer }, B: { $dynamicAnchor: "n", ...integer } } } }), ["breaking type-changed request schema A", "breaking type-changed request schema B"]],
-    ["null behind a $dynamicRef", items("$dynamicRef", { type: "string" }), items("$dynamicRef", { type: ["string", "null"] }), ["breaking nullable-added POST /p response 200 application/json []"]],
+    ["a $dynamicRef to several becomes one of them (#395)", manyT, oneU({ a: string }), []],
+    ["a $dynamicRef to one becomes one to several", oneU({ a: string }), manyT, []],
+    ["a $dynamicRef to several becomes another one", manyT, oneU({ a: integer }), ["breaking type-changed request schema U a", "breaking type-changed request schema U a"]],
+    ["another one becomes a $dynamicRef to several", oneU({ a: integer }), manyT, ["breaking type-changed request schema P a", "breaking type-changed request schema U a"]],
+    ...(["#U", "#T"] as const).flatMap((from) => (["#U", "#T"] as const).map((to): Case => [`a schema that only a discriminator behind a $dynamicRef leads to, from ${from} to ${to}`, kinds(from, string), kinds(to, integer), ["breaking type-changed request schema Dog age"]])),
+    ["null behind a $dynamicRef", items("$dynamicRef", { type: "string" }), items("$dynamicRef", { type: ["string", "null"] }), ["breaking nullable-added response schema N"]],
     ["a $dynamicRef instead of the $ref", items("$ref", { type: ["string", "null"] }), items("$dynamicRef", { type: ["string", "null"] }), []],
     ["a $dynamicRef to an $anchor", with$({ $dynamicRef: "#n" }, { N: { $anchor: "n", type: "string" } }), with$({ $dynamicRef: "#n" }, { N: { $anchor: "n", type: "integer" } }), ["breaking type-changed POST /p response 200 application/json"]],
     ["a $dynamicRef to a pointer", with$({ $dynamicRef: "#/components/schemas/N" }, { N: string }), with$({ $dynamicRef: "#/components/schemas/N" }, { N: integer }), ["breaking type-changed POST /p response 200 application/json"]],

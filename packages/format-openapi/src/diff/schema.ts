@@ -116,6 +116,11 @@ function dynamicOf(graph: ApiGraph, loc: Located): Dynamic | undefined {
   return { key: anchor ?? (target === undefined ? `${loc.doc.uri} ${ref}` : `${target.doc.uri}#${encodePointer(target.pointer)}`), targets, several };
 }
 
+function onlyTarget(graph: ApiGraph, loc: Located): Located | undefined {
+  const found = dynamicOf(graph, loc);
+  return found?.several === false ? found.targets[0] : undefined;
+}
+
 /** Which places of two versions are the same one: by where they are. If all of them moved, in order. */
 export function samePlaces(before: ApiGraph, after: ApiGraph, b: readonly Located[], a: readonly Located[]) {
   const place = (graph: ApiGraph) => {
@@ -132,7 +137,7 @@ export function samePlaces(before: ApiGraph, after: ApiGraph, b: readonly Locate
 
 const followed = new WeakMap<ApiGraph, WeakMap<Node, Located>>();
 
-/** Follow `$ref`s whose object has nothing else that matters (a "pure" reference). */
+/** Follow references whose object has nothing else that matters (a "pure" reference): a `$ref`, or a `$dynamicRef` that can only mean one schema. */
 export function derefPure(graph: ApiGraph, loc: Located): Located {
   let known = followed.get(graph);
   if (known === undefined) followed.set(graph, (known = new WeakMap()));
@@ -146,8 +151,9 @@ export function derefPure(graph: ApiGraph, loc: Located): Located {
       break;
     }
     const ref = refOf(node);
-    if (ref === undefined || node.kind !== "object" || node.entries.some((e) => !ANNOTATION_KEYS.has(e.key))) break;
-    const target = graph.resolve(current.doc, ref, node);
+    const key = ref !== undefined ? "$ref" : "$dynamicRef";
+    if (node.kind !== "object" || get(node, key) === undefined || node.entries.some((e) => e.key !== key && !ANNOTATION_KEYS.has(e.key))) break;
+    const target = ref !== undefined ? graph.resolve(current.doc, ref, node) : onlyTarget(graph, current);
     if (target === undefined) break;
     passed.add(node);
     current = target;
@@ -338,7 +344,10 @@ function stateOf(graph: ApiGraph): State {
 }
 
 function compareWith(graph: ApiGraph, other: ApiGraph): void {
-  if (stateOf(graph).other !== other && stateOf(graph).dynamic) states.delete(graph);
+  if (stateOf(graph).other !== other && stateOf(graph).dynamic) {
+    states.delete(graph);
+    followed.delete(graph);
+  }
   stateOf(graph).other = other;
 }
 
