@@ -5,10 +5,9 @@ import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readF
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { resolveBase, type PullEvent } from "./base.ts";
-import { npmCommand } from "./npm.ts";
 import { GitHub, GitHubError } from "./github.ts";
 import { annotations, command, renderReport, sarifForCodeScanning, toolErrors, totals, worthCommenting, type CheckReport, type DiffReport, type ReportInput } from "./report.ts";
-import { program } from "../../packages/cli/src/programs.ts";
+import { npmCommand, program } from "../../packages/cli/src/programs.ts";
 
 const env = (name: string): string => process.env[name] ?? "";
 const log = (line: string) => process.stdout.write(`${line}\n`);

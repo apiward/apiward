@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { read, report } from "./score.ts";
 import { EXTEND, extend, REVIEW, review, yaml } from "./tasks.ts";
-import { program } from "../../packages/cli/src/programs.ts";
+import { npmCommand, program } from "../../packages/cli/src/programs.ts";
 
 const { values: o } = parseArgs({ options: { version: { type: "string" }, out: { type: "string" }, review: { type: "string" }, large: { type: "string" }, extend: { type: "string" }, model: { type: "string", default: "sonnet" }, "at-once": { type: "string", default: "6" }, "stop-at": { type: "string", default: "25" } } });
 if (o.version === undefined || o.out === undefined) throw new Error("give --version and --out");
@@ -25,7 +25,8 @@ const tool = join(out, "tool");
 if (!existsSync(join(tool, "node_modules", "apiward"))) {
   mkdirSync(tool, { recursive: true });
   writeFileSync(join(tool, "package.json"), "{}");
-  execFileSync(program("npm"), ["install", "--silent", `apiward@${o.version}`], { cwd: tool });
+  const [npm, first] = npmCommand();
+  execFileSync(npm, [...first, "install", "--silent", `apiward@${o.version}`], { cwd: tool });
 }
 const manifest = JSON.parse(readFileSync(join(tool, "node_modules/apiward/package.json"), "utf8"));
 const bin = join(tool, "node_modules/apiward", typeof manifest.bin === "string" ? manifest.bin : manifest.bin.apiward);

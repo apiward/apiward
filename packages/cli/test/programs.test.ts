@@ -4,7 +4,7 @@ import { copyFileSync, globSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { program } from "../src/programs.ts";
+import { npmCommand, program } from "../src/programs.ts";
 import { folder } from "./folder.ts";
 
 const isWindows = process.platform === "win32";
@@ -36,12 +36,19 @@ describe("the programs that we start", () => {
     assert.equal(program("tool", "win32", { PATH: `C:\\none;"${join(dir, "a;b")}";C:\\other` }), join(dir, "a;b", "tool.exe"));
   });
 
+  it("npm and npx start on each system", () => {
+    for (const name of ["npm", "npx"] as const) {
+      const [file, first] = npmCommand(name);
+      assert.match(spawnSync(file, [...first, "--version"], { encoding: "utf8" }).stdout, /^\d+\.\d+\.\d+/, name);
+    }
+  });
+
   it("are never started by their name alone", () => {
     const root = fileURLToPath(new URL("../../..", import.meta.url));
     const files = globSync(["packages/*/src/**/*.ts", "action/src/**/*.ts", "scripts/*.ts", "bench/**/*.ts"], { cwd: root });
     assert.ok(files.length > 100);
     const wrong = files.flatMap((file) => [...readFileSync(join(root, file), "utf8").matchAll(/(\w+)\(\s*"(?:git|gh|npm|npx|node|docker|taskkill)", *(?:\[|args)/g)].map((m) => `${file}: ${m[0]}`));
-    assert.deepEqual(wrong, [], 'write program("git")');
+    assert.deepEqual(wrong, [], 'write program("git"), or npmCommand() for npm');
   });
 
   it("on Windows, a program of the system is found", { skip: !isWindows && "only on Windows" }, () => {

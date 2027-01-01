@@ -9,7 +9,7 @@
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { program } from "../packages/cli/src/programs.ts";
+import { npmCommand, program } from "../packages/cli/src/programs.ts";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 
@@ -58,7 +58,8 @@ function main(args: readonly string[]): void {
   if (step === undefined) throw new Error("say what to release: npm run release patch (or minor, major, or a version)");
 
   const git = (...a: string[]) => execFileSync(program("git"), a, { cwd: ROOT, encoding: "utf8" }).trim();
-  const npm = (...a: string[]) => execFileSync(program("npm"), a, { cwd: ROOT, stdio: "inherit" });
+  const [start, first] = npmCommand();
+  const npm = (...a: string[]) => execFileSync(start, [...first, ...a], { cwd: ROOT, stdio: "inherit" });
   const read = (path: string) => readFileSync(`${ROOT}${path}`, "utf8");
 
   const current = (JSON.parse(read("packages/cli/package.json")) as { version: string }).version;

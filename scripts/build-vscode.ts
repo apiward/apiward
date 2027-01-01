@@ -10,7 +10,7 @@ import { execFileSync } from "node:child_process";
 import { copyFileSync, cpSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { program } from "../packages/cli/src/programs.ts";
+import { npmCommand } from "../packages/cli/src/programs.ts";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const OUT = join(ROOT, "build", "vscode");
@@ -29,6 +29,7 @@ console.log("✔ build/vscode");
 
 if (!process.argv.includes("--no-package")) {
   const vsix = join(ROOT, "build", "apiward-vscode.vsix");
-  execFileSync(program("npx"), ["--yes", "--ignore-scripts", VSCE, "package", "--no-dependencies", "--out", vsix], { cwd: OUT, stdio: ["ignore", "ignore", "inherit"] });
+  const [npx, first] = npmCommand("npx");
+  execFileSync(npx, [...first, "--yes", "--ignore-scripts", VSCE, "package", "--no-dependencies", "--out", vsix], { cwd: OUT, stdio: ["ignore", "ignore", "inherit"] });
   console.log(`✔ build/apiward-vscode.vsix: ${(statSync(vsix).size / 1024).toFixed(0)} KB`);
 }
