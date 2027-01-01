@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
-import { readFile } from "node:fs/promises";
 import { describe, it } from "node:test";
-import { check, HostError, MemoryHost, type Host } from "@apiward/engine";
+import { check, MemoryHost } from "@apiward/engine";
 import { openapiPack } from "../src/index.ts";
+import { fileHost } from "../../engine/test/file-host.ts";
 
 /**
  * Conformance (FR-SC): the OpenAPI Initiative's own schema test documents, the
@@ -13,17 +13,6 @@ import { openapiPack } from "../src/index.ts";
 
 const OAI = new URL("../../../vendor/oai-tests/", import.meta.url);
 const FIXTURES = new URL("./fixtures/conformance/", import.meta.url).href;
-
-const fileHost: Host = {
-  async readText(uri) {
-    try {
-      return await readFile(new URL(uri), "utf8");
-    } catch (err) {
-      const code = (err as NodeJS.ErrnoException).code;
-      throw new HostError(code === "ENOENT" ? "not-found" : "io", uri);
-    }
-  },
-};
 
 async function issuesOf(uri: string) {
   const result = await check([{ id: "t", entry: uri }], { host: fileHost, packs: [openapiPack] });

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { MemoryHost, type ApiAccess } from "@apiward/engine";
@@ -9,7 +9,7 @@ import { accessText, compareAccess } from "../src/access.ts";
 import { describeUploads } from "../src/mock/description.ts";
 import { describeService } from "../src/serve/description.ts";
 import { quick } from "./slow-input.ts";
-import { folder, MAIN } from "./folder.ts";
+import { folder, runIn } from "./folder.ts";
 
 const { dir, run } = folder();
 
@@ -153,8 +153,8 @@ describe("apiward access", () => {
   });
 
   it("doesn't take what git can't know for new, and says which APIs are gone", () => {
-    const root = mkdtempSync(join(dir, "refs-"));
-    const at = (...args: string[]) => spawnSync(process.execPath, [MAIN, ...args], { cwd: root, encoding: "utf8", env: { ...process.env, NO_COLOR: "1" } });
+    const root = folder().dir;
+    const at = (...args: string[]) => runIn(root, args);
     const git = (...args: string[]) => assert.equal(spawnSync("git", args, { cwd: root }).status, 0, args.join(" "));
     const orders = (security: unknown) => writeFileSync(join(root, "orders.json"), JSON.stringify({ get: { security, responses } }));
     writeFileSync(join(root, ".apiward.yaml"), "apis:\n  shop: { entry: shop.json }\n  old: { entry: old.json }\n");
@@ -169,9 +169,9 @@ describe("apiward access", () => {
     git("commit", "-qm", "base");
     orders([]);
     writeFileSync(join(root, ".apiward.yaml"), "apis:\n  shop: { entry: shop.json }\n");
-    const { status, stdout } = at("access", "--base", "HEAD");
-    assert.equal(status, 3, stdout);
-    assert.match(stdout, /✖ can't be compared with HEAD: orders\.json is ignored by git, so nobody can say what it had\n\nold: was in HEAD, and isn't in the config any more\n$/);
+    const { status, out } = at("access", "--base", "HEAD");
+    assert.equal(status, 3, out);
+    assert.match(out, /✖ can't be compared with HEAD: orders\.json is ignored by git, so nobody can say what it had\n\nold: was in HEAD, and isn't in the config any more\n$/);
   });
 
   it("names the API that a new version is compared with", () => {

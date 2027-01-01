@@ -2,23 +2,13 @@
 // (bench/schemas.json) run when fetched with `node packages/format-graphql/bench/fetch-schemas.ts`.
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
-import { readFile } from "node:fs/promises";
 import { describe, it } from "node:test";
-import { check, classify, HostError, type Host } from "@apiward/engine";
+import { check, classify } from "@apiward/engine";
 import { GRAPHQL_CHANGE_KINDS, graphqlPack, parseGraphql } from "../src/index.ts";
+import { fileHost } from "../../engine/test/file-host.ts";
 
 const VENDOR = new URL("../../../vendor/", import.meta.url);
 const BENCH = new URL("../bench/", import.meta.url);
-
-const fileHost: Host = {
-  async readText(uri) {
-    try {
-      return await readFile(new URL(uri), "utf8");
-    } catch {
-      throw new HostError("not-found", uri);
-    }
-  },
-};
 
 describe("graphql corpus: vendored schemas", () => {
   it("parses every construct of the graphql-js kitchen sink", () => {

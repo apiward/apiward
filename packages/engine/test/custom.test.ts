@@ -1,24 +1,15 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { describe, it } from "node:test";
-import { check, HostError, positionAt, type Host } from "../src/index.ts";
+import { check, positionAt, type Host } from "../src/index.ts";
 import { parseYaml } from "../src/syntax/yaml/index.ts";
 import SLOW from "./fixtures/slow-patterns.json" with { type: "json" };
 import { compileRules, runRuleTests, tier3Warnings, validateTier3Definition } from "../src/custom/index.ts";
 import { isNamespace, openapiPack } from "../../format-openapi/src/index.ts";
 import { cpuTime, within } from "./cpu-time.ts";
+import { fileHost } from "./file-host.ts";
 
 const DIR = new URL("./fixtures/custom/", import.meta.url).href;
-const fileHost: Host = {
-  async readText(uri) {
-    try {
-      return await readFile(new URL(uri), "utf8");
-    } catch {
-      throw new HostError("not-found", uri);
-    }
-  },
-};
-
 function compile(rules: Record<string, unknown>) {
   const res = compileRules(rules, { baseUri: DIR, formats: ["openapi"] });
   assert.deepEqual(res.errors.map((e) => e.message), [], "no compile errors");

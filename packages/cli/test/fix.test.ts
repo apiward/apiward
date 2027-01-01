@@ -1,17 +1,14 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { after, describe, it } from "node:test";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { describe, it } from "node:test";
+import { pathToFileURL } from "node:url";
 import { check, fixAll, MemoryHost } from "@apiward/engine";
 import { openapiPack } from "@apiward/format-openapi";
 import { writeFixed } from "../src/fix.ts";
+import { folder, runIn } from "./folder.ts";
 
-const MAIN = fileURLToPath(new URL("../src/main.ts", import.meta.url));
-const temp = realpathSync(mkdtempSync(join(tmpdir(), "apiward-fix-")));
-after(() => rmSync(temp, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
+const temp = folder().dir;
 let n = 0;
 function project(files: Record<string, string>) {
   const dir = join(temp, String(n++));
@@ -21,7 +18,7 @@ function project(files: Record<string, string>) {
   }
   return {
     dir,
-    run: (...args: string[]) => spawnSync(process.execPath, [MAIN, ...args], { cwd: dir, encoding: "utf8", env: { ...process.env, NO_COLOR: "1" } }),
+    run: (...args: string[]) => runIn(dir, args),
     read: (name: string) => readFileSync(join(dir, name), "utf8"),
   };
 }
@@ -33,11 +30,11 @@ describe("check --fix", () => {
   it("corrects mistakes, also those a correction reveals, and keeps the rest of the file", () => {
     const p = project({ "api.yaml": spec('sumary: Pets # list\nresponsse: # all\n  "200": { descripton: OK }') });
     const r = p.run("check", "api.yaml", "--fix");
-    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.equal(r.status, 0, r.out + r.err);
     assert.equal(p.read("api.yaml"), spec('summary: Pets # list\nresponses: # all\n  "200": { description: OK }'));
-    assert.match(r.stdout, /^fixed {2}api\.yaml:6 {2}Rename to "summary" {2}\(oas3\.0\/schema-valid\)$/m);
-    assert.match(r.stdout, /✔ Fixed 3 problems in 1 file/);
-    assert.match(p.run("check", "api.yaml", "--fix").stdout, /Nothing to fix automatically/);
+    assert.match(r.out, /^fixed {2}api\.yaml:6 {2}Rename to "summary" {2}\(oas3\.0\/schema-valid\)$/m);
+    assert.match(r.out, /✔ Fixed 3 problems in 1 file/);
+    assert.match(p.run("check", "api.yaml", "--fix").out, /Nothing to fix automatically/);
   });
 
   it("corrects what a named file refers to, also with a config in another folder", () => {
@@ -47,7 +44,7 @@ describe("check --fix", () => {
       "conf/strict.yaml": "extends: []\napis:\n  other: { entry: other.yaml }\n",
     });
     const r = p.run("check", "api.yaml", "--fix", "--config", "conf/strict.yaml");
-    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.equal(r.status, 0, r.out + r.err);
     assert.equal(p.read("schemas/pet.yaml"), "type: object\ndescription: A pet\n");
   });
 
@@ -56,7 +53,7 @@ describe("check --fix", () => {
     const p = project({ "api.yaml": text });
     const r = p.run("check", "api.yaml", "--fix", "--dry-run");
     assert.equal(r.status, 1);
-    assert.match(r.stdout, /would fix {2}api\.yaml:6[^]*Would fix 1 problem in 1 file; nothing was written[^]*"sumary" is not allowed/);
+    assert.match(r.out, /would fix {2}api\.yaml:6[^]*Would fix 1 problem in 1 file; nothing was written[^]*"sumary" is not allowed/);
     assert.equal(p.read("api.yaml"), text);
     assert.equal(p.run("check", "api.yaml", "--dry-run").status, 3);
   });
@@ -64,8 +61,8 @@ describe("check --fix", () => {
   it("keeps a JSON report clean", () => {
     const p = project({ "api.yaml": spec(`sumary: Pets\n${OK}`) });
     const r = p.run("check", "api.yaml", "--fix", "--format", "json", "--no-recommended");
-    assert.deepEqual(JSON.parse(r.stdout).issues, []);
-    assert.match(r.stderr, /fixed {2}api\.yaml:6/);
+    assert.deepEqual(JSON.parse(r.out).issues, []);
+    assert.match(r.err, /fixed {2}api\.yaml:6/);
   });
 
   it("keeps a byte order mark and Windows line endings", () => {
@@ -83,11 +80,11 @@ describe("check --fix", () => {
       "in/shared.yaml": shared,
       "out.yaml": "Dog: { descripton: Outside }\n",
     });
-    const r = spawnSync(process.execPath, [MAIN, "check", "--fix"], { cwd: join(p.dir, "in"), encoding: "utf8" });
-    assert.match(r.stdout, /Fixed 1 problem in 1 file/, r.stdout + r.stderr);
+    const r = runIn(join(p.dir, "in"), ["check", "--fix"]);
+    assert.match(r.out, /Fixed 1 problem in 1 file/, r.out + r.err);
     assert.equal(p.read("in/shared.yaml"), shared.replace("descripton: A pet", "description: A pet"));
     assert.equal(p.read("out.yaml"), "Dog: { descripton: Outside }\n");
-    assert.match(r.stderr, /out\.yaml has problems that could be fixed, but it is outside the project/);
+    assert.match(r.err, /out\.yaml has problems that could be fixed, but it is outside the project/);
   });
 
   it("doesn't overwrite a file that changed meanwhile", async () => {

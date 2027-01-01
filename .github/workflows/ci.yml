@@ -64,7 +64,7 @@ jobs:
           node-version: ${{ matrix.on.node }}
           cache: npm
       - run: npm ci
-      - run: node scripts/test-part.ts ${{ matrix.part }}/3
+      - run: node scripts/test.ts ${{ matrix.part }}/3
 
   # The rules of main ask for the next two by name. They pass only if all parts did: also after a part that was
   # cancelled or skipped, because GitHub takes a required check that is skipped for one that passed
