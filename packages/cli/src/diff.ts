@@ -57,7 +57,7 @@ export class GitRevisionHost implements Host {
       const [top = "", prefix = ""] = execFileSync(program("git"), ["rev-parse", "--show-toplevel", "--show-prefix"], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).split("\n");
       const here = `${cwd.split(sep).join("/")}/`;
       this.repoRoot = here.endsWith(`/${prefix}`) ? here.slice(0, here.length - prefix.length - 1).split("/").join(sep) || sep : top;
-      this.commit = execFileSync(program("git"), ["rev-parse", "--verify", "--quiet", `${rev}^{commit}`], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+      this.commit = execFileSync(program("git"), ["rev-parse", "--verify", "--quiet", "--end-of-options", `${rev}^{commit}`], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
     } catch {
       throw new Error(`"${rev}" is not a git revision here (is this a git repository, and has the ref been fetched?)`);
     }
@@ -84,7 +84,7 @@ export class GitRevisionHost implements Host {
       if (err instanceof HostError) throw err;
     }
     try {
-      return (await execFileAsync("git", ["show", `${this.commit}:${rel}`], { cwd: this.repoRoot, encoding: "utf8", maxBuffer: 512 * 1024 * 1024 })).stdout;
+      return (await execFileAsync(program("git"), ["show", `${this.commit}:${rel}`], { cwd: this.repoRoot, encoding: "utf8", maxBuffer: 512 * 1024 * 1024 })).stdout;
     } catch {
       throw new HostError("not-found", uri);
     }
@@ -106,9 +106,9 @@ export class GitRevisionHost implements Host {
       if (found === undefined) [here, left] = [place, rest];
       else if (!found.isLink) {
         const cwd = join(this.repoRoot, place);
-        const { stdout } = await execFileAsync("git", ["show", `${found.hash}:${rest.join("/")}`], { cwd, encoding: "utf8", maxBuffer: 512 * 1024 * 1024 }).catch(() => ({ stdout: undefined }));
+        const { stdout } = await execFileAsync(program("git"), ["show", `${found.hash}:${rest.join("/")}`], { cwd, encoding: "utf8", maxBuffer: 512 * 1024 * 1024 }).catch(() => ({ stdout: undefined }));
         // The commit of a submodule isn't always fetched
-        if (stdout === undefined && !(await execFileAsync("git", ["cat-file", "-e", `${found.hash}^{commit}`], { cwd }).then(() => true, () => false))) this.unknown.set(path, `is in the submodule ${place}, whose commit ${found.hash.slice(0, 7)} isn't fetched here`);
+        if (stdout === undefined && !(await execFileAsync(program("git"), ["cat-file", "-e", `${found.hash}^{commit}`], { cwd }).then(() => true, () => false))) this.unknown.set(path, `is in the submodule ${place}, whose commit ${found.hash.slice(0, 7)} isn't fetched here`);
         return stdout;
       } else {
         const to = posix.join(here, (await this.files.read(found.hash)) ?? "");

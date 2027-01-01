@@ -9,7 +9,8 @@ import { win32 } from "node:path";
 export function program(name: string, platform: string = process.platform, env: NodeJS.ProcessEnv = process.env): string {
   if (platform !== "win32") return name;
   const system = win32.join(env["SystemRoot"] ?? "C:\\Windows", "System32");
-  for (const entry of (env["PATH"] ?? env["Path"] ?? "").split(";")) {
+  // A folder in quotes can have a ";" in its name
+  for (const entry of (env["PATH"] ?? env["Path"] ?? "").match(/(?:"[^"]*"|[^;"])+/g) ?? []) {
     const folder = entry.replaceAll('"', "").trim();
     // "." or "bin" would be in the folder that it runs in, and "\bin" or "C:bin" on the drive of it
     if (!/^(?:[a-z]:[\\/]|[\\/]{2})/i.test(folder)) continue;
