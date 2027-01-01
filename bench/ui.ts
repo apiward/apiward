@@ -34,8 +34,8 @@ interface Measured {
   readonly nodes: number;
 }
 
-/** Runs in the page. Reading a size makes the browser do its layout, so that it counts. */
-const MEASURE = `(async () => {
+/** Runs in the page, until the description is shown. Reading a size makes the browser do its layout, so that it counts. */
+const SHOW = `
   const docs = document.querySelector("apiward-docs");
   const start = performance.now();
   const { detail } = await new Promise((done, fail) => {
@@ -47,6 +47,8 @@ const MEASURE = `(async () => {
   const drawn = () => root.querySelector(".page").getBoundingClientRect().height + root.querySelector(".nav").scrollHeight + root.querySelector(".article").scrollHeight;
   drawn();
   const ready = performance.now() - start;
+`;
+const MEASURE = `(async () => {${SHOW}
   const rest = () => new Promise((r) => setTimeout(r, 5));
   // Each twice, and the faster one counts: what is slow is slow both times, and a pause of the computer isn't
   const open = [], find = [];
@@ -101,16 +103,27 @@ const say = (value: number, budget: number) => {
   if (value > budget) over = true;
   return `${Math.round(value)} ms${value > budget ? ` ✖ (budget ${budget})` : ""}`;
 };
+/** A page of its own each time, and nothing from the last one. */
+const open = async (name: string) => {
+  await chrome.page("Page.navigate", { url: "about:blank" });
+  await chrome.page("Page.navigate", { url: `${origin}/page-${name}` });
+  for (let i = 0; i < 200 && !(await chrome.evaluate<boolean>("globalThis.customElements?.get('apiward-docs') !== undefined")); i++) await new Promise((r) => setTimeout(r, 50));
+};
 try {
+  await chrome.page("Network.enable", {});
+  await chrome.page("Network.setCacheDisabled", { cacheDisabled: true });
   process.stdout.write(`Script: ${kb} kB compressed (budget ${MOST_KB})\n\n| description | operations | processor | shown after | open an operation (median, 95%) | find, for each letter (95%) | find inside operations (first, later) | elements |\n|---|---:|---|---:|---:|---:|---:|---:|\n`);
   for (const name of ["stripe", "github"]) {
     if (!existsSync(join(SPECS, `${name}.json`))) throw new Error(`missing ${name}.json; run "npm run bench:fetch" first`);
     for (const speed of ["fast", "slow"] as const) {
       await chrome.page("Emulation.setDeviceMetricsOverride", speed === "fast" ? { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false } : { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
       await chrome.page("Emulation.setCPUThrottlingRate", { rate: speed === "fast" ? 1 : 4 });
-      await chrome.page("Page.navigate", { url: `${origin}/page-${name}` });
-      for (let i = 0; i < 200 && !(await chrome.evaluate<boolean>("customElements.get('apiward-docs') !== undefined")); i++) await new Promise((r) => setTimeout(r, 50));
-      const m = await chrome.evaluate<Measured>(MEASURE);
+      // This twice too: the first page also waits for a browser that has just started
+      await open(name);
+      const first = await chrome.evaluate<number>(`(async () => {${SHOW} return ready; })()`);
+      await open(name);
+      const again = await chrome.evaluate<Measured>(MEASURE);
+      const m = { ...again, ready: Math.min(first, again.ready) };
       const b = BUDGET[speed];
       if (m.nodes > MOST_NODES) over = true;
       process.stdout.write(`| ${name} | ${m.operations} | ${speed === "fast" ? "this one" : "4 times slower, phone size"} | ${say(m.ready, b.ready)} | ${Math.round(at(m.open, 0.5))} ms, ${say(at(m.open, 0.95), b.open)} | ${say(at(m.find, 0.95), b.find)} | ${say(m.inside[0] ?? 0, b.first)}, ${say(Math.max(...m.inside.slice(1)), b.inside)} | ${m.nodes}${m.nodes > MOST_NODES ? ` ✖ (budget ${MOST_NODES})` : ""} |\n`);
