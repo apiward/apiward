@@ -13,10 +13,11 @@ import { quick } from "./slow-input.ts";
 const MAIN = fileURLToPath(new URL("../src/main.ts", import.meta.url));
 const dir = mkdtempSync(join(tmpdir(), "apiward-names-"));
 after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
-const run = (...args: string[]) => {
-  const r = spawnSync(process.execPath, [MAIN, "names", ...args], { cwd: dir, encoding: "utf8", env: { ...process.env, NO_COLOR: "1" } });
+const cli = (...args: string[]) => {
+  const r = spawnSync(process.execPath, [MAIN, ...args], { cwd: dir, encoding: "utf8", env: { ...process.env, NO_COLOR: "1" } });
   return { status: r.status, out: r.stdout, err: r.stderr };
 };
+const run = (...args: string[]) => cli("dictionary", ...args);
 
 /** An API with these properties, and more parts if needed. */
 const api = (properties: object, more: object = {}) => ({ openapi: "3.1.0", info: { title: "A", version: "1" }, paths: {}, components: { schemas: { T: { type: "object", properties }, ...((more as any).schemas ?? {}) } }, ...((more as any).paths ? { paths: (more as any).paths } : {}) });
@@ -173,7 +174,7 @@ describe("names of several APIs", () => {
   });
 });
 
-describe("apiward names", () => {
+describe("apiward dictionary", () => {
   writeFileSync(join(dir, "a.json"), JSON.stringify(api({ customerId: { type: "string" }, status: { type: "string" } })));
   writeFileSync(join(dir, "b.json"), JSON.stringify(api({ customerId: { type: "integer" }, status: { type: "integer" } })));
   writeFileSync(join(dir, "c.graphql"), "type Query { a: String }\n");
@@ -185,7 +186,7 @@ describe("apiward names", () => {
     assert.match(files.out, /^✖ customerId: another type in another API\n    integer: b\.json\n      b\.json#\/components\/schemas\/T\/properties\/customerId\n    string: a\.json\n/);
     assert.match(files.out, /\n2 APIs share 2 names: 2 differences\n$/);
 
-    config("names: { mayDiffer: { status: each has its own, customer_id: until version 2, other: x } }\n");
+    config("dictionary: { mayDiffer: { status: each has its own, customer_id: until version 2, other: x } }\n");
     const project = run();
     assert.equal(project.status, 0, project.out + project.err);
     assert.match(project.out, /· customerId may differ: until version 2\n· status may differ: each has its own\n/);
@@ -200,7 +201,16 @@ describe("apiward names", () => {
   it("says what it can't compare", () => {
     assert.match(run("a.json", "c.graphql").out, /c\.graphql: only the names of OpenAPI[\s\S]*Nothing to compare/);
     assert.equal(run("a.json", "none.json").status, 3);
-    config("names: { mayDiffer: { status: '' } }\n");
+    config("dictionary: { mayDiffer: { status: '' } }\n");
     assert.equal(run().status, 3);
+  });
+
+  it("still has its old name, with a note", () => {
+    config("names: { mayDiffer: { status: a, customerId: b } }\ndictionary: { mayDiffer: { customerId: c } }\n");
+    const old = cli("names");
+    assert.deepEqual([old.status, old.err.split("\n").length], [0, 3], old.err);
+    assert.match(old.err, /"apiward names" is now "apiward dictionary"[^]*names is now dictionary/);
+    assert.match(old.out, /customerId may differ: c\n· status may differ: a/);
+    assert.match(cli("names", "--help").out, /^apiward dictionary:/);
   });
 });

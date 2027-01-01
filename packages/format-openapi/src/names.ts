@@ -1,4 +1,4 @@
-/** The properties and parameters of an API with their types, for `apiward names`. */
+/** The properties and parameters of an API with their types, for `apiward dictionary`. */
 import { encodePointer, get, isArray, isObject, isString, keysTo, type ApiGraph, type ApiNames, type Document, type NamedValue, type Node, type PointerSegment, type Step, type Target } from "@apiward/engine";
 import { isMappedFile, isUnchecked, splitRef } from "./assemble.ts";
 import type { Family } from "./types.ts";

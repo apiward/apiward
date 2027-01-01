@@ -80,6 +80,11 @@ async function main(argv: string[]): Promise<number> {
     return values.help || command === "help" ? 0 : 3;
   }
 
+  // What 0.68 called it
+  if (command === "names") {
+    process.stderr.write('"apiward names" is now "apiward dictionary"; the old name works until the next major version\n');
+    return runDictionary(rest, values);
+  }
   switch (command) {
     case "check":
       return runCheck(rest, values);
@@ -95,8 +100,8 @@ async function main(argv: string[]): Promise<number> {
       return runDrift(rest, values);
     case "access":
       return runAccess(rest, values);
-    case "names":
-      return runNames(rest, values);
+    case "dictionary":
+      return runDictionary(rest, values);
     case "cases":
       return runCases(rest, values);
     case "verify":
@@ -694,12 +699,13 @@ async function runAccess(files: string[], opts: CheckFlags): Promise<number> {
 }
 
 /** Names that mean something else in another API. */
-async function runNames(files: string[], opts: CheckFlags): Promise<number> {
-  const format = formatOf(opts, "names", ["text", "json"]);
+async function runDictionary(files: string[], opts: CheckFlags): Promise<number> {
+  const format = formatOf(opts, "dictionary", ["text", "json"]);
   if (files.length > 0 && opts.api !== undefined) throw new UsageError("--api selects APIs from .apiward.yaml; don't combine it with file arguments");
   const apis = await namedApis(files, opts);
   // As in `check`, files only use a config that is named too
   const config = files.length > 0 && opts.config === undefined ? undefined : await loadProject(opts);
+  if (config?.usesNames) process.stderr.write("In .apiward.yaml, names is now dictionary; the old name works until the next major version\n");
   const { namesText, readNames } = await import("./names.ts");
   const report = await readNames(apis, packs, host, config);
   // As in readNames: it takes all APIs to tell

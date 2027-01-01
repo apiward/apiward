@@ -208,7 +208,7 @@ export const COMMANDS: Readonly<Record<string, CommandHelp>> = {
     exit: "0 listed · 3 tool, input or config error",
     guide: "access",
   },
-  names: {
+  dictionary: {
     takes: "[files...]",
     short: "Names that have another type or spelling in another API",
     about: "Compares the properties and parameters of the project's APIs with each other. It reports a name that is a\nnumber in one API and a text in another, or customerId here and customer_id there. Differences that a client\ndoesn't notice don't count, such as null or a missing format. .apiward.yaml can say which names may differ.",
@@ -218,9 +218,9 @@ export const COMMANDS: Readonly<Record<string, CommandHelp>> = {
       TO_FILE,
       CONFIG,
     ],
-    examples: [["apiward names", "The project's APIs"], ["apiward names orders.yaml customers.yaml", "Two files"]],
+    examples: [["apiward dictionary", "The project's APIs"], ["apiward dictionary orders.yaml customers.yaml", "Two files"]],
     exit: "0 no differences · 1 names differ · 3 tool, input or config error",
-    guide: "names",
+    guide: "dictionary",
   },
   cases: {
     takes: "[files...]",
@@ -356,6 +356,8 @@ function columns(rows: readonly (readonly [string, string])[]): string {
 export function commandIn(words: readonly string[]): string | undefined {
   const [first, second] = words;
   if (first === undefined) return undefined;
+  // What 0.68 called it
+  if (first === "names") return "dictionary";
   const names = Object.keys(COMMANDS);
   return names.find((n) => n === `${first} ${second}`) ?? names.find((n) => n === first) ?? names.find((n) => n.startsWith(`${first} `));
 }

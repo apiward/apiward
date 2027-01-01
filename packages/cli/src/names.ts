@@ -1,4 +1,4 @@
-/** `apiward names`: names that mean one thing in an API and something else in another. */
+/** `apiward dictionary`: names that mean one thing in an API and something else in another. */
 import { visible, type ApiConfig, type ApiSpec, type FormatPack, type Host, type NamedValue } from "@apiward/engine";
 import { pickPack } from "./diff.ts";
 
@@ -188,7 +188,7 @@ export function namesText({ apis, shared, differences, unused }: NamesReport, pa
   for (const { name, reason } of allowed) lines.push(`· ${name} may differ: ${reason}`);
   if (allowed.length > 0) lines.push("");
   for (const { api, note, failed } of apis) if (note !== undefined) lines.push(`${failed === true ? "✖ " : ""}${api}: ${note}`);
-  for (const name of unused) lines.push(`${name} doesn't differ, so names.mayDiffer doesn't need it`);
+  for (const name of unused) lines.push(`${name} doesn't differ, so mayDiffer doesn't need it`);
   const read = apis.filter((a) => a.names !== undefined).length;
   const wrong = differences.length - allowed.length;
   lines.push(read < 2 ? "Nothing to compare: it takes at least two APIs" : `${read} APIs share ${shared} name${shared === 1 ? "" : "s"}: ${wrong === 0 ? "no differences" : `${wrong} difference${wrong === 1 ? "" : "s"}`}${allowed.length > 0 ? `, and ${allowed.length} allowed` : ""}`);

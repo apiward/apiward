@@ -15,6 +15,7 @@ import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { guidePages } from "./guides.ts";
 import { manualPages } from "./manual.ts";
+import { forwardTo, MOVED } from "./page.ts";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const OUT = join(ROOT, "build", "site");
@@ -109,6 +110,7 @@ mkdirSync(join(OUT, "manual"));
 for (const [name, html] of manualPages(`../${folder}/manual.css`, version)) writeFileSync(join(OUT, "manual", name), html);
 mkdirSync(join(OUT, "guides"));
 for (const [name, html] of guidePages(`../${folder}/`, version)) writeFileSync(join(OUT, "guides", name), html);
+for (const [old, now] of MOVED) for (const part of ["manual", "guides"]) writeFileSync(join(OUT, part, old), forwardTo(now));
 writeFileSync(join(OUT, ".nojekyll"), "");
 cpSync(join(ROOT, "LICENSE"), join(OUT, "LICENSE.txt"));
 

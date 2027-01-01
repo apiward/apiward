@@ -1,9 +1,9 @@
 # Names that all APIs share
 
-When one API has `customerId` as a number and another as a text, everybody who uses both needs code to translate. `apiward names` finds such names in your project:
+When one API has `customerId` as a number and another as a text, everybody who uses both needs code to translate. `apiward dictionary` finds such names in your project:
 
 ```bash
-npx apiward names
+npx apiward dictionary
 ```
 
 ```text
@@ -22,7 +22,7 @@ npx apiward names
 3 APIs share 41 names: 2 differences
 ```
 
-What most of the APIs have comes first. It takes no settings, only an [`.apiward.yaml`](configuration.md) with more than one API. Without one, name the files: `npx apiward names orders.yaml support.yaml`.
+What most of the APIs have comes first. It takes no settings, only an [`.apiward.yaml`](configuration.md) with more than one API. Without one, name the files: `npx apiward dictionary orders.yaml support.yaml`.
 
 ## What counts
 
@@ -42,7 +42,7 @@ It compares the properties of all schemas, and the parameters in paths, queries 
 `status` can be the state of an order in one API and an HTTP status in another. Say so in `.apiward.yaml`, with the reason:
 
 ```yaml
-names:
+dictionary:
   mayDiffer:
     status: The state of an order, and the HTTP status in errors
     id: Each kind of resource has its own
@@ -57,3 +57,5 @@ The exit code is `1` if names differ that may not, and `3` if a file can't be re
 A tool can compare names and types, but not whether two teams mean the same by a word. For the style of names in each API, [write a rule](rules.md) with the function `casing`.
 
 GraphQL schemas aren't compared so far.
+
+In 0.68, the command was `apiward names`, and the field of `.apiward.yaml` was `names`. Both still work until the next major version.
