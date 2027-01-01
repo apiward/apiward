@@ -1,0 +1,360 @@
+# yaml-language-server: $schema=https://cdn.jsdelivr.net/npm/apiward/schema/dictionary-v1.json
+# The names that our own services use, each with one meaning and one type. Made with "apiward dictionary write",
+# which only adds names that are new: change here whatever you like.
+# All fields: https://apiward.github.io/apiward/guides/dictionary.html#register-the-names
+
+flag:
+  - any: ["(Str|Obj|Arr|Tmp)$", "^(str|obj|tmp)[A-Z]"]
+    message: Leave the technical type out of the name
+    flags: [nameStr, tmpFile]
+    passes: [string, object]
+  - pattern: "[_-]"
+    message: Our names are in camelCase
+
+terms:
+  acceptBreaking:
+    means: "The reason for intended breaking changes. They then don't fail the check, if the config has `acceptBreaking: true` in its gate"
+    schema: { type: [boolean, string] }
+  accepted:
+    means: "What was accepted, by a waiver or a reason: how many there are, or for one of them, who accepted it and why"
+    schema: { type: [integer, object] }
+  added:
+    means: "Rules that are new or were turned on"
+    schema: { type: array }
+  advice:
+    means: "What to do about it"
+    schema: { type: array }
+  after:
+    means: "The value or the state after the change. In a query: where the page starts, which is `next` of the page before"
+    schema: { type: [object, string] }
+  api:
+    means: "Name of an API, as in .apiward.yaml"
+    schema: { type: [object, string] }
+  apis:
+    means: "The APIs that this is about, or how many there are"
+    schema: { type: [array, integer] }
+  backend:
+    means: "The description of the backend"
+    schema: { type: [object, string] }
+  backendPrefix:
+    means: "What only the backend has in front of the paths, such as `/api/v1`. Found by comparing them, if left out"
+    schema: { type: string }
+  base:
+    means: "An earlier version of the same description, such as the last release"
+    schema: { type: [object, string] }
+  before:
+    means: "The value or the state before the change"
+    schema: { type: [object, string] }
+  breaking:
+    means: "How many breaking changes there are"
+    schema: { type: integer }
+  by:
+    means: "What accepts it"
+    schema: { type: string }
+  category:
+    means: "What it is about"
+    schema: { type: string }
+  changes:
+    means: "All changes, the worst first"
+    schema: { type: array }
+  changesForClients:
+    means: "What differs for clients. There should be nothing"
+    schema: { type: array }
+  check:
+    means: "The result of checking the rules"
+    schema: { type: object }
+  class:
+    means: "What it means for clients"
+    schema: { type: string }
+  code:
+    means: "The reason for a problem, for programs. Later versions can have more"
+    schema: { type: string }
+  column:
+    means: "Column, from 1"
+    schema: { type: integer }
+  context:
+    means: "The severity context, such as dev or ci"
+    schema: { type: string }
+  detail:
+    means: "What is wrong with this request and what to do, for people"
+    schema: { type: string }
+  details:
+    means: "The old and the new value, for programs. Only for the kinds of changes that the documentation lists, and not if the values are very large"
+    schema: { type: object }
+  diff:
+    means: "Null when the request had no `base`"
+    schema: { type: object }
+  differences:
+    means: "Differences in the operations that both have"
+    schema: { type: array }
+  docs:
+    means: "Where to read more"
+    schema: { type: string }
+  engine:
+    means: "Version of Apiward"
+    schema: { type: string }
+  entry:
+    means: "The file to start from. Needed only if several files are API descriptions that don't refer to each other"
+    schema: { type: string }
+  errors:
+    means: "How many errors there are"
+    schema: { type: integer }
+  expired:
+    means: "Set when the waivers file accepted the change, but only until a day that is over"
+    schema: { type: object }
+  expires:
+    means: "When it is deleted, unless it is uploaded again"
+    schema: { type: string, format: date-time }
+  failed:
+    means: "What did not pass, or how many of them"
+    schema: { type: [array, integer] }
+  failing:
+    means: "Breaking changes that aren't accepted"
+    schema: { type: integer }
+  fails:
+    means: "Whether it makes the whole check fail"
+    schema: { type: boolean }
+  field:
+    means: "The field of a request or a description that this is about"
+    schema: { type: string }
+  file:
+    means: "The file, by its name in the request"
+    schema: { type: string }
+  files:
+    means: "The text of each file, by its path in the folder of the rules. Waivers and baselines that are left out are those of the service"
+    schema: { type: object }
+  format:
+    means: "The kind of description: openapi or graphql"
+    schema: { type: string }
+  formats:
+    means: "Formats that it is for; all of them if missing"
+    schema: { type: array }
+  from:
+    means: "The version that it starts from"
+    schema: { type: string }
+  gate:
+    means: "What decided, from `gate` in the config. Null without one"
+    schema: { type: object }
+  gateway:
+    means: "The description that the gateway publishes"
+    schema: { type: [object, string] }
+  gatewayPrefix:
+    means: "What the gateway puts in front of the paths, such as `/shop`. Found by comparing them, if left out. Other paths are then left out"
+    schema: { type: string }
+  howToFix:
+    means: "What to do about it"
+    schema: { type: string }
+  id:
+    means: "ID of a rule, such as apiward/dictionary"
+    schema: { type: string }
+  infos:
+    means: "How many suggestions there are"
+    schema: { type: integer }
+  instead:
+    means: "How to reach the same goal without breaking clients"
+    schema: { type: string }
+  issues:
+    means: "What was found, by place"
+    schema: { type: array }
+  items:
+    means: "What a request or an answer has several of, in its order"
+    schema: { type: array }
+  kind:
+    means: "Kind of change, as in the reference"
+    schema: { type: string }
+  kong:
+    means: "What the answer says about Kong, or the plugin files that go with a description"
+    schema: { type: [object, string] }
+  limit:
+    means: "How many rules to answer with at most"
+    schema: { type: integer }
+  line:
+    means: "Line, from 1"
+    schema: { type: integer }
+  loadedAt:
+    means: "When they were loaded"
+    schema: { type: string, format: date-time }
+  mandatory:
+    means: "The rules that have to pass, and what was found with them"
+    schema: { type: [array, object] }
+  message:
+    means: "What is wrong, in one sentence"
+    schema: { type: string }
+  mistakes:
+    means: "Mistakes in the newest rule files. While there are any, the rules from before are used"
+    schema: { type: array }
+  name:
+    means: "Name of what this is about, such as an API or a rule set"
+    schema: { type: string }
+  newErrors:
+    means: "Errors that come from the stricter rules of the new version"
+    schema: { type: array }
+  newIssueCount:
+    means: "Places that only the changed rules find"
+    schema: { type: integer }
+  newIssues:
+    means: "The first 100 places that only the changed rules find"
+    schema: { type: array }
+  newlyFailing:
+    means: "Pass now, and wouldn't with the changed rules"
+    schema: { type: integer }
+  newlyPassing:
+    means: "Fail now, and wouldn't with the changed rules"
+    schema: { type: integer }
+  next:
+    means: "Send it as `after` to get the next rules. Null if there are no more"
+    schema: { type: string }
+  notChecked:
+    means: "What could not be checked: `breaking-changes` when they are mandatory and there is no `base`, and `traffic` when rules of `apiward verify` are mandatory, `access-policy` when the policy has classes for certain APIs and the config has no API with this name, and `kong` when the config names plugin fil…"
+    schema: { type: array }
+  notes:
+    means: "What could not be used of the changed rules"
+    schema: { type: array }
+  notPublished:
+    means: "Operations of the backend that the gateway doesn't publish. They don't make it fail"
+    schema: { type: [array, integer] }
+  "on":
+    means: "The last day on which something was accepted, such as 2027-03-31"
+    schema: { type: string }
+  operation:
+    means: "Method and path, as in its file"
+    schema: { type: string }
+  operations:
+    means: "How many operations there are"
+    schema: { type: integer }
+  outsidePrefix:
+    means: "Paths of the gateway that aren't below the given `gatewayPrefix`, and weren't compared"
+    schema: { type: [array, integer] }
+  pass:
+    means: "Whether nothing mandatory fails. Without a `gate` in the config: whether there are no errors"
+    schema: { type: boolean }
+  passed:
+    means: "How many of them passed"
+    schema: { type: integer }
+  places:
+    means: "The operations that it was accepted for, if the change concerns others too"
+    schema: { type: array }
+  pointer:
+    means: "JSON pointer to the place"
+    schema: { type: string }
+  problem:
+    means: "Why something could not be checked, as RFC 9457 has it. Null if there is a `result`"
+    schema: { type: object }
+  problems:
+    means: "Reasons why something could not be checked"
+    schema: { type: array }
+  reason:
+    means: "The reason that was given"
+    schema: { type: string }
+  reasons:
+    means: "Why it did not pass, in short"
+    schema: { type: array }
+  remarks:
+    means: "What a person should look at"
+    schema: { type: array }
+  removed:
+    means: "Rules that are gone or were turned off"
+    schema: { type: array }
+  report:
+    means: "The same as a text to print: what failed, where, and what to do"
+    schema: { type: string }
+  requireBase:
+    means: "Whether a precheck without a `base` fails"
+    schema: { type: boolean }
+  resources:
+    means: "How many resources it has, of all APIs together"
+    schema: { type: integer }
+  result:
+    means: "What was found for one item. Null if there is a `problem`"
+    schema: { type: [object, string] }
+  results:
+    means: "One result for each item, in the order of the request"
+    schema: { type: array }
+  revision:
+    means: "Changes when the rules do; see GET /v1/rules"
+    schema: { type: string }
+  risky:
+    means: "How many risky changes there are"
+    schema: { type: integer }
+  rule:
+    means: "ID of the rule"
+    schema: { type: string }
+  rules:
+    means: "Rules: those in use, or the text of changed ones in a request"
+    schema: { type: [array, object, string] }
+  ruleset:
+    means: "Name of a rule set"
+    schema: { type: string }
+  rulesets:
+    means: "The rule sets that a request can name"
+    schema: { type: array }
+  safe:
+    means: "How many safe changes there are"
+    schema: { type: integer }
+  security:
+    means: "Differences in how clients log in. They are usually intended, and don't make it fail"
+    schema: { type: array }
+  sessions:
+    means: "The sessions, by name"
+    schema: { type: array }
+  severity:
+    means: "How much a problem matters: error, warn, info or off"
+    schema: { type: [array, object, string] }
+  shared:
+    means: "Operations that both have"
+    schema: { type: integer }
+  source:
+    means: "Where it comes from"
+    schema: { type: string }
+  spec:
+    means: "An API description: its text, or the description itself"
+    schema: { type: [object, string] }
+  specs:
+    means: "The descriptions to try them on"
+    schema: { type: array }
+  status:
+    means: "Whether a service is up, and in a problem the HTTP status"
+  subject:
+    means: "What it is about; used to accept the change in the waivers file"
+    schema: { type: string }
+  summary:
+    means: "How many of each there are"
+    schema: { type: object }
+  text:
+    means: "Text of a description, before and after"
+    schema: { type: object }
+  title:
+    means: "The kind of problem, the same each time"
+    schema: { type: string }
+  to:
+    means: "The version that it leads to"
+    schema: { type: string }
+  unchecked:
+    means: "How many could not be checked"
+    schema: { type: integer }
+  updated:
+    means: "When it was changed last"
+    schema: { type: string, format: date-time }
+  upToDate:
+    means: "False when the newest rule files have a mistake"
+    schema: { type: boolean }
+  urls:
+    means: "Where the mock is: one address for each path that its servers have"
+    schema: { type: array }
+  usedBy:
+    means: "For a change in a part that several operations share: those operations, such as `GET /orders`. `other schemas` stands for uses that aren't in an operation directly"
+    schema: { type: array }
+  version:
+    means: "Version of what has it: Apiward, an API, or the form of an answer"
+  versions:
+    means: "Versions of the format that it is for; all of them if missing"
+    schema: { type: array }
+  warnings:
+    means: "How many warnings there are"
+    schema: { type: integer }
+  why:
+    means: "Why it matters"
+    schema: { type: string }
+  withoutBackend:
+    means: "Operations that the gateway publishes and the backend doesn't have"
+    schema: { type: [array, integer] }
