@@ -1,5 +1,5 @@
 /** `apiward dictionary`: names that mean one thing in an API and something else in another. */
-import { bitsOf, encodePointer, fittingBits, plainName, plainTypes, visible, type ApiConfig, type ApiSpec, type FormatPack, type Host, type NamedValue } from "@apiward/engine";
+import { bitsOf, encodePointer, fittingBits, plainName, plainTypes, styleOf, USUAL_PLACES, visible, type ApiConfig, type ApiSpec, type FormatPack, type Host, type NamedValue } from "@apiward/engine";
 import { pickPack } from "./diff.ts";
 
 export interface Variant {
@@ -78,6 +78,7 @@ function contradicts(uses: readonly Use[]): boolean {
 export function compareNames(all: readonly { readonly api: string; readonly family?: string; readonly names: readonly NamedValue[] }[], mayDiffer: Readonly<Record<string, string>> = {}): Pick<NamesReport, "shared" | "differences" | "unused"> {
   const byName = new Map<string, Use[]>();
   for (const { api, family = api, names } of all) for (const value of names) {
+    if (!USUAL_PLACES.includes(value.in)) continue;
     const key = plainName(value.name);
     const uses = byName.get(key);
     if (uses === undefined) byName.set(key, [{ ...value, api, family }]);
@@ -97,9 +98,8 @@ export function compareNames(all: readonly { readonly api: string; readonly fami
     };
     const typed = uses.filter((u) => u.types !== undefined && u.types.length > 0);
     if (contradicts(typed)) found("type", variantsOf(typed, (u) => plainTypes(u.types).join(" or ")));
-    // A team can write parameters in another way than properties
     for (const where of ["property", "parameter"] as const) {
-      const own = uses.filter((u) => u.in === where);
+      const own = uses.filter((u) => styleOf(u.in) === where);
       if (new Set(own.map((u) => u.name)).size > 1 && new Set(own.map((u) => u.family)).size > 1) found("spelling", variantsOf(own, (u) => u.name));
     }
   }
@@ -163,7 +163,7 @@ export async function collectNames(apis: readonly Pick<ApiSpec, "id" | "entry" |
     }
     const wrong = graph?.diagnostics.find((d) => (d.severity ?? "error") === "error")?.message;
     const lost = wrong ?? (found.lost === undefined ? undefined : `${JSON.stringify(found.lost.slice(0, 200))} leads nowhere`);
-    about.push({ api, names: new Set(found.names.map((n) => n.name)).size, ...(lost !== undefined ? { note: `only a part of it could be read: ${lost}`, failed: true as const } : found.remote !== undefined ? { note: `${found.remote} reference${found.remote === 1 ? "" : "s"} to other servers not compared, as Apiward doesn't fetch them` } : {}) });
+    about.push({ api, names: new Set(found.names.filter((n) => USUAL_PLACES.includes(n.in)).map((n) => n.name)).size, ...(lost !== undefined ? { note: `only a part of it could be read: ${lost}`, failed: true as const } : found.remote !== undefined ? { note: `${found.remote} reference${found.remote === 1 ? "" : "s"} to other servers not compared, as Apiward doesn't fetch them` } : {}) });
     all.push({ api, family: familyOf(api), names: found.names });
   }
   return { about, all };

@@ -93,9 +93,67 @@ describe("apiward dictionary write", () => {
   };
   const number = { type: "integer" };
 
-  it("doesn't register what the file reports, also if that is only for properties", () => {
+  it("registers a name only where the file doesn't report it", () => {
     api("p.json", { tmpId: text }, [{ name: "tmpId", in: "query", schema: text }]);
-    assert.match(from(["p"], "flag: [{ pattern: ^tmp, in: [property], message: No }]\n").out, /^Nothing to add to names\.yaml\n· 1 name left out, as apiward check reports it: tmpId\n/);
+    assert.match(from(["p"], "flag: [{ pattern: ^tmp, in: [property], message: No }]\n").out, /^Added 1 name to names\.yaml\n[^]*· 1 name left out, as apiward check reports it: tmpId as property\n/);
+    assert.deepEqual(terms(read("names.yaml")), { tmpId: { means: "", schema: text, in: ["query"] } });
+    assert.match(from(["p"], "flag: [{ pattern: ^tmp, message: No }]\n").out, /^Nothing to add to names\.yaml\n· 1 name left out, as apiward check reports it: tmpId\n/);
+  });
+
+  const header = (name: string, type = "string") => ({ name, in: "header", schema: { type } });
+  /** The check has nothing new to say about what was registered. */
+  const messages = (api: string) => {
+    write("places.yaml", `extends: []\ndictionary: { file: names.yaml }\napis:\n  p: { entry: ${api}.json }\n`);
+    return JSON.parse(run("check", "--config", "places.yaml", "--format", "json").out).issues.map((i: { message: string }) => i.message) as string[];
+  };
+
+  it("says where a name counts if it is something else in another place", () => {
+    api("p.json", { location: { type: "object" }, userId: text, userid: text, version: text }, [header("Location"), header("Version", "integer"), header("X-Id")]);
+    from(["p"], "in: [property, header]\n");
+    const all = terms(read("names.yaml"));
+    assert.deepEqual([all["location"].in, all["Location"].in, all["X-Id"].in, all["userId"].in, messages("p")], [["property"], ["header"], ["header"], ["property"], []]);
+    // Where nothing has to be registered, nothing new is reported
+    from(["p"], "in: [property, header]\nunregistered: { header: off }\n");
+    assert.deepEqual([terms(read("names.yaml"))["version"].in, messages("p")], [["property"], []]);
+    // Another name of something elsewhere
+    from(["p"], "in: [property, query]\nterms:\n  who: { in: [query], insteadOf: [userId] }\n");
+    assert.deepEqual([terms(read("names.yaml"))["userId"].in, messages("p")], [["property"], []]);
+    // A property can be there first
+    from(["p"], "in: [property, header]\nterms:\n  xId: {}\n");
+    assert.deepEqual(terms(read("names.yaml"))["X-Id"].in, ["header"]);
+  });
+
+  it("only recommends a spelling where the file allows it, and only names what the check reports", () => {
+    const at = (name: string, place: string) => ({ name, in: place, required: true, schema: text });
+    api("p.json", {}, [at("user_id", "path"), at("user_id", "query")]);
+    api("q.json", {}, [at("user_id", "path")]);
+    api("r.json", {}, [at("userId", "query")]);
+    from(["p", "q", "r"], "in: [query, path]\nflag: [{ pattern: _, in: [query], message: No }]\n");
+    const all = terms(read("names.yaml"));
+    assert.deepEqual([all["user_id"].in, all["userId"].in], [["path"], undefined]);
+    // Also if no API has it there
+    api("p.json", {}, [at("user_id", "path")]);
+    from(["p", "q", "r"], "in: [query, path]\nflag: [{ pattern: _, in: [query], message: No }]\n");
+    assert.deepEqual(Object.keys(terms(read("names.yaml"))), ["user_id", "userId"]);
+    api("p.json", {}, [at("user_id", "path"), at("user_id", "query")]);
+    const off = "in: [property, query, path]\nunregistered: { query: off, path: off }\nterms:\n  userId: { in: [property] }\n  user_ID: {}\n";
+    assert.match(from(["p", "r"], off).out, /^names\.yaml has all names already\n(?!·.*left out)/);
+  });
+
+  it("leaves a header out if a pattern reports one of its spellings", () => {
+    api("p.json", {}, [header("X-Tenant")]);
+    api("q.json", {}, [header("x-tenant")]);
+    assert.match(from(["p", "q"], "in: [header]\nflag: [{ pattern: ^x-, message: Write X- }]\n").out, /^Nothing to add to names\.yaml\n· 1 name left out, as apiward check reports it: X-Tenant\n/);
+  });
+
+  it("follows the places that the file is for", () => {
+    api("p.json", { id: text }, [{ name: "page", in: "query", schema: text }, { name: "X-Tenant", in: "header", schema: text }, { name: "x-tenant", in: "header", schema: text }, { name: "session", in: "cookie", schema: text }]);
+    from(["p"], "in: [property, header]\n");
+    assert.deepEqual(Object.keys(terms(read("names.yaml"))), ["id", "X-Tenant"]);
+    from(["p"], "in: [property, header, cookie]\nunregistered: { header: off }\n");
+    assert.deepEqual(Object.keys(terms(read("names.yaml"))), ["id", "session"]);
+    // What is registered for one place isn't written a second time for another
+    assert.match(from(["p"], "in: [property, header]\nterms:\n  id: { in: [header] }\n  x-TENANT: {}\n").out, /^Nothing to add to names\.yaml\n· 1 name left out, [^\n]*: id as property\n(?!·)/);
   });
 
   it("leaves the comments of the last term with it, and starts from no names", () => {
@@ -164,6 +222,6 @@ describe("apiward dictionary write", () => {
     const r = run("dictionary", "write", "evil.json", "--output", "evil.yaml");
     assert.equal(r.status, 0, r.all);
     const loaded = loadDictionary(read("evil.yaml"), "mem:///evil.yaml");
-    assert.deepEqual([loaded.errors, loaded.dictionary?.unregistered, loaded.dictionary?.allow.length, loaded.dictionary?.terms.size], [[], "error", 0, 3]);
+    assert.deepEqual([loaded.errors, loaded.dictionary?.unregistered.property, loaded.dictionary?.allow.length, loaded.dictionary?.terms.size], [[], "error", 0, 3]);
   });
 });

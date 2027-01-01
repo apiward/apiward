@@ -22,6 +22,18 @@ describe("text made to be slow: what thousands of operations share", () => {
     assert.ok(issues.filter((i) => i.ruleId === "apiward/required").length >= count);
   });
 
+  it("headers that thousands of answers share, behind long and many references", async () => {
+    const count = 20_000;
+    const inAnswer = (to: (i: number) => string) => ({ description: "OK", headers: Object.fromEntries(Array.from({ length: count }, (_, i) => [`X-${i}`, { $ref: to(i) }])) });
+    const long = { B: { $ref: `#${"/x".repeat(count * 20)}` } };
+    const chain = Object.fromEntries(Array.from({ length: count }, (_, i) => [`c${i}`, { $ref: `#/components/headers/c${(i + 1) % count}` }]));
+    for (const [what, headers, to] of [["long", long, () => "#/components/headers/B"], ["a circle", chain, (i: number) => `#/components/headers/c${i}`]] as const) {
+      const text = JSON.stringify({ openapi: "3.1.0", info: { title: "A", version: "1" }, paths: { "/a": { get: { responses: { 200: inAnswer(to) } } } }, components: { headers } });
+      const graph = await openapiPack.assemble("mem:///a.json", new MemoryHost({ "mem:///a.json": text }));
+      assert.equal(quick(what, () => openapiPack.names!(graph, "3.1.0")).names.length, count);
+    }
+  });
+
   it("bodies of paths that thousands of operations get", async () => {
     const each = <T>(n: number, make: (i: number) => T) => Array.from({ length: n }, (_, i) => make(i));
     const responses = { 200: { description: "" } };
