@@ -20,9 +20,10 @@ export interface Published {
 export function outdated({ "dist-tags": { latest }, versions }: Published): string[] {
   const parts = (version: string) => version.split(".", 2).map(Number) as [number, number];
   const [major, minor] = parts(latest);
+  if (minor < KEPT) return []; // right after 1.0.0, the releases before it are still new
   return Object.keys(versions).filter((version) => {
     const [a, b] = parts(version);
-    return a === major && b <= minor - KEPT && !versions[version]?.deprecated;
+    return (a < major || (a === major && b <= minor - KEPT)) && !versions[version]?.deprecated;
   });
 }
 

@@ -60,7 +60,7 @@ npm trust github apiward --file release.yml --repo apiward/apiward --env npm --a
 
 **Old versions:** [SECURITY.md](SECURITY.md#supported-versions) says how long a version is kept without a warning. After each release, `deprecate.yml` marks those that are too old now. If it fails, `npm run deprecate` does the same with your own login, and the next run catches up anyway. To take a warning back, run `npm deprecate apiward@<version> ""`.
 
-It needs a token, because trusted publishing doesn't cover this. When the token has expired, make a new [granular token](https://www.npmjs.com/settings/~/tokens) on npm: only the package `apiward`, "Read and write (stage only)", no organizations. Save it as `NPM_DEPRECATE_TOKEN` in the environment `npm-deprecate` of the repository, which only `main` can use.
+It needs a token, because trusted publishing doesn't cover this. When the token has expired, make a new [granular token](https://www.npmjs.com/settings/~/tokens) on npm: only the package `apiward`, "Read and write (stage only)", no organizations, and "Bypass two-factor authentication" turned on, because nobody can enter a code there. Save it as `NPM_DEPRECATE_TOKEN` in the environment `npm-deprecate` of the repository, which only `main` can use.
 
 The VS Code Marketplace trusts the workflow in the same way, with the environment `marketplace`. After a move to another owner, the first release makes a new container image, which is private: make it public in the settings of the package, then use "Re-run failed jobs".
 

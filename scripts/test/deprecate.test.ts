@@ -22,7 +22,11 @@ describe("old versions on npm", () => {
 
   it("are none when there are few, and never the newest or a later one", () => {
     assert.deepEqual(outdated(published("0.4.0", ["0.0.1", "0.4.0"])), []);
-    // What 1.0 means for the versions before it is to be decided then
-    assert.deepEqual(outdated(published("1.0.0", ["0.1.0", "0.99.0", "1.0.0", "2.0.0-rc.1"])), []);
+  });
+
+  it("are those of an earlier major version once there are 5 newer minor releases", () => {
+    const all = ["0.1.0", "0.99.0", "1.0.0", "1.1.0", "1.5.0", "2.0.0-rc.1"];
+    assert.deepEqual(outdated(published("1.4.0", all)), []);
+    assert.deepEqual(outdated(published("1.5.0", all)), ["0.1.0", "0.99.0", "1.0.0"]);
   });
 });
