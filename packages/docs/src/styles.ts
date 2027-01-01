@@ -180,6 +180,8 @@ th, td { border: 1px solid var(--border); padding: 4px 8px; text-align: start; v
 .row-h { display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; }
 .row-h .name { font: 600 13px var(--mono); }
 .row-h .type { color: var(--muted); font-size: 12px; }
+.type.link { padding: 0; border: 0; background: none; font: inherit; font-size: 12px; text-align: start; text-decoration: underline dotted; cursor: pointer; }
+.type.link:hover { color: var(--accent); }
 .req { color: var(--err); font-size: 11px; font-weight: 600; }
 .row .md { font-size: 13px; color: var(--muted); }
 .facts { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; }
