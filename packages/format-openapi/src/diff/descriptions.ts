@@ -237,6 +237,13 @@ export class DescriptionDiffer {
         }
       }
     }
+    const dynamic = ({ graph }: Version, from: Located) => {
+      const ref = getString(from.node, "$dynamicRef");
+      return ref === undefined ? undefined : graph.resolve(from.doc, ref, from.node);
+    };
+    const [x, y] = [dynamic(this.before, b), dynamic(this.after, a)];
+    const name = y && nameOf(y);
+    if (x !== undefined && y !== undefined) this.left.push({ b: x, a: y, named: name ?? named, path: name === undefined ? path : [] });
     // Together, as `oneOf` can become `anyOf`
     if (!own) for (const [x, y] of this.pairUp(parts(b), parts(a))) next(x, y);
   }

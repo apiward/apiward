@@ -97,6 +97,10 @@ export function toolsOf(graph: ApiGraph, version: string): ApiTools | undefined 
         if (t !== undefined) refs.push({ doc: t.doc, pointer: t.pointer, node: t.node });
         else lost.add(p.node);
         size = t === undefined ? quoted(value.value) : quoted(`#/$defs/${nameOf(t)}`);
+      } else if (name === "$dynamicRef" && isString(value)) {
+        const t = ctx.graph.resolve(p.doc, value.value, p.node);
+        if (t !== undefined) refs.push({ doc: t.doc, pointer: t.pointer, node: t.node });
+        size = quoted(value.value);
       } else if (name === "required" && isArray(value) && answers.size > 0) {
         step(value.items.length);
         const left = value.items.filter((v) => !answers.has(text(v) ?? ""));
