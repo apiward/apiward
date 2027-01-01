@@ -1,25 +1,16 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, it } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { check, HostError, tier3Rules, type Host } from "@apiward/engine";
+import { check, tier3Rules } from "@apiward/engine";
 import { openapiPack } from "@apiward/format-openapi";
 import { createSandbox, sandboxUnsupported } from "../src/sandbox/index.ts";
+import { fileHost } from "../../engine/test/file-host.ts";
 
 const DIR = new URL("../../engine/test/fixtures/custom/", import.meta.url).href;
 const mod = (name: string) => fileURLToPath(new URL(name, DIR));
-const fileHost: Host = {
-  async readText(uri) {
-    try {
-      return await readFile(new URL(uri), "utf8");
-    } catch {
-      throw new HostError("not-found", uri);
-    }
-  },
-};
-
 const unsupported = sandboxUnsupported();
 
 describe("Tier 3 sandbox availability", () => {

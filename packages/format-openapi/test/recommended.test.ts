@@ -1,20 +1,10 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import { describe, it } from "node:test";
-import { check, exitCode, HostError, type Host } from "@apiward/engine";
+import { check, exitCode } from "@apiward/engine";
 import { openapiPack } from "../src/index.ts";
+import { fileHost } from "../../engine/test/file-host.ts";
 
 const FIXTURES = new URL("./fixtures/recommended/", import.meta.url).href;
-
-const fileHost: Host = {
-  async readText(uri) {
-    try {
-      return await readFile(new URL(uri), "utf8");
-    } catch {
-      throw new HostError("not-found", uri);
-    }
-  },
-};
 
 async function run(fixture: string, recommended = true) {
   // property-description is off by default; turn it on so its behaviour is covered too.

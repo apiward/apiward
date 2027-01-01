@@ -1,24 +1,13 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import { describe, it } from "node:test";
-import { discoverApis, applyChanges, check, diffApis, exitCode, fixesFor, HostError, MemoryHost, type Host } from "@apiward/engine";
+import { discoverApis, applyChanges, check, diffApis, exitCode, fixesFor, MemoryHost } from "@apiward/engine";
 import type { OpenApiGraph } from "../src/assemble.ts";
 import { familyOf, openapiPack, planUpgrade, upgradeOpenApi } from "../src/index.ts";
+import { fileHost } from "../../engine/test/file-host.ts";
 
 const FIXTURES = new URL("./fixtures/", import.meta.url).href;
 
 /** Test-only host reading file:// URIs from disk. */
-const fileHost: Host = {
-  async readText(uri) {
-    try {
-      return await readFile(new URL(uri), "utf8");
-    } catch (err) {
-      const code = (err as NodeJS.ErrnoException).code;
-      throw new HostError(code === "ENOENT" ? "not-found" : "io", uri);
-    }
-  },
-};
-
 async function run(fixture: string) {
   const result = await check([{ id: fixture, entry: FIXTURES + fixture }], {
     host: fileHost,

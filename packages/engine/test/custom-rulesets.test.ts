@@ -6,23 +6,14 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { describe, it } from "node:test";
-import { check, HostError, type Host } from "../src/index.ts";
+import { check } from "../src/index.ts";
 import { parseYaml } from "../src/syntax/yaml/index.ts";
 import { compileRules } from "../src/custom/index.ts";
 import { openapiPack } from "../../format-openapi/src/index.ts";
+import { fileHost } from "./file-host.ts";
 
 const ROOT = new URL("../../../", import.meta.url);
 const FIXTURE = new URL("./fixtures/custom/translated-rulesets.yaml", import.meta.url);
-const fileHost: Host = {
-  async readText(uri) {
-    try {
-      return await readFile(new URL(uri), "utf8");
-    } catch {
-      throw new HostError("not-found", uri);
-    }
-  },
-};
-
 const RULESETS: Record<string, string> = {
   adidas: "vendor/rulesets-adidas/adidas-spectral.yaml",
   azure: "vendor/rulesets-azure/spectral.yaml",
