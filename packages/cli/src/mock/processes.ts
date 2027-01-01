@@ -57,7 +57,8 @@ function causeOf(code: number | null, signal: string | null): { readonly cause: 
 }
 
 export class Running {
-  readonly loaded: Promise<Loaded>;
+  private readonly outcome = Promise.withResolvers<Loaded>();
+  readonly loaded = handled(this.outcome.promise);
   private readonly process: ChildProcess;
   private readonly waiting = new Map<number, { readonly head: MockHead; readonly body: string; readonly resolve: (answer: MockAnswer) => void }>();
   private readonly options: ProcessOptions;
@@ -72,44 +73,43 @@ export class Running {
   constructor(name: string, text: string, options: ProcessOptions, gone: () => void) {
     this.options = options;
     this.process = fork(CHILD, [], { execArgv: [`--max-old-space-size=${MEMORY_MB}`], stdio: ["ignore", "ignore", "inherit", "ipc"], serialization: "advanced" });
-    this.loaded = handled(new Promise((resolve, reject) => {
-      let over = false;
-      // A process that can't be started has an "error", and no "exit"
-      const ended = (code: number | null, signal: string | null) => {
-        if (over) return;
-        over = true;
-        const { cause, why } = this.stopped ?? causeOf(code, signal);
-        // It has one request at a time. Without a description that is read, none can work
-        const running = this.stopped === undefined ? this.running : this.stopped.running;
-        const all = this.starting;
+    const { resolve, reject } = this.outcome;
+    let over = false;
+    // A process that can't be started has an "error", and no "exit"
+    const ended = (code: number | null, signal: string | null) => {
+      if (over) return;
+      over = true;
+      const { cause, why } = this.stopped ?? causeOf(code, signal);
+      // It has one request at a time. Without a description that is read, none can work
+      const running = this.stopped === undefined ? this.running : this.stopped.running;
+      const all = this.starting;
+      this.starting = false;
+      gone();
+      reject(cause === "passing" ? new NotStarted(why) : cause === "crash" ? new Error(why) : new NotUsable(why));
+      clearTimeout(this.timer);
+      const left = [...this.waiting];
+      this.waiting.clear();
+      for (const [id, { resolve }] of left) resolve(all || id === running ? FAILED[cause](why) : busy("another request stopped the mock; try again soon"));
+    };
+    this.process.on("message", (message: FromChild) => {
+      if ("loaded" in message) {
         this.starting = false;
-        gone();
-        reject(cause === "passing" ? new NotStarted(why) : cause === "crash" ? new Error(why) : new NotUsable(why));
-        clearTimeout(this.timer);
-        const left = [...this.waiting];
-        this.waiting.clear();
-        for (const [id, { resolve }] of left) resolve(all || id === running ? FAILED[cause](why) : busy("another request stopped the mock; try again soon"));
-      };
-      this.process.on("message", (message: FromChild) => {
-        if ("loaded" in message) {
-          this.starting = false;
-          this.go();
-          return resolve(message.loaded);
-        }
-        if ("failed" in message) {
-          return this.stop("description", message.failed);
-        }
-        if ("error" in message) options.error(message.error);
-        this.finish(message.id, "answer" in message ? message.answer : problem(500, "INTERNAL_ERROR", "Something went wrong in the mock", "internal error; the log of the mock has the details"));
-      });
-      this.process.on("error", (err) => {
-        options.error(String(err));
-        if (this.process.pid === undefined) this.stop("passing", "the mock can't be started at the moment; the log of the service has the details");
-        else this.kill();
-        if (this.process.pid === undefined) ended(null, null);
-      });
-      this.process.on("exit", ended);
-    }));
+        this.go();
+        return resolve(message.loaded);
+      }
+      if ("failed" in message) {
+        return this.stop("description", message.failed);
+      }
+      if ("error" in message) options.error(message.error);
+      this.finish(message.id, "answer" in message ? message.answer : problem(500, "INTERNAL_ERROR", "Something went wrong in the mock", "internal error; the log of the mock has the details"));
+    });
+    this.process.on("error", (err) => {
+      options.error(String(err));
+      if (this.process.pid === undefined) this.stop("passing", "the mock can't be started at the moment; the log of the service has the details");
+      else this.kill();
+      if (this.process.pid === undefined) ended(null, null);
+    });
+    this.process.on("exit", ended);
     this.watch();
     this.send({ load: { name, text, seed: options.seed, invalidStatus: options.invalidStatus, ...(options.strict === true ? { strict: true } : {}) } });
   }

@@ -8,8 +8,8 @@
  * on after it was stopped; `--stop-at` is the most that all runs together may cost, in dollars.
  */
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -21,13 +21,11 @@ const { values: o } = parseArgs({ options: { version: { type: "string" }, out: {
 if (o.version === undefined || o.out === undefined) throw new Error("give --version and --out");
 const out = resolve(o.out);
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
-const tool = join(out, "tool");
-if (!existsSync(join(tool, "node_modules", "apiward"))) {
-  mkdirSync(tool, { recursive: true });
-  writeFileSync(join(tool, "package.json"), "{}");
-  const [npm, first] = npmCommand();
-  execFileSync(npm, [...first, "install", "--silent", `apiward@${o.version}`], { cwd: tool });
-}
+const tool = realpathSync(mkdtempSync(join(tmpdir(), "apiward-tool-")));
+process.on("exit", () => rmSync(tool, { recursive: true, force: true }));
+writeFileSync(join(tool, "package.json"), JSON.stringify({ dependencies: { apiward: o.version } }));
+const [npm, first] = npmCommand();
+execFileSync(npm, [...first, "install", "--silent", "--ignore-scripts"], { cwd: tool });
 const manifest = JSON.parse(readFileSync(join(tool, "node_modules/apiward/package.json"), "utf8"));
 const bin = join(tool, "node_modules/apiward", typeof manifest.bin === "string" ? manifest.bin : manifest.bin.apiward);
 
