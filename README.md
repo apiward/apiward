@@ -9,7 +9,7 @@
 With [Node.js](https://nodejs.org) 24 or later there is nothing to install. Fetch two versions of a sample API and compare them:
 
 ```bash
-curl -sSfO "https://raw.githubusercontent.com/apiward/apiward/main/packages/web/samples/changes/{old/bookshop-1.4,new/bookshop-1.5}.yaml"
+curl -sSfO "https://raw.githubusercontent.com/apiward/apiward/main/examples/breaking-change/{old/bookshop-1.4,new/bookshop-1.5}.yaml"
 npx apiward diff bookshop-1.4.yaml bookshop-1.5.yaml
 ```
 

@@ -1,45 +1,66 @@
 # Find a breaking change
 
-The new version of an API has another name for a field, and a parameter that is required from now on. Both look harmless, and both break the clients that are there.
+The new version of a bookshop's API drops an operation, and changes what it takes and gives in others. Each change looks small, and some of them break the clients that are there.
 
 ```console
-$ npx apiward diff old/openapi.yaml new/openapi.yaml
-new/openapi.yaml  3.1.0 → 3.1.0
-  ✖ breaking Required query parameter "region" was added to GET /orders  request-parameter-required-added  new/openapi.yaml:9:11
-      instead:   Add it as optional, and let the server choose a value when it is missing.
-      to accept: - { change: request-parameter-required-added, api: new/openapi.yaml, subject: "GET /orders query region", reason: "…" }
-  ✖ breaking Response property "total" of schema "Order" was removed  required-property-removed  new/openapi.yaml:18:5
-      instead:   Keep it and mark it `deprecated: true`. Remove it in a new major version.
-      to accept: - { change: required-property-removed, api: new/openapi.yaml, subject: "response schema Order total", reason: "…" }
-  2 breaking, 0 risky, 1 safe (--show-safe to list)
+$ npx apiward diff old/bookshop-1.4.yaml new/bookshop-1.5.yaml
+new/bookshop-1.5.yaml  3.1.0 → 3.1.0
+  ✖ breaking The maximum of the query parameter "limit" of GET /books was lowered from 100 to 50  constraint-tightened  new/bookshop-1.5.yaml:30:11
+      instead:   Keep accepting what was valid, and adjust it on the server, for example by using the highest value allowed.
+      to accept: - { change: constraint-tightened, api: new/bookshop-1.5.yaml, subject: "GET /books query limit", reason: "…" }
+  ✖ breaking GET /books/{id}/reviews was removed  operation-removed  old/bookshop-1.4.yaml:41:5
+      instead:   Keep it, mark it `deprecated: true` and say what replaces it. Remove it when nobody calls it any more, or in a new major version.
+      to accept: - { change: operation-removed, api: new/bookshop-1.5.yaml, subject: "GET /books/{}/reviews", reason: "…" }
+  ✖ breaking Request property "quantity" of POST /orders became required  property-became-required  new/bookshop-1.5.yaml:72:9
+      instead:   Keep it optional, and document the value used without it as its `default`.
+      to accept: - { change: property-became-required, api: new/bookshop-1.5.yaml, subject: "POST /orders request application/json quantity", reason: "…" }
+  ✖ breaking Response property "price" of schema "Book" changed type from number to string  type-changed  new/bookshop-1.5.yaml:63:9
+      instead:   Keep the old type. Add a property or parameter with a new name for the new type, and mark the old one `deprecated: true`.
+      to accept: - { change: type-changed, api: new/bookshop-1.5.yaml, subject: "response schema Book price", reason: "…" }
+  ⚠ risky    Response property "format" of schema "Book" now allows the value "ebook"  enum-value-added  new/bookshop-1.5.yaml:64:9
+  4 breaking, 1 risky, 1 safe (--show-safe to list)
 
-✖ 2 breaking changes fail this check
+✖ 4 breaking changes fail this check
 [exit code 2]
 ```
 
 The same as a changelog:
 
 ```console
-$ npx apiward diff old/openapi.yaml new/openapi.yaml --format markdown
-# new/openapi.yaml
+$ npx apiward diff old/bookshop-1.4.yaml new/bookshop-1.5.yaml --format markdown
+# new/bookshop-1.5.yaml
 
-2 breaking · 0 risky · 1 safe
+4 breaking · 1 risky · 1 safe
 
-## Breaking changes (2)
+## Breaking changes (4)
 
-### `GET /orders`
+### `GET /books`
 
-- Required query parameter "region" was added to GET /orders
+- The maximum of the query parameter "limit" of GET /books was lowered from 100 to 50
 
-### `schema Order`
+### `GET /books/{id}/reviews`
 
-- Response property "total" of schema "Order" was removed
+- GET /books/{id}/reviews was removed
+
+### `POST /orders`
+
+- Request property "quantity" of POST /orders became required
+
+### `schema Book`
+
+- Response property "price" of schema "Book" changed type from number to string
+
+## Changes that may affect clients (1)
+
+### `schema Book`
+
+- Response property "format" of schema "Book" now allows the value "ebook"
 
 ## Safe changes (1)
 
-### `schema Order`
+### `POST /orders`
 
-- Response property "amount" of schema "Order" was added
+- Request property "giftNote" of POST /orders was added
 [exit code 2]
 ```
 

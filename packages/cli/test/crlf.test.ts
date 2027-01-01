@@ -9,7 +9,7 @@ import { packs } from "../src/runner.ts";
 
 /** Git on Windows checks files out with CRLF. Every result must be where it is with LF. */
 
-const ROOTS = ["../../../examples", "../../web/samples", "../../format-openapi/test/fixtures"].map((p) => fileURLToPath(new URL(p, import.meta.url)));
+const ROOTS = ["../../../examples", "../../format-openapi/test/fixtures"].map((p) => fileURLToPath(new URL(p, import.meta.url)));
 const files = (dir: string): string[] =>
   readdirSync(dir).flatMap((name) => {
     const path = join(dir, name);
@@ -44,7 +44,7 @@ describe("files with CRLF", () => {
   }
 
   it("breaking changes are at the same places", async () => {
-    const dir = fileURLToPath(new URL("../../web/samples/changes", import.meta.url));
+    const dir = fileURLToPath(new URL("../../../examples/breaking-change", import.meta.url));
     const pack = packs.find((p) => p.id === "openapi") as FormatPack;
     const changes = async (ending: (text: string) => string) => {
       const h = host(dir, ending);
