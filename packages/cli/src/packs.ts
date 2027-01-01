@@ -148,10 +148,10 @@ export async function resolvePacks(config: ProjectConfig, engineVersion: string,
     }
 
     if (done.has(dir)) return;
-    if (visiting.includes(dir)) return void fail(`packs extend each other in a cycle: ${[...visiting, dir].map((d) => relative(configDir, d) || ".").join(" → ")}`);
+    if (visiting.includes(dir)) return void fail(`packs extend each other in a cycle: ${[...visiting, dir].map((d) => relative(configDir, d).split(sep).join("/") || ".").join(" → ")}`);
     const manifestPath = join(dir, PACK_FILE);
     const manifestText = files.read(manifestPath);
-    if (manifestText === undefined) return void fail(`${ref}: no ${PACK_FILE} in ${relative(configDir, dir) || dir}`);
+    if (manifestText === undefined) return void fail(`${ref}: no ${PACK_FILE} in ${relative(configDir, dir).split(sep).join("/") || dir}`);
     const uri = pathToFileURL(manifestPath).href;
     const { manifest, errors } = loadPackManifest(manifestText, uri);
     if (manifest === undefined) {

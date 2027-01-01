@@ -122,6 +122,8 @@ cancelOrder/path/not-found: 204, expected 404
 
 The mock has whatever it is asked for, so only the cases with an ID that doesn't exist get another status.
 
+The exit code of `apiward cases` is 0, also for an API that has no cases, such as one in GraphQL, and 3 if a file or the configuration is wrong. What there is no case for is in the output. Whether the API passes is for your script to say, as above, or for [`apiward verify`](verify.md).
+
 ## What it can't do
 
 - In bodies, only the values of JSON and `application/x-www-form-urlencoded` are changed. Uploads have the cases for the whole request, with a small text as the file. For operations that only take XML or a binary body, there are just the cases without the body, without credentials or with another media type.

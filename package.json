@@ -31,6 +31,7 @@
     "history": "node scripts/history.ts",
     "build": "node scripts/build.ts",
     "build:pack": "node scripts/build.ts --pack",
+    "examples": "node scripts/examples.ts",
     "docs:reference": "node scripts/gen-reference.ts",
     "docs:images": "node scripts/build-web.ts && node scripts/web-smoke.ts --docs-images",
     "contracts": "node scripts/gen-contracts.ts",

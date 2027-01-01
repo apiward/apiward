@@ -80,7 +80,7 @@ Any editor with a Language Server Protocol client can run the server in the npm 
 npx apiward lsp
 ```
 
-It speaks LSP over stdin and stdout. Start it for YAML, JSON and GraphQL files. For example, in Neovim 0.11 or later, with `npm install --global apiward`:
+It speaks LSP over stdin and stdout, with or without `--stdio`. The exit code is 0 when the editor stops it, and 1 when the editor goes away without saying so. Start it for YAML, JSON and GraphQL files. For example, in Neovim 0.11 or later, with `npm install --global apiward`:
 
 ```lua
 vim.lsp.config("apiward", {

@@ -1,0 +1,6 @@
+extends: []
+apis:
+  orders: { entry: apis/orders.yaml }
+  support: { entry: apis/support.yaml }
+dictionary:
+  file: dictionary.yaml

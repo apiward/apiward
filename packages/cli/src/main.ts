@@ -1099,7 +1099,8 @@ async function runImport(file: string | undefined, opts: CheckFlags): Promise<nu
   if (source === undefined) throw new UsageError("no .spectral.yaml found here; name the ruleset: apiward import spectral path/to/ruleset.yaml");
   const dir = resolve(cwd, opts.output ?? "spectral-rules");
   const target = resolve(dir, PACK_FILE);
-  if (existsSync(target) && !opts.force) throw new UsageError(`${relative(cwd, target)} already exists (use --force to overwrite it)`);
+  const shown = displayPath(pathToFileURL(target).href, cwd);
+  if (existsSync(target) && !opts.force) throw new UsageError(`${shown} already exists (use --force to overwrite it)`);
 
   let result;
   try {
@@ -1112,7 +1113,7 @@ async function runImport(file: string | undefined, opts: CheckFlags): Promise<nu
   await mkdir(dir, { recursive: true });
   await writeFile(target, renderPack(result, { source: displaySource(source, cwd), name: `${namespace}-rules` }));
 
-  const out: string[] = [`Wrote ${relative(cwd, target)}`];
+  const out: string[] = [`Wrote ${shown}`];
   const own = new Set(result.converted.values()).size;
   out.push(`  ✔ ${own} rule${own === 1 ? "" : "s"} converted`);
   if (result.builtIn.length > 0) out.push(`  ✔ ${result.builtIn.length} of Spectral's built-in rules covered`);

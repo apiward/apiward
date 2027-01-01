@@ -1,0 +1,25 @@
+openapi: 3.1.0
+info: { title: Shop, version: 1.0.0 }
+paths:
+  /health:
+    get:
+      security: []
+      responses: { "200": { description: It runs } }
+  /orders:
+    get:
+      security: [{ token: [] }]
+      parameters: [{ $ref: "#/components/parameters/RequestId" }]
+      responses: { "200": { description: The orders } }
+    post:
+      security: []
+      parameters: [{ $ref: "#/components/parameters/RequestId" }]
+      responses: { "201": { description: The order } }
+  /refunds:
+    post:
+      security: [{ token: [] }]
+      responses: { "201": { description: The refund } }
+components:
+  securitySchemes:
+    token: { type: http, scheme: bearer }
+  parameters:
+    RequestId: { name: X-Request-Id, in: header, required: true, schema: { type: string } }

@@ -142,6 +142,8 @@ npx apiward check --fix             # change the files
 
 It keeps your comments and formatting, changes only files in the project, and skips waived and baselined problems. Everything else needs a decision from you; the [VS Code extension](editors.md) and the [playground](https://apiward.github.io/apiward/playground/) offer fixes for some of it. The playground's **Fix all** makes the ones that are most likely right, and can be undone.
 
+To see only what breaks the specification, without our recommendations, name the file: `npx apiward check openapi.yaml --no-recommended`. Output without colors comes with `--no-color`, or `NO_COLOR=1` in the environment.
+
 ## 3. Already have a long list of problems?
 
 You don't have to fix an existing API before you can use Apiward. Record today's problems once, and only new ones count from then on:

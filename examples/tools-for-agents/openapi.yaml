@@ -1,0 +1,17 @@
+openapi: 3.1.0
+info: { title: Shop, version: 1.0.0 }
+paths:
+  /orders:
+    get:
+      operationId: listOrders
+      summary: List the orders
+      parameters:
+        - { name: status, in: query, description: Only orders in this state, schema: { type: string, enum: [open, shipped] } }
+      responses: { "200": { description: The orders } }
+  /orders/{id}:
+    delete:
+      operationId: cancelOrder
+      summary: Cancel an order that isn't shipped
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses: { "204": { description: Cancelled } }

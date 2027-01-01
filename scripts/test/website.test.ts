@@ -11,7 +11,8 @@ import { COMMANDS, helpFor } from "../../packages/cli/src/help.ts";
 import { builtInRules, otherExplanations } from "../../packages/cli/src/runner.ts";
 import { esc, forwardTo, MOVED } from "../page.ts";
 import { diagram } from "../diagrams.ts";
-import { guidePages } from "../guides.ts";
+import { exampleNames, examplesOf, fileOfExample, filesOf } from "../examples.ts";
+import { guidePages, sourceOf } from "../guides.ts";
 import { manualPages } from "../manual.ts";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
@@ -80,6 +81,17 @@ it("pages that have moved lead to one that exists, and hide none", () => {
   }
 });
 
+it("each command says what it does, has two examples with options that it has, and each option is in a guide", () => {
+  const text = [...guides.values()].join("\n");
+  for (const [name, { about, examples, options = [] }] of Object.entries(COMMANDS)) {
+    assert.ok((about ?? "").length > 80, `${name}: say in "about" what it does, and when to use it`);
+    assert.ok(examples.length >= 2, `${name}: two examples`);
+    const flags = options.flatMap(([flag]) => flag.match(/--[\w-]+|^[A-Z_]+$/g) ?? []);
+    for (const [command] of examples) for (const flag of command.replace(/^claude .* -- /, "").match(/--[\w-]+/g) ?? []) assert.ok(flags.includes(flag), `${name} has no ${flag}`);
+    for (const flag of flags) assert.match(text, new RegExp(`${flag}(?![\\w-])`), `${name}: no guide has ${flag}`);
+  }
+});
+
 it("each address that the tool shows leads to a page and a place in it", () => {
   const shown = [
     ...[...builtInRules().values()].flatMap((meta) => [meta, ...otherExplanations(meta)]).map((m) => [m.id, m.docs]),
@@ -109,8 +121,8 @@ describe("the guides", () => {
     const index = readFileSync(new URL("../../docs/README.md", import.meta.url), "utf8").split("## How Apiward is designed");
     const linked = (text = "") => [...text.matchAll(/\]\(([\w-]+)\.md\)/g)].map((m) => `${m[1]}.html`);
     assert.ok(linked(index[1]).length > 0);
-    assert.deepEqual([...guides.keys()].sort(), ["index.html", ...linked(index[0])].sort());
-    for (const [file, html] of guides) assert.ok(html.includes(`<a href="${file}" aria-current="page">`), file);
+    assert.deepEqual([...guides.keys()].sort(), ["index.html", ...linked(index[0]), ...exampleNames().map(fileOfExample)].sort());
+    for (const [file, html] of guides) assert.ok(html.includes(`<a href="${file.startsWith("example-") ? "examples.html" : file}" aria-current="page">`), file);
     const about = (file: string) => /<meta name="description" content="([^"]*)">/.exec(guides.get(file) ?? "")?.[1];
     assert.match(about("index.html") ?? "", /^Apiward checks API descriptions/);
     assert.match(about("flows.html") ?? "", /^Which part of Apiward to use, and when/);
@@ -126,7 +138,7 @@ describe("the guides", () => {
 
   it("show all that the Markdown has", () => {
     for (const [file, html] of guides) {
-      const text = readFileSync(new URL(`../../docs/${file === "index.html" ? "README" : file.replace(".html", "")}.md`, import.meta.url), "utf8").replace(/\r\n/g, "\n");
+      const text = readFileSync(new URL(`../../${sourceOf(file === "index.html" ? "README" : file.replace(".html", ""))}`, import.meta.url), "utf8").replace(/\r\n/g, "\n");
       const code = [...text.matchAll(/^```(\w*)\n([\s\S]*?)\n```$/gm)];
       for (const [, language, block = ""] of code) if (language !== "mermaid") assert.ok(html.includes(`<pre><code>${esc(block)}</code></pre>`), `${file}: ${block}`);
       assert.equal(html.split('<svg viewBox="').length - 1, code.filter(([, language]) => language === "mermaid").length, file);
@@ -141,6 +153,16 @@ describe("the guides", () => {
     assert.match(guides.get("mock.html") ?? "", /<details><summary>All codes<\/summary>\n<div class="table">[^]*<\/table><\/div>\n<\/details>/);
     assert.match(guides.get("editors.html") ?? "", /<kbd>⌘\.<\/kbd>/);
     assert.match(guides.get("embed.html") ?? "", /<source media="\(prefers-color-scheme: dark\)" srcset="\.\.\/v-1\/docs-dark\.png"><img src="\.\.\/v-1\/docs-light\.png" alt="The documentation/);
+  });
+
+  it("show the files of an example, and the manual leads to it from each of its commands", () => {
+    for (const name of exampleNames()) {
+      const html = guides.get(fileOfExample(name)) ?? "";
+      assert.ok(filesOf(name).length > 0, name);
+      for (const file of filesOf(name)) assert.ok(html.includes(`<h3>${file}</h3>\n<pre><code>${esc(readFileSync(join(ROOT, "examples", name, file), "utf8").replace(/\r\n/g, "\n"))}</code></pre>`), `${name}: ${file}`);
+    }
+    assert.deepEqual([...examplesOf("rules test").keys()], ["own-rule"]);
+    for (const command of Object.keys(COMMANDS)) for (const name of examplesOf(command).keys()) assert.ok(pages.get(`${command.replace(/ /g, "-")}.html`)?.includes(`href="../guides/${fileOfExample(name)}"`), `${command}: ${name}`);
   });
 
   it("have diagrams with a text for screen readers, and none that can't be drawn", () => {

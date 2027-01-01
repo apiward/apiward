@@ -349,6 +349,8 @@ Web pages from `localhost` can call the mock (CORS). Pages from elsewhere can't 
 
 The log has paths and the names of fields, but no queries, headers or values, as those can have credentials. The one exception is `Idempotency-Key`, which isn't logged with `--uploads`.
 
+It runs until you stop it, with exit code 0. Exit code 3 means that it couldn't start: a description or the configuration is wrong, or the port is taken.
+
 ## What it doesn't do
 
 - Start with an API that has more than 1,000,000 operations.
