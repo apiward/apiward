@@ -1491,8 +1491,10 @@ export class SchemaDiffer {
       const found = plain ? dynamicOf(graph, only as Located) : undefined;
       return found?.several === true ? found.targets : undefined;
     };
+    // A `$dynamicRef` to one place is a part of its schema, like a `$ref`
+    const whole = (v: View, graph: ApiGraph) => !v.setting.has("$dynamicRef") || v.layers.every((l) => dynamicOf(graph, l)?.several !== true);
     const [from, to] = [placed(bv, this.before), placed(av, this.after)];
-    if ((from === undefined) !== (to === undefined) && !(from === undefined ? bv : av).setting.has("$dynamicRef")) {
+    if ((from === undefined) !== (to === undefined) && (from === undefined ? whole(bv, this.before) : whole(av, this.after))) {
       for (const x of from ?? to ?? []) {
         this.step(DYNAMIC_STEP);
         children.push(from !== undefined ? { prefix: [], b: x, a } : { prefix: [], b, a: x });
