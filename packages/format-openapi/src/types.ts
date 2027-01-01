@@ -1,9 +1,13 @@
-import { get, isObject, type Node, type SemanticTypeTree, type TypeDef } from "@apiward/engine";
+import { get, isObject, type NamePlace, type Node, type SemanticTypeTree, type TypeDef } from "@apiward/engine";
 
 /** Minor versions that are checked alike. "2.0" is Swagger 2.0. */
 export type Family = "2.0" | "3.0" | "3.1" | "3.2";
 
 export const HTTP_METHODS = ["get", "put", "post", "delete", "options", "head", "patch", "trace"] as const;
+
+/** Where a name is for the data dictionary, by the `in` of a parameter. */
+export const placeOf = (where: string): NamePlace | undefined => (Object.hasOwn(PARAMETERS, where) ? PARAMETERS[where] : undefined);
+const PARAMETERS: Readonly<Record<string, NamePlace>> = { query: "query", path: "path", formData: "form", header: "header", cookie: "cookie" };
 
 /** An operation of a Path Item. `path` leads to it from the Path Item; `method` is as sent, e.g. "GET". */
 export interface PathItemOperation {

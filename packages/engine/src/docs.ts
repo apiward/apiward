@@ -1,5 +1,9 @@
 /** An API as its readers see it (ADR 0010). A format pack makes it, and `@apiward/docs` shows it. Everything here is plain data, so that it can come from a worker. Texts named `about` are Markdown, and not to be trusted. */
+import type { NamePlace } from "./api-names.ts";
 import type { PointerSegment } from "./model.ts";
+
+/** What a name of the API stands for, by the data dictionary of its project. */
+export type Meaning = readonly [place: NamePlace, name: string, means: string];
 
 
 export interface DocsOverview {

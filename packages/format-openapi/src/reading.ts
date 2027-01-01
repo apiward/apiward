@@ -36,7 +36,7 @@ export const reading = {
     }),
   version: (graph) => writtenVersion(graph.entry),
   mock: (graph, version, options) => mockOpenApi(graph, familyOf(version) as Family, options),
-  docs: (graph, version) => docsOpenApi(graph, familyOf(version) as Family, version),
+  docs: (graph, version, meanings) => docsOpenApi(graph, familyOf(version) as Family, version, meanings),
   supports: (version) => familyOf(version) !== undefined,
   misspelledVersion(graph, version) {
     const doc = graph.entry;

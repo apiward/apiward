@@ -457,8 +457,7 @@ describe("playground upgrade", () => {
       const path = join(SAMPLES, sample);
       const files = statSync(path).isDirectory() ? folder(path) : { [sample]: readFileSync(path, "utf8") };
       const input: RunInput = { files, recommended: true, useConfig: true, today: "2026-12-22" };
-      const { apis } = await run(input, packs, "test");
-      const mocks = await prepareMocks(input, apis, packs);
+      const mocks = await prepareMocks(input, await run(input, packs, "test"), packs);
       for (const api of mocks.apis) {
         assert.equal(api.problem, undefined);
         for (const [operation, o] of api.operations.entries()) {
@@ -477,10 +476,20 @@ describe("playground upgrade", () => {
     assert.ok(answered > 10, String(answered));
   });
 
+  it("has the meanings of the data dictionary in the documentation", async () => {
+    const api = 'openapi: 3.1.0\ninfo: { title: A, version: "1" }\npaths:\n  /a:\n    get:\n      parameters: [{ name: limit, in: query, schema: { type: integer } }]\n      responses: { "200": { description: OK } }\n';
+    const about = async (dictionary: string) => {
+      const input: RunInput = { files: { ".apiward.yaml": "dictionary: { file: words/d.yaml }\napis: { a: { entry: a.yaml } }\n", "words/d.yaml": dictionary, "a.yaml": api }, recommended: true, useConfig: true, today: "2026-12-22" };
+      return (await prepareMocks(input, await run(input, packs, "test"), packs)).api("a")?.operation(0)?.parameters[0]?.about;
+    };
+    assert.equal(await about("terms: { limit: { means: The most on a page } }\n"), "The most on a page");
+    assert.equal(await about("terms: { limit: { meens: 1 } }\n"), undefined, "a mistake in it");
+  });
+
   it("can ask for an example whose name has a comma", async () => {
     const spec = { openapi: "3.1.0", info: { title: "A", version: "1" }, paths: { "/a": { get: { responses: { 200: { description: "OK", content: { "application/json": { examples: { one: { value: 1 }, "none, empty; &": { value: 2 } } } } } } } } } };
     const input: RunInput = { files: { "a.json": JSON.stringify(spec) }, recommended: true, useConfig: true, today: "2026-12-22" };
-    const mocks = await prepareMocks(input, (await run(input, packs, "test")).apis, packs);
+    const mocks = await prepareMocks(input, await run(input, packs, "test"), packs);
     const sent = mocks.send({ api: "a", operation: 0, fields: [], prefer: { code: 200, example: "none, empty; &" } });
     assert.deepEqual([sent?.answer.status, sent?.answer.body.trim(), sent?.url], [200, "2", "/a"]);
   });
@@ -488,8 +497,9 @@ describe("playground upgrade", () => {
   it("makes up other data each time, and says where data is from", async () => {
     const files = { "petstore-3.0.yaml": readFileSync(join(SAMPLES, "petstore-3.0.yaml"), "utf8") };
     const input: RunInput = { files, recommended: true, useConfig: true, today: "2026-12-22" };
-    const { apis, issues } = await run(input, packs, "test");
-    const mocks = await prepareMocks(input, apis, packs);
+    const output = await run(input, packs, "test");
+    const { issues } = output;
+    const mocks = await prepareMocks(input, output, packs);
     const list = (made?: number) => mocks.send({ api: "petstore-3.0", operation: 0, fields: [], prefer: made === undefined ? {} : { made } });
     const answers = [list(), list(2), list(3), list(4)];
     assert.ok(answers.every((a) => a?.answer.status === 200 && a.answer.source === "generated"));
@@ -515,7 +525,7 @@ describe("playground upgrade", () => {
       "/hard-example": get("200", { schema: hard, example: "abcdefg1" }),
     };
     const input: RunInput = { files: { "a.json": JSON.stringify({ openapi: "3.1.0", info: { title: "A", version: "1" }, paths }) }, recommended: true, useConfig: true, today: "2026-12-22" };
-    const mocks = await prepareMocks(input, (await run(input, packs, "test")).apis, packs);
+    const mocks = await prepareMocks(input, await run(input, packs, "test"), packs);
     const ask = (path: string, prefer: { code?: number; made?: number } = {}) => {
       const sent = mocks.send({ api: "a", operation: Object.keys(paths).indexOf(path), fields: [], prefer });
       return [sent?.answer.status, sent?.answer.source, sent?.next !== undefined, sent?.given, sent?.mistake !== undefined];
@@ -562,7 +572,7 @@ describe("playground upgrade", () => {
     for (const spec of [two, ...["3.0.0", "3.0.1", "3.0.2", "3.0.3", "3.0.4", "3.1.0", "3.1.1", "3.1.2", "3.2.0"].map(three)]) {
       const version = "swagger" in spec ? spec.swagger : spec.openapi;
       const input: RunInput = { files: { "a.json": JSON.stringify(spec) }, recommended: true, useConfig: true, today: "2026-12-22" };
-      const mocks = await prepareMocks(input, (await run(input, packs, "test")).apis, packs);
+      const mocks = await prepareMocks(input, await run(input, packs, "test"), packs);
       const send = (operation: number, change: (value: string) => string = (v) => v, made?: number) => {
         const form = mocks.form("a", operation);
         return mocks.send({ api: "a", operation, fields: (form?.fields ?? []).map((f) => ({ ...f, value: change(f.value) })), ...(form?.bodies[0] ? { body: form.bodies[0] } : {}), prefer: made === undefined ? {} : { made } });
@@ -582,7 +592,7 @@ describe("playground upgrade", () => {
   it("says why there is no mock", async () => {
     const of = async (text: string) => {
       const input: RunInput = { files: { "a.yaml": text }, recommended: true, useConfig: true, today: "2026-12-22" };
-      return (await prepareMocks(input, (await run(input, packs, "test")).apis, packs)).apis;
+      return (await prepareMocks(input, await run(input, packs, "test"), packs)).apis;
     };
     assert.match((await of("openapi: 3.0\ninfo: { title: A, version: '1' }\npaths: {}\n"))[0]?.problem ?? "", /three numbers/);
     assert.match((await of("openapi: 3.0.4\ninfo: [\n"))[0]?.problem ?? "", /can't be read/);
@@ -592,7 +602,7 @@ describe("playground upgrade", () => {
 it("follows references across files and APIs, and says what leads nowhere", async () => {
   const api = (ref: string) => `openapi: 3.1.0\ninfo: { title: A, version: "1" }\npaths:\n  /a:\n    get:\n      responses:\n        "200": { $ref: "${ref}" }\n`;
   const input: RunInput = { files: { "my apis/one.yaml": api("shared.yaml#/Ok"), "my apis/two.yaml": api("shared.yaml#/Ok"), "my apis/three.yaml": api("gone.yaml#/Ok"), "my apis/shared.yaml": "No: { description: No }\nOk:\n  description: Fine\n" }, recommended: true, useConfig: true, today: "2027-01-01" };
-  const graphs = (await loadApis(input, (await run(input, packs, "test")).apis, packs)).map((a) => a.graph);
+  const graphs = (await loadApis(input, await run(input, packs, "test"), packs)).map((a) => a.graph);
   const ask = (what: "definition" | "uses", path: string, line: number, column: number) => answerLinks(graphs, linksIn(graphs), { what, path: `my apis/${path}`, line, column });
   assert.deepEqual(ask("definition", "one.yaml", 7, 30), { to: { path: "my apis/shared.yaml", line: 2, column: 1 }, name: "Ok" });
   assert.deepEqual(ask("definition", "three.yaml", 7, 30), { problem: '"gone.yaml#/Ok" leads nowhere, or to a file that isn\'t loaded' });
@@ -605,7 +615,7 @@ it("follows references across files and APIs, and says what leads nowhere", asyn
 it("lists the uses of one definition when APIs refer to different ones around the place", async () => {
   const api = (ref: string) => `openapi: 3.1.0\ninfo: { title: A, version: "1" }\npaths: {}\ncomponents:\n  schemas:\n    X: { $ref: "${ref}" }\n`;
   const input: RunInput = { files: { "one.yaml": api("shared.yaml#/Pet"), "two.yaml": api("shared.yaml#/Pet/properties/name"), "shared.yaml": "Pet:\n  properties:\n    name: { type: string }\n" }, recommended: true, useConfig: true, today: "2027-01-01" };
-  const graphs = (await loadApis(input, (await run(input, packs, "test")).apis, packs)).map((a) => a.graph);
+  const graphs = (await loadApis(input, await run(input, packs, "test"), packs)).map((a) => a.graph);
   const ask = (line: number, column: number) => answerLinks(graphs, linksIn(graphs), { what: "uses", path: "shared.yaml", line, column });
   assert.deepEqual([ask(3, 6).name, ask(3, 6).uses?.map((u) => u.path)], ["name", ["two.yaml"]]);
   assert.deepEqual([ask(1, 2).name, ask(1, 2).uses?.map((u) => u.path)], ["Pet", ["one.yaml"]]);

@@ -47,11 +47,14 @@ export class SchemaDocs {
   private left = 0;
 
   private readonly old: boolean;
+  /** Of properties, by their names. */
+  private readonly meanings: ReadonlyMap<string, string>;
 
   /** `old`: before OpenAPI 3.1, which brought the conditions. */
-  constructor(places: Places, old: boolean) {
+  constructor(places: Places, old: boolean, meanings: ReadonlyMap<string, string>) {
     this.places = places;
     this.old = old;
+    this.meanings = meanings;
   }
 
   /** Before the schemas of an operation. Those of its many answers can all be large: when that is too much, the others open on their own. */
@@ -183,9 +186,14 @@ export class SchemaDocs {
     // Very many of them: each is there, and opens on its own
     const show = (place: Place): DocsSchema => (many ? { type: this.typeOf(place, 0), facts: [], ...this.named(place), ...this.key(place) } : this.view(place, depth + 1));
     return {
-      ...(properties.size > 0 ? { properties: [...properties].map(([name, place]) => ({ name, required: required.has(name), schema: show(place) })) } : {}),
+      ...(properties.size > 0 ? { properties: [...properties].map(([name, place]) => ({ name, required: required.has(name), schema: many ? show(place) : this.explained(name, show(place)) })) } : {}),
       ...(choices.length > 0 ? { variants: choices.map(({ how, list }) => ({ how, list: list.map(show) })) } : {}),
     };
+  }
+
+  private explained(name: string, schema: DocsSchema): DocsSchema {
+    const means = schema.about === undefined ? this.meanings.get(name) : undefined;
+    return means === undefined ? schema : { ...schema, about: means };
   }
 
   private named(place: Place): Pick<DocsSchema, "from"> {

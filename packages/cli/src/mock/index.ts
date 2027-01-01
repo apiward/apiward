@@ -3,9 +3,9 @@ import { existsSync } from "node:fs";
 import { relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { createMockServer, isLocal, problem, Sessions, type MockHead, type Mount } from "@apiward/mock";
-import { closest, type MockAnswer, type MockListing, type MockOptions, visible } from "@apiward/engine";
+import { closest, loadDictionary, meaningsFor, type Dictionary, type Meaning, type MockAnswer, type MockListing, type MockOptions, visible } from "@apiward/engine";
 import { decoded, DocsPage, filesOf, type DescribedFiles } from "../docs-page.ts";
-import { ConfigProblem, displayPath, readConfig } from "../project.ts";
+import { ConfigProblem, displayPath, readConfig, readOptional } from "../project.ts";
 import { host as disk } from "../runner.ts";
 import { Inputs, nextChange } from "../watch.ts";
 import { answerAboutSessions, isAboutSessions } from "./sessions.ts";
@@ -14,6 +14,7 @@ import { loadApi, MockProblem, type LoadedApi, type MockCommand, type Source } f
 
 export { MockProblem };
 
+type Described = DescribedFiles & { readonly meanings: readonly Meaning[] };
 type Drop = NonNullable<MockCommand["drop"]>[number];
 const isNamed = (name: string, { id, method, path }: Pick<MockListing, "id" | "method" | "path">) => name === id || name === `${method} ${path}`;
 
@@ -53,7 +54,7 @@ export async function mock(command: MockCommand): Promise<number> {
   const cwd = process.cwd();
   const stop = new AbortController();
   const drops = new Drops(command.drop ?? []);
-  let described = new Map<string, DescribedFiles>();
+  let described = new Map<string, Described>();
   const page = command.docs === true ? openPage() : undefined;
   // Kept when a file is loaded again
   const sessions = command.state === true ? new Sessions(say) : undefined;
@@ -63,8 +64,8 @@ export async function mock(command: MockCommand): Promise<number> {
   let shown = "";
 
   const load = async (inputs: Inputs) => {
-    const { apis, notes } = await loadApis(command, inputs, cwd, drops, sessions);
-    const files = page === undefined ? [] : await Promise.all(apis.map(async (a) => [a.id, await filesOf(a)] as const));
+    const { apis, notes, dictionary } = await loadApis(command, inputs, cwd, drops, sessions);
+    const files = page === undefined ? [] : await Promise.all(apis.map(async (a) => [a.id, { ...(await filesOf(a)), meanings: dictionary === undefined ? [] : meaningsFor(dictionary, a.names()) }] as const));
     const mounts = use(apis);
     described = new Map(files);
     return () => {
@@ -130,11 +131,11 @@ export function openPage(): DocsPage {
 /** Methods other than GET don't get this far in a browser, except by mistake. */
 export const onlyGet = ({ method, path }: MockHead): MockAnswer | undefined => (method === "GET" || method === "HEAD" ? undefined : problem(405, "METHOD_NOT_ALLOWED", "Method not allowed", `${path} takes GET, HEAD`, { allow: "GET, HEAD" }));
 
-function pageFile(page: DocsPage, head: MockHead, mounts: readonly Mount[], described: ReadonlyMap<string, DescribedFiles>): MockAnswer {
+function pageFile(page: DocsPage, head: MockHead, mounts: readonly Mount[], described: ReadonlyMap<string, Described>): MockAnswer {
   const refused = onlyGet(head) ?? page.file(head.path);
   if (refused !== undefined) return refused;
   if (head.path === "/docs/apis.json") {
-    const apis = [...described].map(([id, { entry }]) => ({ name: id, src: `api/${encodeURIComponent(id)}/${entry}`, mock: `..${mounts.find((m) => m.api.id === id)?.base ?? ""}` }));
+    const apis = [...described].map(([id, { entry, meanings }]) => ({ name: id, src: `api/${encodeURIComponent(id)}/${entry}`, mock: `..${mounts.find((m) => m.api.id === id)?.base ?? ""}`, ...(meanings.length > 0 ? { meanings } : {}) }));
     return page.list(apis);
   }
   const [, id = "", file = ""] = /^\/docs\/api\/([^/]+)\/(.+)$/s.exec(head.path) ?? [];
@@ -148,7 +149,7 @@ function explain(err: unknown, cwd: string): string {
   return `  ${err instanceof Error ? err.message : String(err)}`;
 }
 
-async function loadApis(command: MockCommand, inputs: Inputs, cwd: string, drops: Drops, sessions: Sessions | undefined): Promise<{ readonly apis: LoadedApi[]; readonly notes: string[] }> {
+async function loadApis(command: MockCommand, inputs: Inputs, cwd: string, drops: Drops, sessions: Sessions | undefined): Promise<{ readonly apis: LoadedApi[]; readonly notes: string[]; readonly dictionary?: Dictionary }> {
   const host = inputs.noting(disk);
   const notes: string[] = [];
   if (command.config !== undefined) inputs.addFile(pathToFileURL(command.config).href);
@@ -186,5 +187,9 @@ async function loadApis(command: MockCommand, inputs: Inputs, cwd: string, drops
   }
   if (apis.length === 0) throw new MockProblem(["there is no API to mock", ...notes].join("\n  "));
   drops.verify(apis);
-  return { apis, notes };
+  if (command.docs !== true || config?.dictionary === undefined) return { apis, notes };
+  const { text } = await readOptional(host, config.dictionary, config.root);
+  const { dictionary } = text === undefined ? {} : loadDictionary(text, config.dictionary);
+  if (dictionary !== undefined) return { apis, notes, dictionary };
+  return { apis, notes: [...notes, `${displayPath(config.dictionary, cwd)} ${text === undefined ? "can't be read" : "has a mistake"}, so the documentation has no meanings from it; apiward check shows why`] };
 }

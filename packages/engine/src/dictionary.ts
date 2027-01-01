@@ -1,5 +1,6 @@
 /** The data dictionary of a project, and the rule that it makes: names that aren't registered, that the team doesn't want, or that have another type. */
 import { PLACES, styleOf, type NamedValue, type NamePlace } from "./api-names.ts";
+import type { Meaning } from "./docs.ts";
 import type { FormatPack } from "./format.ts";
 import { guide } from "./guide.ts";
 import { fingerprint, type Severity } from "./issue.ts";
@@ -128,23 +129,43 @@ function checkerFor(place: NamePlace, dictionary: Dictionary, differing: Readonl
   };
 }
 
-/** What a name stands for in this place. `name` is the right one, if it is registered under another. */
-export function meaningOf(dictionary: Dictionary, name: string, place: NamePlace): Pick<Term, "name" | "means" | "types"> | undefined {
-  if (!dictionary.in.includes(place)) return undefined;
-  const written = (text: string) => (place === "header" ? text.toLowerCase() : text);
-  const isHere = ({ in: places }: { readonly in?: readonly NamePlace[] }) => places === undefined || places.includes(place);
-  const here = [...dictionary.terms.values()].filter(isHere);
-  const own = here.find((term) => written(term.name) === written(name));
-  if (own !== undefined) return { ...own, name };
-  const other = here.find((term) => term.insteadOf.some((text) => written(text) === written(name)));
-  if (other !== undefined) return other;
+/** Says what a name stands for in a place. `name` is the right one, if it is registered under another. */
+export function meaningsIn(dictionary: Dictionary): (name: string, place: NamePlace) => Pick<Term, "name" | "means" | "types"> | undefined {
   const steps = new Effort(SELECT_STEPS);
-  try {
-    const means = dictionary.allow.find((a) => a.means !== undefined && isHere(a) && a.fits(name, steps))?.means;
-    return means === undefined ? undefined : { name, means };
-  } catch {
-    return undefined; // a pattern that takes too long, as the check says
-  }
+  const isHere = (place: NamePlace) => ({ in: places }: { readonly in?: readonly NamePlace[] }) => places === undefined || places.includes(place);
+  const known = new Map<NamePlace, { readonly own: ReadonlyMap<string, Term>; readonly others: ReadonlyMap<string, Term> }>();
+  return (name, place) => {
+    if (!dictionary.in.includes(place)) return undefined;
+    const written = (text: string) => (place === "header" ? text.toLowerCase() : text);
+    let here = known.get(place);
+    if (here === undefined) {
+      const terms = [...dictionary.terms.values()].filter(isHere(place));
+      known.set(place, (here = { own: new Map(terms.map((t) => [written(t.name), t])), others: new Map(terms.flatMap((t) => t.insteadOf.map((other) => [written(other), t] as const))) }));
+    }
+    const own = here.own.get(written(name));
+    if (own !== undefined) return { ...own, name };
+    const other = here.others.get(written(name));
+    if (other !== undefined) return other;
+    try {
+      const means = dictionary.allow.find((a) => a.means !== undefined && isHere(place)(a) && a.fits(name, steps))?.means;
+      return means === undefined ? undefined : { name, means };
+    } catch {
+      return undefined; // a pattern that takes too long, as the check says
+    }
+  };
+}
+
+/** The meanings of the names that an API has, for its documentation. */
+export function meaningsFor(dictionary: Dictionary, names: readonly Pick<NamedValue, "name" | "in">[]): Meaning[] {
+  const meaningOf = meaningsIn(dictionary);
+  const seen = new Set<string>();
+  return names.flatMap(({ name, in: place }): Meaning[] => {
+    const key = `${place} ${name}`;
+    if (seen.has(key)) return [];
+    seen.add(key);
+    const means = meaningOf(name, place)?.means?.trim() ?? "";
+    return means === "" ? [] : [[place, name, means]];
+  });
 }
 
 export interface NameProblem {

@@ -36,7 +36,10 @@ export interface DocsOptions {
 export type DocsExport = "postman" | "bruno";
 
 /** Without a name, it is what tells the addresses apart: "v1" and "v2" for "v1/openapi.yaml" and "v2/openapi.yaml". */
-export type DocsApi = string | (({ readonly src: string; readonly name?: string } | { readonly spec: string | object; readonly name: string }) & { readonly server?: string; readonly mock?: string });
+export type DocsApi = string | (({ readonly src: string; readonly name?: string } | { readonly spec: string | object; readonly name: string }) & { readonly server?: string; readonly mock?: string; readonly meanings?: readonly DocsMeaning[] });
+
+/** Shown where the description doesn't say what a name stands for, such as `["property", "customerID", "Who buys"]`. */
+export type DocsMeaning = readonly [place: "property" | "query" | "path" | "form" | "header" | "cookie", name: string, means: string];
 
 /** Without a title, a file has the one in its first heading. */
 export type DocsOwnPage = string | { readonly src: string; readonly title?: string } | { readonly title: string; readonly text: string };

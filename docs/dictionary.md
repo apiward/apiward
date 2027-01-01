@@ -208,6 +208,8 @@ customerID  string (uuid)
 
 If a name is only wrong in some places, such as in properties but not in headers, they are behind the message.
 
+The documentation in [the playground](https://apiward.github.io/apiward/playground/) and in [`apiward mock --docs`](mock.md#see-it-in-a-browser) has the meanings too, for names that your description doesn't explain.
+
 [Editors](editors.md) show the meaning when you point at a name, and [AI agents](mcp.md#tools) can look names up before they write.
 
 ### Write it from your APIs

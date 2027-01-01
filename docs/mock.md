@@ -51,6 +51,8 @@ npx apiward mock openapi.yaml --docs
 
 With `--docs`, the server also has a page at http://127.0.0.1:4010/docs with [the documentation](embed.md) of all its APIs, and a menu to choose from. **Send** calls the running mock, so you see its real answers, and its log has the requests. Nothing is sent before you press it.
 
+If your `.apiward.yaml` has [a data dictionary](dictionary.md#register-the-names), names without a description show their meaning from there. Who can open the page sees only the meanings of names that the APIs have.
+
 The page is off unless you ask for it, and needs nothing from other sites. While it is on, an API can't have paths of its own below `/docs`.
 
 <picture>

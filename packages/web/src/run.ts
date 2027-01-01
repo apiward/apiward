@@ -168,6 +168,8 @@ export interface RunOutput {
   readonly ruleErrors: readonly Problem[];
   /** Files fetched from the network in URL mode, so the viewer can show them. */
   readonly fetched: Readonly<Record<string, string>>;
+  /** The file with the data dictionary, if there is one without a mistake. */
+  readonly dictionary?: string;
   /** Whether a config file was used. */
   readonly configUsed: boolean;
   readonly ms: number;
@@ -317,6 +319,7 @@ export async function run(input: RunInput, packs: readonly FormatPack[], toolVer
   let groups: { rules: Rule[]; overrides: Map<string, SeveritySetting>; recommended: boolean; optional: string[]; apis: ApiSpec[] }[] = [{ rules: [], overrides: new Map(), recommended: input.recommended, optional: [], apis: [] }];
   let context = "dev";
   let configUsed = false;
+  let usedDictionary: string | undefined;
 
   // Spectral rulesets, used as they are
   const files: RulesetFiles = { read: (uri) => memory.get(uri), name: pathOf };
@@ -367,7 +370,10 @@ export async function run(input: RunInput, packs: readonly FormatPack[], toolVer
         const loaded = text === undefined ? undefined : loadDictionary(text, config.dictionary);
         if (loaded === undefined) configErrors.push(problemAt(config.doc, configPath, ["dictionary", "file"], `dictionary.file: ${path} isn't loaded here`));
         for (const e of loaded?.errors ?? []) configErrors.push({ path, ...(e.start ? { line: e.start.line, column: e.start.column } : {}), message: e.message });
-        if (loaded?.dictionary !== undefined) inDictionary = dictionaryRule(loaded.dictionary, openapiPack.names, config.mayDiffer);
+        if (loaded?.dictionary !== undefined) {
+          usedDictionary = path;
+          inDictionary = dictionaryRule(loaded.dictionary, openapiPack.names, config.mayDiffer);
+        }
       }
       groups = all.map((v) => {
         const optional = v.extends.flatMap((x) => builtIn.get(x) ?? []);
@@ -573,6 +579,7 @@ export async function run(input: RunInput, packs: readonly FormatPack[], toolVer
     configErrors,
     ruleErrors,
     fetched,
+    ...(usedDictionary !== undefined ? { dictionary: usedDictionary } : {}),
     configUsed,
     ms: Math.round(performance.now() - started),
     sarif: formatSarif(result, { toolVersion, root: ROOT }),

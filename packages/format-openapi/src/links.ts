@@ -1,7 +1,8 @@
 /** From a reference to what it leads to, and from a definition to all that refer to it: for editors. */
 import { at, get, getEntry, isString, keysTo, type ApiGraph, type Document, type NamePlace, type Node, type PointerSegment, type Step, type Target } from "@apiward/engine";
 import { DATA, dynamicTargets, hasAnchors, mappingTarget, NAMES } from "./assemble.ts";
-import { placeOf, SAID_ELSEWHERE } from "./names.ts";
+import { SAID_ELSEWHERE } from "./names.ts";
+import { placeOf } from "./types.ts";
 
 export interface Range {
   readonly start: number;

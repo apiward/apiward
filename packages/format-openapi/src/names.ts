@@ -1,7 +1,7 @@
 /** The properties, parameters and headers of an API with their types, for `apiward dictionary`. */
-import { get, isArray, isObject, isString, keysTo, type ApiGraph, type ApiNames, type Document, type NamedValue, type Node, type NamePlace, type Step, type Target } from "@apiward/engine";
+import { get, isArray, isObject, isString, keysTo, type ApiGraph, type ApiNames, type Document, type NamedValue, type NamePlace, type Node, type Step, type Target } from "@apiward/engine";
 import { isMappedFile, isUnchecked, splitRef } from "./assemble.ts";
-import type { Family } from "./types.ts";
+import { placeOf, type Family } from "./types.ts";
 import { walkParts } from "./walk.ts";
 
 /** Variants in variants. Deeper ones count as anything. */
@@ -13,9 +13,6 @@ const MOST_FOR_ONE = 500;
 const MOST_STEPS = 500_000;
 const TYPES: ReadonlySet<string> = new Set(["string", "number", "integer", "boolean", "object", "array", "null"]);
 const LONGEST_FORMAT = 50;
-/** By the `in` of a parameter. */
-export const placeOf = (where: string): NamePlace | undefined => (Object.hasOwn(PARAMETERS, where) ? PARAMETERS[where] : undefined);
-const PARAMETERS: Readonly<Record<string, NamePlace>> = { query: "query", path: "path", formData: "form", header: "header", cookie: "cookie" };
 /** OpenAPI 3 ignores these: other fields say what they have. */
 export const SAID_ELSEWHERE: Readonly<Record<"request" | "answer", readonly string[]>> = { request: ["accept", "content-type", "authorization"], answer: ["content-type"] };
 

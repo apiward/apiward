@@ -1,5 +1,5 @@
 /** Makes a mock from a description, in this process. */
-import { ApiTooLarge, HostError, type ApiConfig, type ApiMock, type Host, type MockOptions } from "@apiward/engine";
+import { ApiTooLarge, HostError, type ApiConfig, type ApiMock, type Host, type MockOptions, type NamedValue } from "@apiward/engine";
 import type { MockApi } from "@apiward/mock";
 import { displayPath } from "../project.ts";
 import { packs } from "../runner.ts";
@@ -32,6 +32,8 @@ export interface LoadedApi extends MockApi {
   readonly texts: ReadonlyMap<string, string>;
   /** Loads it again, from other addresses. */
   readonly assemble: (entry: string, from: Host) => Promise<unknown>;
+  /** Of its properties and parameters. */
+  readonly names: () => readonly NamedValue[];
 }
 
 export type Source = Pick<ApiConfig, "id" | "entry" | "format" | "status" | "sunset">;
@@ -77,6 +79,7 @@ export async function loadApi(source: Source, from: Host, command: Pick<MockComm
     entry,
     texts,
     assemble: async (uri, other) => pack.assemble(uri, other),
+    names: () => pack.names?.(graph, version).names ?? [],
     mock,
     deprecated: source.status !== "active",
     ...(source.sunset !== undefined ? { sunset: source.sunset } : {}),
