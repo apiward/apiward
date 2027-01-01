@@ -1,11 +1,12 @@
 import {
-  accessPolicy, check, dictionaryRule, diffApis, loadDictionary, MemoryHost, requireRule,
+  accessPolicy, ApiTooLarge, check, dictionaryRule, diffApis, loadDictionary, MemoryHost, requireRule,
   type ApiGraph, type CheckOptions, type FormatPack, type Rule,
 } from "@apiward/engine";
 import { openapiPack as pack, upgradeOpenApi } from "@apiward/format-openapi";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { TrafficCheck } from "../../engine/src/traffic.ts";
+import { openSession } from "@apiward/docs";
+import { folder } from "./folder.ts";
 import { hostile } from "./hostile.ts";
 import { cpuTime, within } from "./slow-input.ts";
 
@@ -87,7 +88,11 @@ describe("every feature with small descriptions that are made to take long", () 
       const slow: string[] = [];
       for (const [name, run] of Object.entries({ ...FEATURES, ...MORE })) {
         const start = cpuTime();
-        await run(input);
+        try {
+          await run(input);
+        } catch (e) {
+          if (!(e instanceof ApiTooLarge)) throw e;
+        }
         try {
           within(cpuTime() - start, 10_000, name);
         } catch (e) {
@@ -97,28 +102,36 @@ describe("every feature with small descriptions that are made to take long", () 
       assert.deepEqual(slow, []);
     });
 
-  it("says what is left out", async () => {
-    const { graph, changed } = await inputOf(hostile()["a path item with many operations"]!());
-    const left = /^the API is too large, so 24,750,000 of its operations are left out$/;
-    for (const { problems } of [pack.mock!(graph, VERSION, { seed: 1, invalidStatus: 422 }), pack.cases!(graph, VERSION, 1), pack.traffic!(graph, VERSION)])
-      assert.ok(problems.some((p) => left.test(p.message)));
-    assert.equal(pack.docs!(graph, VERSION).overview().left, 24_750_000);
+  it("says that there are too many operations", async () => {
+    const api = hostile()["a path item with many operations"]!();
+    const { graph, changed } = await inputOf(api);
+    const message = "the API has 25,000,000 operations, and at most 1,000,000 are possible here";
+    for (const run of [FEATURES.mock, FEATURES.cases, FEATURES.traffic, FEATURES.docs]) assert.throws(() => run({ graph } as Input), (e) => e instanceof ApiTooLarge && e.message === message);
     assert.match(diffApis(graph, changed, pack).toolErrors.join(), /too many/);
+
+    const at = folder({ "a.json": JSON.stringify(api), "a.har": JSON.stringify({ log: { entries: [] } }) });
+    for (const args of [["mock", "a.json", "--port", "0"], ["cases", "a.json"], ["verify", "a.har", "--spec", "a.json"]]) {
+      const { all, status } = at.run(...args);
+      assert.ok(all.includes(message) && status !== 0, `${args[0]}: ${status} ${all}`);
+    }
+    const session = openSession([{ id: "a", pack, graph }], (uri) => uri);
+    assert.deepEqual([session.apis.map((a) => a.problem), session.docs().map((d) => d.problem)], [[`The mock and the documentation can't show this: ${message}.`], [`The mock and the documentation can't show this: ${message}.`]]);
+    const { issues } = await check([{ id: "a", entry: URI }], { host: new MemoryHost({ [URI]: JSON.stringify(api) }), packs: [pack], optional: ["kong"] });
+    assert.deepEqual(issues.map((i) => [i.ruleId, i.message]), [["kong/too-many-operations", `The rules about Kong don't check this: ${message}`]]);
   });
 
-  it("doesn't say that a request isn't in the contract when it can be one of those left out", async () => {
-    const exchange = { at: "1", origin: "https://a.example.com", method: "M1", query: "", path: "/p4999", headers: {}, status: 200, answerHeaders: {} };
-    const told = async (name: string) => {
-      const { graph } = await inputOf(hostile()[name]!());
-      return new TrafficCheck(graph, pack.traffic!(graph, VERSION)).addUnknown({}, exchange, "/p4999");
-    };
-    assert.deepEqual([await told("a path item with many operations"), await told("many tags")], [false, true]);
-  });
-
-  it("says it once for all rules of Kong", async () => {
-    const api = JSON.stringify(hostile()["a path item with many operations"]!());
-    const { issues } = await check([{ id: "a", entry: URI }], { host: new MemoryHost({ [URI]: api }), packs: [pack], optional: ["kong"] });
-    assert.deepEqual(issues.filter((i) => i.message.includes("too large")).map((i) => [i.ruleId, i.message]), [["kong/paths-required", "The API is too large for the rules about Kong, so 24,950,000 of its operations aren't looked at"]]);
+  it("compares answers that were shared and are written out now", async () => {
+    const error = (also: object) => ({ description: "Error", headers: Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`X-${i}`, { schema: { type: "string" } }]).concat(Object.entries(also))) });
+    const load = (one: (name: string) => object) => pack.assemble(URI, new MemoryHost({ [URI]: JSON.stringify({
+      openapi: "3.1.0", info: { title: "A", version: "1" },
+      paths: Object.fromEntries(Array.from({ length: 1000 }, (_, i) => [`/p${i}`, { get: { responses: { 400: one("E4"), 500: one("E5") } } }])),
+      components: { responses: { E4: error({}), E5: error({}) } },
+    }) }));
+    const shared = await load((name) => ({ $ref: `#/components/responses/${name}` }));
+    const more = diffApis(shared, await load(() => error({ "X-New": { schema: { type: "string" } } })), pack);
+    assert.deepEqual([more.toolErrors, more.changes.length], [[], 2000]);
+    const same = diffApis(shared, await load(() => error({})), pack, { descriptions: true });
+    assert.deepEqual([same.toolErrors, same.changes], [[], []]);
   });
 
   it("compares a large API whose operations share their errors", async () => {

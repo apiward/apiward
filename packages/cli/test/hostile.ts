@@ -19,6 +19,9 @@ const sharing = (paths: number, item: Json, schemas: Json = {}): Json => ({
 });
 const post = (operation: Json) => ({ post: { responses: OK, ...operation } });
 
+/** `n` schemas inside each other, without a name. */
+const nested = (n: number, last: Json): Json => times(n, (i) => i).reduce<Json>((inner) => ({ anyOf: [inner, { type: "boolean" }] }), last);
+
 /** `many` of each thing and as many paths, and texts of `long` characters. */
 export const hostile = (MANY = 5000, LONG = 1_000_000): Readonly<Record<string, () => Json>> => ({
   "a path item with many operations": () => sharing(MANY, { additionalOperations: map(MANY, () => ({ responses: OK }), "M") }),
@@ -37,5 +40,6 @@ export const hostile = (MANY = 5000, LONG = 1_000_000): Readonly<Record<string, 
   "many servers": () => sharing(MANY, post({ servers: times(MANY, (i) => ({ url: `https://a${i}.example.com/{v}`, variables: { v: { default: "1" } } })) })),
   "many properties": () => sharing(MANY, post({ requestBody: { content: json(ref("S")) }, responses: answer(json(ref("S"))) }), { S: { type: "object", required: times(MANY, (i) => `n${i}`), properties: map(MANY, () => text) } }),
   "many values": () => sharing(MANY, post({ parameters: [param(0, { schema: { enum: times(MANY, (i) => `v${i}`) } })], requestBody: { content: json({ enum: times(MANY, (i) => i) }) } })),
+  "variants inside each other, with many references at the end": () => sharing(MANY, post({ requestBody: { content: json(nested(200, { ...text, "x-a": times(MANY * 4, (i) => ref(`n${i}`)) })) } })),
   "schemas that all lead to each other": () => sharing(MANY, post({ requestBody: { content: json(ref("n0")) }, responses: answer(json(ref("n0"))) }), map(300, (i) => ({ allOf: [ref(`n${(i + 1) % 300}`), ref(`n${(i * 7) % 300}`)], oneOf: [ref(`n${(i * 13) % 300}`), { enum: [null] }], properties: { a: ref(`n${(i * 3) % 300}`) } }))),
 });
