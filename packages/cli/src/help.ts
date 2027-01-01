@@ -254,7 +254,7 @@ export const COMMANDS: Readonly<Record<string, CommandHelp>> = {
       CONFIG,
     ],
     examples: [["apiward cases", "All APIs of the project"], ["apiward cases openapi.yaml --operation createOrder --output cases.jsonl", "One operation, into a file"]],
-    exit: "0 cases were made · 3 tool, input or config error",
+    exit: "0 done, also if an API has no cases · 3 tool, input or config error",
     guide: "cases",
   },
   tools: {
