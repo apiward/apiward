@@ -1,7 +1,7 @@
 import type { AccessClass } from "../access-policy.ts";
 import { isForGraphql } from "../api-names.ts";
 import type { Dictionary } from "../dictionary.ts";
-import { PARAMETER_PLACES, unusedRequirements, type Requirement } from "../require.ts";
+import { isForGraphql as isEntryForGraphql, PARAMETER_PLACES, ROOT_TYPES, unusedRequirements, type Requirement } from "../require.ts";
 import { fitsName } from "../operation-filter.ts";
 import { resolveUri } from "../host.ts";
 import { at, positionAt, toValue, type Document, type Node, type Position, type PointerSegment } from "../model.ts";
@@ -199,9 +199,18 @@ export function loadConfig(text: string, uri: string, options: { readonly settin
   const required = Object.entries(raw.require ?? {});
   for (const [name, r] of required) {
     const say = (message: string, ...at: (string | number)[]) => void errors.push(errorAt(doc, ["require", name, ...at], `${["require", name, ...at].join(".")}: ${message}`));
-    if (![...PARAMETER_PLACES, "field", "property", "responseHeader"].some((key) => Object.hasOwn(r, key))) say("it has to name something that operations need: header, query, path, cookie, field, property or responseHeader");
-    if (r.responses !== undefined && r.property === undefined && r.responseHeader === undefined) say("this needs property or responseHeader", "responses");
-    if (r.required !== undefined && r.header === undefined && r.query === undefined && r.cookie === undefined) say("this is about header, query or cookie, and none of them is there", "required");
+    const forGraphql = isEntryForGraphql(r);
+    const forOpenapi = [...PARAMETER_PLACES, "property", "responseHeader", "responses"];
+    if (forGraphql) {
+      if (!r.in?.every((s) => (ROOT_TYPES as readonly string[]).includes(s))) say("query, mutation and subscription are GraphQL, and the others are OpenAPI: make an entry for each", "in");
+      for (const key of forOpenapi) if (Object.hasOwn(r, key)) say("GraphQL operations don't have this", key);
+      for (const side of ["only", "except"] as const) for (const key of ["methods", "tags"] as const) if (r[side]?.[key] !== undefined) say("GraphQL operations don't have this: say their names in paths, such as /login", side, key);
+      if (r.field?.some((f) => f !== "description") === true) say("of GraphQL operations, this can only be description", "field");
+    } else for (const key of ["directive", "argument"]) if (Object.hasOwn(r, key)) say("this is for GraphQL: say in: [query, mutation], or one of them", key);
+    const needs = forGraphql ? ["directive", "argument", "field"] : [...PARAMETER_PLACES, "field", "property", "responseHeader"];
+    if (![...needs, "directive", "argument", ...(forGraphql ? forOpenapi : [])].some((key) => Object.hasOwn(r, key))) say(`it has to name something that operations need: ${needs.slice(0, -1).join(", ")} or ${needs.at(-1)}`);
+    if (!forGraphql && r.responses !== undefined && r.property === undefined && r.responseHeader === undefined) say("this needs property or responseHeader", "responses");
+    if (r.required !== undefined && (forGraphql ? r.argument === undefined : r.header === undefined && r.query === undefined && r.cookie === undefined)) say(forGraphql ? "this is about argument, which isn't there" : "this is about header, query or cookie, and none of them is there", "required");
   }
   const cycle = lineageCycle(apis);
   if (cycle !== undefined) errors.push(errorAt(doc, ["apis", cycle[0] as string, "supersedes"], `supersedes forms a cycle: ${cycle.join(" → ")}`));
@@ -236,14 +245,14 @@ export function loadConfig(text: string, uri: string, options: { readonly settin
       onlyGraphql,
       unmatched: [
         // The service can be asked about others
-        ...(raw.require !== undefined && onlyGraphql ? ["require: all APIs are GraphQL, and it only checks OpenAPI so far"] : []),
+        ...(onlyGraphql ? required.filter(([, r]) => !isEntryForGraphql(r)).map(([name]) => `require.${name}: all APIs are GraphQL, and this entry is for OpenAPI: say in: [query, mutation], or one of them`) : []),
         ...[
-          ...classes.map(([name, c]) => ["access", name, c.apis] as const),
-          ...required.flatMap(([name, r]) => [["require", name, r.only?.apis] as const, ["require", name, r.except?.apis] as const]),
-        ].flatMap(([setting, name, patterns]) => (patterns ?? []).flatMap((pattern) => {
+          ...classes.map(([name, c]) => ["access", name, c.apis, false] as const),
+          ...required.flatMap(([name, r]) => [["require", name, r.only?.apis, isEntryForGraphql(r)] as const, ["require", name, r.except?.apis, isEntryForGraphql(r)] as const]),
+        ].flatMap(([setting, name, patterns, forGraphql]) => (patterns ?? []).flatMap((pattern) => {
           const fitting = apis.filter((a) => fitsName(pattern, a.id));
           if (fitting.length === 0) return [`${setting}.${name}: no API is called ${JSON.stringify(pattern)}`];
-          return fitting.every((a) => formatOf(a) === "graphql") ? [`${setting}.${name}: ${JSON.stringify(pattern)} is GraphQL, and ${setting} only checks OpenAPI`] : [];
+          return !forGraphql && !(onlyGraphql && setting === "require") && fitting.every((a) => formatOf(a) === "graphql") ? [`${setting}.${name}: ${JSON.stringify(pattern)} is GraphQL, and ${setting === "access" ? "access only checks" : "this entry is for"} OpenAPI`] : [];
         })),
       ],
       unused: [
@@ -417,6 +426,6 @@ export function entriesForApis({ access = [], require = [] }: Pick<ProjectConfig
 /** What to tell about entries of `require` that fitted no operation, once all APIs of these parts of the config were checked. */
 export function idleEntries(parts: readonly ProjectConfig[], rules: readonly Rule[], result: CheckResult): string[] {
   const others = new Set(result.apis.filter((a) => a.format === "graphql").map((a) => a.api));
-  const apis = parts.flatMap((c) => c.apis.filter((a) => formatOf(a) !== "graphql" && !others.has(a.id)).map((a) => a.id));
+  const apis = parts.flatMap((c) => c.apis.map((a) => ({ id: a.id, isGraphql: formatOf(a) === "graphql" || others.has(a.id) })));
   return unusedRequirements(rules, apis).map((name) => `require.${name} in ${(parts[0]?.uri ?? "").replace(/^.*\//, "")} checks nothing: no operation fits it`);
 }

@@ -39,7 +39,7 @@ const FEATURES = {
     { name: "a", only: { methods: ["GET", "POST"] }, header: ["x"], query: ["y"], field: ["x-owner", "summary"], property: ["code"] },
     { name: "b", responses: ["2XX"], property: ["code"], responseHeader: ["X-Id"] },
     { name: "c", in: ["webhooks", "callbacks"], header: ["x"], required: true, property: ["code"] },
-  ], pack.attributes)),
+  ], [pack])),
   access: rule(accessPolicy([{ name: "a", paths: ["/p1*"], tags: ["t1"], needs: "nothing" }, { name: "b", needs: "credentials" }], pack.access)),
   names: rule(dictionaryRule(dictionary, [pack])),
   references: ({ graph }: Input) => pack.references!(graph, VERSION),
