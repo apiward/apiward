@@ -5,6 +5,7 @@ import { DataCheck, readAnswer } from "./answer.ts";
 import { Budget, TooLong } from "./budget.ts";
 import { accepted, asksInUrl, checkRequest, parameters, readRequest } from "./request.ts";
 import { Schema } from "./schema.ts";
+import { GraphqlUsage } from "./usage.ts";
 
 /** Also below another path, as in `/api/graphql`. */
 const USUAL = "/graphql";
@@ -16,9 +17,11 @@ export function trafficGraphql(graph: ApiGraph, { endpoint }: TrafficOptions = {
     const root = schema.root(kind);
     for (const f of root?.fields.values() ?? []) operations.set(f, { label: `${root?.name}.${f.name}`, place: schema.at(f.loc), answers: [] });
   }
+  let counts: GraphqlUsage | undefined;
   return {
     operations: [...operations.values()],
-    sites: [siteOf(schema, operations, endpoint)],
+    usage: () => (counts ??= new GraphqlUsage(schema, [...operations.values()])),
+    sites: [siteOf(schema, operations, endpoint, () => counts)],
     paths: schema.home,
     problems: schema.root("query") === undefined && graph.entry !== undefined ? [{ uri: graph.entry.uri, message: "the schema has no type for queries, so they can't be compared; are all of its files there?" }] : [],
     ...(endpoint === undefined ? { guessed: USUAL } : {}),
@@ -36,7 +39,7 @@ function partsOf(endpoint: string): { readonly origin: string | undefined; reado
   return { origin: origin.endsWith(usual) ? origin.slice(0, -usual.length) : origin, path: endpoint.slice(end) };
 }
 
-function siteOf(schema: Schema, operations: ReadonlyMap<Field, TrafficOperation>, endpoint: string | undefined): TrafficSite {
+function siteOf(schema: Schema, operations: ReadonlyMap<Field, TrafficOperation>, endpoint: string | undefined, counts: () => GraphqlUsage | undefined): TrafficSite {
   const budget = new Budget();
   const { origin, path } = partsOf(endpoint ?? "");
   const bare = path.replace(/\/$/, "");
@@ -55,7 +58,7 @@ function siteOf(schema: Schema, operations: ReadonlyMap<Field, TrafficOperation>
       if (named && below === "/") return 2;
       return endpoint === undefined && (below.endsWith(USUAL) || below.endsWith(`${USUAL}/`)) ? 1 : 0;
     },
-    compare: (exchange) => compare(schema, operations, budget, exchange),
+    compare: (exchange) => compare(schema, operations, budget, exchange, counts()),
   };
 }
 
@@ -63,7 +66,7 @@ function siteOf(schema: Schema, operations: ReadonlyMap<Field, TrafficOperation>
 const emptyOf = (done: boolean, answered: number, deviations: readonly Deviation[]): Pick<Compared, "empty"> =>
   deviations.length > 0 || (done && answered > 0) ? {} : { empty: done ? "answers without an operation of the contract" : "answers that have errors and no data" };
 
-function compare(schema: Schema, operations: ReadonlyMap<Field, TrafficOperation>, budget: Budget, exchange: Exchange): Compared | Unmatched {
+function compare(schema: Schema, operations: ReadonlyMap<Field, TrafficOperation>, budget: Budget, exchange: Exchange, counts: GraphqlUsage | undefined): Compared | Unmatched {
   budget.start(exchange.query.length + (exchange.body?.length ?? 0) + (exchange.answerBody?.length ?? 0));
   const { status } = exchange;
   const result = { operations: [], refused: false, deviations: [], unchecked: [] };
@@ -84,7 +87,9 @@ function compare(schema: Schema, operations: ReadonlyMap<Field, TrafficOperation
       const deviations = [...(done ? [wrong] : []), ...answer.deviations];
       return { ...result, unsure: true, refused: failed && !done, failed, deviations, ...emptyOf(done, 0, deviations) };
     }
-    const checked = checkRequest(schema, budget, asked);
+    const uses = new Set<string>();
+    const checked = checkRequest(schema, budget, asked, counts === undefined ? undefined : (subject) => void uses.add(subject));
+    counts?.found(exchange, uses);
     const unknown = open(checked.deviations.length > 0);
     if (unknown !== undefined) return checked.foreign ? { path: exchange.path, unknown } : { ...unknown, unsure: !checked.known };
     const wrong = done ? checked.deviations.map((d) => ({ ...d, detail: `; it answered ${status}` })) : [];

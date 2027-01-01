@@ -9,6 +9,7 @@ import { isSubtype, type TypeRef } from "../typeref.ts";
 import type { Budget } from "./budget.ts";
 import { clipped, some } from "./names.ts";
 import type { Schema } from "./schema.ts";
+import type { Use } from "./usage.ts";
 
 /** In JSON, a text can be an enum value, too. */
 export type Given = Exclude<Literal, { kind: "list" | "object" }> | { readonly kind: "text"; readonly value: string } | { readonly kind: "list"; readonly items: readonly (Given | Json)[] } | { readonly kind: "object"; readonly fields: readonly (readonly [string, Given | Json])[] };
@@ -54,7 +55,7 @@ const SCALARS: Readonly<Record<string, (given: Given) => boolean>> = {
 };
 
 /** A list of work and not a function that calls itself: `variables` can be nested as deeply as someone likes. */
-export function checkInput(schema: Schema, budget: Budget, type: TypeRef, value: Given | Json, where: Where, variables: ReadonlyMap<string, Variable>, wrong: Wrong): void {
+export function checkInput(schema: Schema, budget: Budget, type: TypeRef, value: Given | Json, where: Where, variables: ReadonlyMap<string, Variable>, wrong: Wrong, use?: Use): void {
   /** Its names are what somebody sent, and can be about a person. Those in a query are written by its author. */
   const isSent = value.kind === "json";
   const work: { readonly type: TypeRef; readonly value: Given | Json; readonly where: Where; readonly item: boolean }[] = [{ type, value, where, item: false }];
@@ -86,10 +87,12 @@ export function checkInput(schema: Schema, budget: Budget, type: TypeRef, value:
       continue;
     }
     const def = schema.type(t.name);
+    if (def !== undefined) use?.(def.name);
     if (def?.kind === "SCALAR") {
       const accepts = Object.hasOwn(SCALARS, t.name) ? SCALARS[t.name] : undefined;
       if (accepts?.(given) === false) say(`takes ${t.name}, and it got ${given.kind === "int" && (t.name === "Int" || t.name === "Float") ? "a number that is out of its range" : WORDS[given.kind]}`);
     } else if (def?.kind === "ENUM") {
+      if ((given.kind === "enum" || given.kind === "text") && def.values.has(given.value)) use?.(`${def.name}.${given.value}`);
       if (!((given.kind === "enum" || given.kind === "text") && def.values.has(given.value))) say(`takes ${t.name}, which is one of ${some(def.values.keys())}, and it got ${given.kind === "enum" || given.kind === "text" ? "another value" : WORDS[given.kind]}`);
     } else if (def?.kind === "INPUT_OBJECT") {
       if (given.kind !== "object") {
@@ -105,7 +108,10 @@ export function checkInput(schema: Schema, budget: Budget, type: TypeRef, value:
       for (const [name, v] of given.fields) {
         const field = def.inputFields.get(name);
         if (field === undefined) wrong(isSent ? `${t.name} got a field that the contract doesn't have` : `${t.name} has no field "${clipped(name)}"`, place);
-        else work.push({ type: schema.ref(field.type), value: v, where: inputWhere(schema, `${t.name}.${name}`, field), item: false });
+        else {
+          use?.(`${t.name}.${name}`);
+          work.push({ type: schema.ref(field.type), value: v, where: inputWhere(schema, `${t.name}.${name}`, field), item: false });
+        }
       }
       if (schema.isOneOf(def)) {
         const [only] = given.fields.map(([, v]) => read(v));

@@ -169,7 +169,7 @@ describe("apiward diff --traffic", () => {
     assert.deepEqual(r["traffic"], { requests: 2, operations: { covered: 1, all: 2 }, from: "2026-12-03T10:00:00.000Z", to: "2026-12-03T10:00:00.000Z" });
   });
 
-  it("gives each API of a project its own requests, and compares GraphQL as before", () => {
+  it("gives each API of a project its own requests, also of GraphQL", () => {
     const git = (...args: string[]) => execFileSync("git", ["-c", "user.email=test@example.invalid", "-c", "user.name=test", ...args], { cwd: dir, stdio: "ignore" });
     const at = (base: string, spec: object) => ({ ...spec, servers: [{ url: base }] });
     git("init", "-q");
@@ -188,7 +188,7 @@ describe("apiward diff --traffic", () => {
     const { apis } = JSON.parse(r.out) as { apis: { api: string; result: { changes: Change[] }; traffic: { requests: number } }[] };
     const total = (id: string) => apis.find((x) => x.api === id)?.result.changes.find((c) => c.subject.endsWith("total"))?.observed?.status;
     assert.deepEqual([total("a"), total("b")], ["seen", "unobserved"]);
-    assert.equal(apis.find((x) => x.api === "s")?.result.changes[0]?.observed?.status, "unknown");
+    assert.equal(apis.find((x) => x.api === "s")?.result.changes[0]?.observed?.status, "seen");
     rmSync(join(dir, ".apiward.yaml"));
   });
 
@@ -267,9 +267,8 @@ describe("apiward diff --traffic", () => {
     const gone = run("--base", "HEAD", "--traffic", "t.jsonl");
     assert.match(gone.out, /API "b" was removed.*\n +recorded: {2}seen in 1 request\n/);
     assert.equal(gone.err, "");
-    // Nothing is said about how many requests a GraphQL API got
-    assert.match(gone.out, /Query\.b.*\n +recorded: {2}unknown: Apiward can't map recorded GraphQL/);
-    assert.equal(gone.out.match(/no request was for it/g)?.length, 1);
+    assert.match(gone.out, /Query\.b.*\n +recorded: {2}no traffic for it/);
+    assert.equal(gone.out.match(/no request was for it/g)?.length, 2);
     rmSync(join(dir, ".apiward.yaml"));
   });
 
@@ -331,7 +330,7 @@ describe("apiward diff --traffic", () => {
     put("t.jsonl", lines({ url: "/graphql", method: "POST", body: { query: "{ b }" }, answer: { data: { b: 1 } } }));
     const graphql = run("--base", "HEAD", "--api", "s", "--traffic", "t.jsonl", "--format", "json");
     assert.equal(graphql.status, 2, graphql.err);
-    assert.equal(status(graphql, "s"), "unknown");
+    assert.equal(status(graphql, "s"), "seen");
     rmSync(join(dir, ".apiward.yaml"));
   });
 });

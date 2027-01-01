@@ -5,7 +5,7 @@ import { host } from "../runner.ts";
 import { loadRival, sortTraffic, type Rival, type TrafficApi } from "./apis.ts";
 import { nothingFits, readRecordings, serverFrom, VerifyProblem } from "./index.ts";
 
-/** For a format whose traffic can't be mapped to changes, or a description that can't be read. */
+/** For a description that can't be read. */
 const nothingKnown = (reason: string): ApiUsage => ({
   add: () => {},
   observed: ({ direction }) => unknownUse(reason, direction === "output" ? "answers" : "requests"),
@@ -22,7 +22,7 @@ export async function observeRecordings(files: readonly string[], bases: readonl
   const { exchanges, unanswered } = await readRecordings(files);
   const usage = new Map<BaseApi, ApiUsage>();
   const apis: TrafficApi[] = [];
-  // GraphQL APIs: their requests aren't for the others
+  // APIs that aren't compared: their requests aren't for the others
   const rivals: Rival[] = [];
   /** APIs that others could have taken requests from. */
   const unclear = new Set<TrafficApi>();
@@ -39,13 +39,9 @@ export async function observeRecordings(files: readonly string[], bases: readonl
       if (!(err instanceof ApiTooLarge)) throw err;
       why = err.message;
     }
-    const counts = traffic?.usage?.();
-    usage.set(base, counts ?? nothingKnown(traffic === undefined ? why : "Apiward can't map recorded GraphQL to changes yet"));
-    if (version === undefined || traffic === undefined) continue;
-    if (counts === undefined) {
-      rivals.push({ id, traffic });
-      continue;
-    }
+    const counts = traffic?.usage();
+    usage.set(base, counts ?? nothingKnown(why));
+    if (version === undefined || traffic === undefined || counts === undefined) continue;
     const check = new TrafficCheck(graph, traffic);
     check.usage = counts;
     const api: TrafficApi = { id, version, pack, graph, check };
