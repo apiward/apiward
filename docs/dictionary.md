@@ -92,7 +92,7 @@ flag:
 | `in` | [The places](#choose-the-places) that the dictionary is for |
 | `unregistered` | The severity for a name that is neither in `terms` nor fits `allow`: `error` (default), `warn`, `info` or `off`. Or one for each place |
 | `terms` | The registered names, written exactly as they have to be. All fields of a term can be left out |
-| `means` | For people. Nothing checks it. [Editors](editors.md) show it when you point at the name |
+| `means` | For people. Nothing checks it. [Look it up](#look-a-name-up) in a terminal or an editor |
 | `schema` | Its `type`, or a list of them, and its `format`. Only types that contradict it are reported, [as between APIs](#what-counts) |
 | `insteadOf` | Other names for the same, which are reported with the right one |
 | `extended` | The severity for longer names with this one in them, such as `customerIDName`, `oldCustomerID` and `customerIDs`. It compares whole words, so `customerIdentity` is fine. Default: `off`, because for `id` it would report `orderId` too |
@@ -185,6 +185,30 @@ flag:
 - **`unregistered`** has one severity for everything, or one for each place. Places that it leaves out have `error`. With `off`, only `flag`, `insteadOf`, `extended` and the types count there.
 - **The case of a header** doesn't matter, so `x-tenant` is `X-Tenant`. Patterns do see it, unless they are written as `/^x-/i`.
 - **Not checked:** `Authorization`, `Accept` and `Content-Type` as headers in OpenAPI 3, which ignores them, and the names in security schemes.
+
+### Look a name up
+
+Before you add a field, ask what the dictionary has for it:
+
+```bash
+npx apiward dictionary show                     # all names, with their meanings and types
+npx apiward dictionary show custId invoice      # names that you want to use, or words to look for
+```
+
+```text
+customerID  string (uuid)
+    The customer in the CRM. Never changes
+    instead of custId, clientNumber
+
+✖ custId is called customerID in the data dictionary
+✖ invoice isn't in the data dictionary
+
+1 name found in dictionary.yaml
+```
+
+If a name is only wrong in some places, such as in properties but not in headers, they are behind the message.
+
+[Editors](editors.md) show the meaning when you point at a name, and [AI agents](mcp.md#tools) can look names up before they write.
 
 ### Write it from your APIs
 

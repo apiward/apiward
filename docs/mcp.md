@@ -41,8 +41,9 @@ It should call `check` and `diff`, and correct what they find. The server also t
 | `check` | Checks the project's APIs with the rules in `.apiward.yaml`, or files with the built-in rules | `files`, or `apis`; `limit` |
 | `diff` | Breaking changes since a git revision, or between two files, with a way to avoid each | `base` and `apis`, or `old` and `new`; `includeSafe`, `limit` |
 | `explain` | What a rule checks, why, and how to fix it. Also for the rules of the project and its packs, with the file that has them | `rule` |
+| `dictionary` | What the names in the [data dictionary](dictionary.md#look-a-name-up) mean, and whether a new property, parameter or header can have a name | `names`, `limit` |
 
-Each runs the command of the same name, so the results are those of the command line. What fails comes first: mandatory rules, errors and breaking changes. The first 50 are listed and all are counted; with `limit`, up to 1,000 are listed.
+Each runs the command of the same name (`dictionary` runs `dictionary show`), so the results are those of the command line. What fails comes first: mandatory rules, errors and breaking changes. The first 50 are listed and all are counted; with `limit`, up to 1,000 are listed.
 
 `check` uses the severities of the context `ci`, so its `pass` is what [CI](ci.md) with `--context ci` says. If `.apiward.yaml` sets another `context` than `dev`, it uses that one. To choose, start the server with `--context <name>`.
 

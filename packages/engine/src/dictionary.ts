@@ -147,6 +147,31 @@ export function meaningOf(dictionary: Dictionary, name: string, place: NamePlace
   }
 }
 
+export interface NameProblem {
+  readonly message: string;
+  /** Only there. Undefined: in all places that the dictionary is for. */
+  readonly in?: readonly NamePlace[];
+}
+
+/** Says where a new property, parameter or header can't have a name, and why. A registered one has none: its term says where it is for. */
+export function problemsWith(dictionary: Dictionary, mayDiffer?: MayDiffer): (name: string) => readonly NameProblem[] {
+  const check = checker(dictionary, mayDiffer);
+  return (name) => {
+    if (dictionary.terms.has(name)) return [];
+    const found = new Map<string, NamePlace[]>();
+    for (const place of dictionary.in) {
+      let message: string | undefined;
+      try {
+        message = check({ name, in: place })?.message;
+      } catch (err) {
+        message = `${cut(name)}: ${(err as Error).message}`;
+      }
+      if (message !== undefined) found.set(message, [...(found.get(message) ?? []), place]);
+    }
+    return [...found].map(([message, places]) => ({ message, ...(places.length < dictionary.in.length ? { in: places } : {}) }));
+  };
+}
+
 /** What `dictionary write` has to know about a use of a name: it is still to be registered, it is registered or needn't be, or the check reports it and has to go on doing so. */
 export function statusIn(dictionary: Dictionary, mayDiffer?: MayDiffer): (value: Use) => "new" | "fine" | "reported" {
   // Who turns it off for some places only wants the patterns and types there

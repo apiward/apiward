@@ -94,7 +94,7 @@ describe("apiward mcp", () => {
     assert.ok(result.supportedVersions.includes("2026-07-28"));
     assert.deepEqual(result.capabilities, { tools: {} });
     const list = (await c.ask("tools/list")).result;
-    assert.deepEqual(list.tools.map((t: Json) => t.name), ["check", "diff", "explain"]);
+    assert.deepEqual(list.tools.map((t: Json) => t.name), ["check", "diff", "explain", "dictionary"]);
     assert.deepEqual([list.resultType, list.cacheScope, typeof list.ttlMs], ["complete", "public", "number"]);
     for (const t of list.tools) assert.deepEqual([t.inputSchema.type, t.inputSchema.additionalProperties, t.annotations.readOnlyHint], ["object", false, true]);
   });
@@ -128,6 +128,26 @@ describe("apiward mcp", () => {
   it("explains a rule", async () => {
     assert.match((await c.call("explain", { rule: "oas3.1/path-params-declared" })).text, /Why it matters/);
     assert.match((await c.call("explain", { rule: "oas3.1/nope" })).text, /Unknown rule/);
+  });
+
+  it("looks names up in the data dictionary", async () => {
+    const none = await c.call("dictionary");
+    assert.ok(none.failed);
+    assert.match(none.text, /has no dictionary\.file/);
+    const dir = join(folder, "shared");
+    mkdirSync(dir);
+    writeFileSync(join(dir, ".apiward.yaml"), "apis: {}\ndictionary: { file: names.yaml }\n");
+    writeFileSync(join(dir, "names.yaml"), "terms:\n  customerID: { means: Who buys, schema: { type: string }, insteadOf: [custId] }\n  orderID: { means: The number on the invoice }\n  limit: {}\n");
+    const s = connect(dir);
+    assert.deepEqual((await s.call("dictionary", { names: ["custId", "--force"] })).json(), {
+      file: "names.yaml",
+      total: 1,
+      terms: [{ name: "customerID", means: "Who buys", types: ["string"], insteadOf: ["custId"] }],
+      problems: [{ name: "custId", message: "custId is called customerID in the data dictionary" }, { name: "--force", message: "--force isn't in the data dictionary" }],
+    });
+    const some = (await s.call("dictionary", { limit: 2 })).json();
+    assert.deepEqual([some.total, some.terms.length, some.omitted, some.problems], [3, 2, 1, []]);
+    assert.equal(await s.close(), 0);
   });
 
   it("never says that something passes that couldn't be read", async () => {
@@ -187,7 +207,7 @@ describe("apiward mcp", () => {
     old.write({ jsonrpc: "2.0", method: "notifications/initialized" });
     assert.deepEqual((await old.ask("ping", {}, null)).result, {});
     const { tools, resultType } = (await old.ask("tools/list", {}, null)).result;
-    assert.deepEqual([tools.length, resultType], [3, undefined]);
+    assert.deepEqual([tools.length, resultType], [4, undefined]);
     assert.equal((await old.ask("tools/call", { name: "explain", arguments: { rule: "apiward/likely-typo" } }, null)).result.isError, false);
     assert.equal((await old.ask("initialize", { protocolVersion: "2025-03-26" }, null)).result.protocolVersion, "2025-11-25");
     await old.close();
@@ -374,6 +394,6 @@ describe("apiward mcp", () => {
     while (!out.includes("\n")) await new Promise((r) => child.stdout.once("data", r));
     child.stdin.end();
     assert.equal(await new Promise((r) => child.on("close", r)), 0);
-    assert.equal(JSON.parse(out).result.tools.length, 3);
+    assert.equal(JSON.parse(out).result.tools.length, 4);
   });
 });
