@@ -49,6 +49,9 @@ describe("text made to be slow: what thousands of operations share", () => {
     const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
     const circle = { openapi: "3.1.0", info, paths: Object.fromEntries(Array.from({ length: 300 }, (_, i) => [`/p${i}`, { post: { requestBody: { content: { "application/json": { schema: ref("S") } } }, responses: {} } }])), components: { schemas: { S: { allOf: Array(1000).fill(ref("A")) }, A: { allOf: [ref("S")], oneOf: Array(50_000).fill(true) } } } };
     await run(circle, { property: ["code"] });
+    const lists = { required: Array.from({ length: 50_000 }, (_, i) => `n${i}`), patternProperties: each((i) => [`^(a|b${i})+$`, {}]) };
+    const patterns = { ...circle, components: { schemas: { S: { allOf: Array(1000).fill(ref("A")) }, A: { allOf: [ref("S")], ...lists } } } };
+    assert.equal((await run(patterns, { property: ["code"] })).length, 300);
   });
 
   it("headers that thousands of answers share, behind long and many references", async () => {

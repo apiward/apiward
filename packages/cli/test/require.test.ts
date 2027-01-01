@@ -40,7 +40,7 @@ describe("what every operation needs", () => {
     const all = await issues("  tracing: { except: { paths: [/health] }, header: [X-Request-Id] }\n", shop);
     assert.deepEqual(all.map((i) => [i.location.pointer, i.severity, i.message]), [["/paths/~1none/get", "error", "GET /none needs the header X-Request-Id, as require.tracing says"]]);
     assert.deepEqual(await found("  q: { only: { paths: [/own, /none] }, query: [X-Request-Id, limit], message: We page }\n", shop), [
-      "error GET /own needs the query parameter X-Request-Id: We page", "error GET /own needs the query parameter limit: We page", "error GET /none needs the query parameter limit: We page",
+      ...["/own needs the query parameter X-Request-Id", "/own needs the query parameter limit", "/none needs the query parameter limit"].map((m) => `error GET ${m}, as require.q says: We page`),
     ]);
   });
 
@@ -123,7 +123,7 @@ describe("what every operation needs", () => {
 
   it("reads all places where a schema can have a property", async () => {
     const code = { type: "object", properties: { code: text } };
-    const of = async (content: object, version = "3.1.0") => (await found("  e: { responses: [200], property: [code] }\n", { ...api({ "/a": { get: { responses: { 200: { description: "x", content } } } } }, { schemas: { C: code } }), openapi: version })).length;
+    const of = async (content: object, version = "3.1.0") => (await found("  e: { responses: [200], property: [code] }\n", { ...api({ "/a": { get: { responses: { 200: { description: "x", content } } } } }, { schemas: { C: code, D: { type: "object" } } }), openapi: version })).length;
     const inJson = (schema: object) => of({ "application/json": { schema } });
     assert.equal(await inJson({ type: "array", prefixItems: [code] }), 0);
     assert.equal(await inJson({ type: "array", prefixItems: [code, { type: "object" }] }), 1);
@@ -131,6 +131,18 @@ describe("what every operation needs", () => {
     assert.equal(await inJson({ type: "object", if: { required: ["a"] }, then: code }), 0);
     assert.equal(await inJson({ type: "object", if: { required: ["a"] }, then: { required: ["b"] } }), 1);
     assert.equal(await inJson({ type: "object", dependentSchemas: { a: code } }), 0);
+    assert.equal(await inJson({ type: "object", required: ["code"] }), 0);
+    assert.equal(await inJson({ type: "object", patternProperties: { "^(code|message)$": text } }), 0);
+    assert.equal(await inJson({ type: "object", patternProperties: { "^x-": text } }), 1);
+    assert.equal(await inJson({ type: "object", patternProperties: { "(": text } }), 0);
+    // A list or one of its items
+    assert.equal(await inJson({ type: ["array", "object"], items: code }), 1);
+    assert.equal(await inJson({ ...code, type: ["array", "object"], items: { type: "object" } }), 1);
+    assert.equal(await inJson({ properties: { code: text }, type: ["array", "object"], items: code }), 0);
+    // Before 3.1, what is next to a $ref is ignored
+    const beside = { "application/json": { schema: { $ref: "#/components/schemas/D", properties: { code: text } } } };
+    assert.deepEqual([await of(beside), await of(beside, "3.0.3")], [0, 1]);
+    for (const type of ["jsonl", "x-ndjson", "x-jsonlines"]) assert.equal(await of({ [`application/${type}`]: { itemSchema: { type: "object" } } }, "3.2.0"), 1);
     // OpenAPI 3.2 describes the items of a stream
     assert.equal(await of({ "application/json-seq": { itemSchema: code } }, "3.2.0"), 0);
     assert.equal(await of({ "application/json-seq": { itemSchema: { type: "object" } } }, "3.2.0"), 1);
@@ -143,7 +155,11 @@ describe("what every operation needs", () => {
     const q = (names: string[]) => ({ in: "querystring", name: "q", content: { "application/x-www-form-urlencoded": { schema: { type: "object", properties: Object.fromEntries(names.map((n) => [n, text])) } } } });
     const shop = { ...api({ "/a": { get: { parameters: [q(["limit"])], responses } }, "/b": { get: { parameters: [q(["page"])], responses } } }), openapi: "3.2.0" };
     assert.deepEqual(await found("  e: { query: [limit] }\n", shop), ["error GET /b needs the query parameter limit, as require.e says"]);
-    assert.deepEqual(await found("  e: { header: [X-Id] }\n", api({ "/a": { $ref: "https://x.example.com/p.json", get: { responses } } })), []);
+    assert.deepEqual(await found("  e: { header: [X-Id] }\n", api({ "/a": { $ref: "https://x.example.com/p.json", get: { responses } } })), ["error require can't be checked everywhere: the $ref of some paths can't be read"]);
+    // Only an entry that can be about the path
+    const remote = api({ "/a": { $ref: "https://x.example.com/p.json" }, "/b": { get: { responses } } });
+    assert.deepEqual(await found("  e: { only: { paths: [/b] }, field: [responses] }\n  f: { except: { paths: [/a] }, field: [responses] }\n", remote), []);
+    assert.deepEqual(await found("  e: { only: { paths: [/a] }, field: [x-owner], severity: warn }\n  f: { only: { paths: [/b] }, field: [responses] }\n", remote), ["warn require can't be checked everywhere: the $ref of some paths can't be read"]);
   });
 
   it("leaves out what has no names in Swagger 2.0", async () => {
@@ -182,6 +198,32 @@ describe("what every operation needs", () => {
     assert.deepEqual(config?.unmatched, ["require: all APIs are GraphQL, and it only checks OpenAPI so far", 'require.a: no API is called "shpo"']);
   });
 
+  it("keeps an error that another entry warns of, and a baseline when the message changes", async () => {
+    const shop = api({ "/a": { get: { tags: ["pay"], responses } } });
+    const both = (text: string) => `  all: { field: [x-owner], severity: warn, message: ${text} }\n  pay: { only: { tags: [pay] }, field: [x-owner], message: ${text} }\n`;
+    const [one, two] = [await issues(both("Who answers"), shop), await issues(both("Who helps"), shop)];
+    assert.deepEqual(one.map((i) => i.severity).sort(), ["error", "warn"]);
+    assert.deepEqual(one.map((i) => i.fingerprint), two.map((i) => i.fingerprint));
+  });
+
+  it("is reported at the operation in another file, unless several paths share it", async () => {
+    const { config } = loadConfig("require: { e: { field: [x-owner] } }", "mem:///.apiward.yaml");
+    const at = async (paths: object) => {
+      const host = new MemoryHost({ "mem:///a.json": JSON.stringify(api(paths)), "mem:///orders.json": JSON.stringify({ get: { responses }, delete: { responses } }) });
+      const result = await check([{ id: "a", entry: "mem:///a.json" }], { packs: [openapiPack], host, rules: [requireRule(config!.require!, openapiPack.attributes)] });
+      return result.issues.filter((i) => i.ruleId === "apiward/required").map((i) => `${i.location.uri.slice(7)}${i.location.pointer}`).sort();
+    };
+    assert.deepEqual(await at({ "/a": { $ref: "orders.json" } }), ["orders.json/delete", "orders.json/get"]);
+    assert.deepEqual(await at({ "/a": { $ref: "orders.json" }, "/b": { $ref: "orders.json" } }), ["a.json/paths/~1a", "a.json/paths/~1a", "a.json/paths/~1b", "a.json/paths/~1b"]);
+  });
+
+  it("only remembers the APIs of the project", async () => {
+    const rule = requireRule([{ name: "e", field: ["x-owner"] }], openapiPack.attributes, ["shop"]);
+    const host = new MemoryHost({ "mem:///a.json": JSON.stringify(api({})) });
+    for (const id of ["shop", "other"]) await check([{ id, entry: "mem:///a.json" }], { packs: [openapiPack], host, rules: [rule] });
+    assert.deepEqual([...rule.used.apis], ["shop"]);
+  });
+
   it("is a rule like any other for check and the gate", () => {
     const write = (name: string, content: string) => writeFileSync(join(dir, name), content);
     const run = () => {
@@ -191,7 +233,7 @@ describe("what every operation needs", () => {
     write("a.json", JSON.stringify(api({ "/a": { get: { responses } } })));
     const config = (more: string) => write(".apiward.yaml", `extends: []\napis: { a: { entry: a.json } }\n${more}`);
     config("require: { o: { field: [x-owner], message: Who answers questions } }\n");
-    assert.match(run().out, /error {2}GET \/a needs the field x-owner: Who answers questions {2}apiward\/required/);
+    assert.match(run().out, /error {2}GET \/a needs the field x-owner, as require\.o says: Who answers questions {2}apiward\/required/);
     assert.equal(run().status, 1);
     config("require: { o: { field: [x-owner] } }\nrules: { apiward/required: off }\n");
     assert.equal(run().status, 0);
@@ -205,6 +247,9 @@ describe("what every operation needs", () => {
     config("require: { typo: { only: { paths: [/ordrs] }, field: [x-owner] }, ok: { only: { methods: [GET, POST] }, field: [responses] } }\n");
     assert.match(run().out, /require\.typo in \.apiward\.yaml checks nothing: its only fits no operation/);
     assert.doesNotMatch(run().out, /require\.ok/);
+    write(".apiward.yaml", "extends: []\napis: { a: { entry: a.json }, b: { entry: other.json } }\nrequire: { typo: { only: { paths: [/ordrs] }, field: [x-owner] } }\n");
+    const one = spawnSync(process.execPath, [MAIN, "check", "--api", "a", "--strict-config"], { cwd: dir, encoding: "utf8" });
+    assert.deepEqual([one.status, /checks nothing/.test(one.stderr + one.stdout), /checks nothing/.test(run().out)], [0, false, true]);
     config("gate: { mandatory: [apiward/required] }\n");
     assert.match(run().out, /checks nothing without require in the config/);
   });

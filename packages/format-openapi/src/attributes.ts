@@ -1,5 +1,5 @@
 /** What the operations of an API have: parameters, fields, and the properties and headers of their bodies. For `require`. */
-import type { AnswerAttributes, ApiGraph, BodyAttributes, OperationAttributes } from "@apiward/engine";
+import { compileSchema, parseJson, patternProblem, type AnswerAttributes, type ApiGraph, type BodyAttributes, type OperationAttributes } from "@apiward/engine";
 import { pathsIn } from "./mock/index.ts";
 import { isObj, Places, step, text, type Obj, type Place } from "./mock/place.ts";
 import type { Family } from "./types.ts";
@@ -11,7 +11,7 @@ const MOST_STEPS = 500_000;
 /** Far more than any real API has. Paths can share operations, so a short file can have endlessly many. */
 const MOST_OPERATIONS = 50_000;
 /** Other forms of a body, such as an image, have no names. */
-const HAS_NAMES = /[/+]json\b|^application\/(?:\*|xml|x-www-form-urlencoded|[\w.-]+\+xml)|^multipart\/|^\*\/\*|^text\/xml/i;
+const HAS_NAMES = /[/+](?:x-)?(?:nd)?json(?:l(?:ines)?)?\b|^application\/(?:\*|xml|x-www-form-urlencoded|[\w.-]+\+xml)|^multipart\/|^\*\/\*|^text\/xml/i;
 /** These say nothing about the form: it can be a file too. */
 const ANY_FORM = /^(?:\*|application)\/\*/;
 /** OpenAPI 3 ignores header parameters with these names. Where it says it instead. */
@@ -27,7 +27,7 @@ interface Form {
 }
 
 /** `problem` is called during `visit` for what the last question can't be answered for, and after it for the whole API. */
-export function attributesOf(graph: ApiGraph, family: Family, visit: (operation: OperationAttributes) => void, problem: (text: string) => void): void {
+export function attributesOf(graph: ApiGraph, family: Family, visit: (operation: OperationAttributes) => void, problem: (text: string, path?: string) => void): void {
   const places = new Places(graph, family);
 
   /** By the name and the schema, which many can share. */
@@ -71,6 +71,22 @@ export function attributesOf(graph: ApiGraph, family: Family, visit: (operation:
     lowest = Math.min(outer, lowest);
     return result;
   };
+  const isOld = family === "2.0" || family === "3.0";
+  const own = new WeakMap<object, Map<string, boolean>>();
+  /** Looked at once for each name: thousands of schemas can share a long list, and one in a circle is read many times. */
+  const names = (part: unknown, name: string, look: (part: object) => boolean): boolean => {
+    if (typeof part !== "object" || part === null) return false;
+    let found = own.get(part);
+    if (found === undefined) own.set(part, (found = new Map()));
+    let result = found.get(name);
+    if (result === undefined) found.set(name, (result = look(part)));
+    return result;
+  };
+  /** Without other schemas. */
+  const namesItself = ({ properties, required, patternProperties }: Obj, name: string): boolean =>
+    (isObj(properties) && Object.hasOwn(properties, name)) ||
+    names(required, name, (list) => Array.isArray(list) && list.includes(name)) ||
+    (!isOld && names(patternProperties, name, (patterns) => Object.keys(patterns).some((p) => canMatch(p, name))));
   /** Of several schemas: `yes` if one has it, or if all that can have names do. It looks at no more than it needs. */
   const among = (schemas: Iterable<Place | undefined>, name: string, depth: number, enough: "one" | "all"): Has => {
     let result: Has = "neither";
@@ -82,7 +98,15 @@ export function attributesOf(graph: ApiGraph, family: Family, visit: (operation:
     return result;
   };
   const read = (schema: Place, value: Obj, name: string, depth: number): Has => {
-    if (isObj(value["properties"]) && Object.hasOwn(value["properties"], name)) return "yes";
+    // Older versions ignore what is next to it
+    if (isOld && typeof value["$ref"] === "string") {
+      const to = places.resolve(schema.uri, value["$ref"], schema.pointer);
+      return to === undefined ? "yes" : has(to, name, depth);
+    }
+    const types = [value["type"]].flat().filter((t) => typeof t === "string");
+    const isEither = types.includes("object") && types.includes("array");
+    const results: Has[] = namesItself(value, name) ? ["yes"] : [];
+    if (results.length > 0 && !isEither) return "yes";
     // Where it leads depends on where somebody comes from
     if (typeof value["$dynamicRef"] === "string") return "yes";
     const below = function* (...keys: readonly string[]) {
@@ -92,7 +116,6 @@ export function attributesOf(graph: ApiGraph, family: Family, visit: (operation:
         else if (isObj(part?.value)) yield part;
       }
     };
-    const results: Has[] = [];
     if (typeof value["$ref"] === "string") {
       const to = places.resolve(schema.uri, value["$ref"], schema.pointer);
       results.push(to === undefined ? "yes" : has(to, name, depth));
@@ -105,13 +128,16 @@ export function attributesOf(graph: ApiGraph, family: Family, visit: (operation:
     ask("all", "oneOf");
     ask("all", "anyOf");
     // A list: each of its items
-    ask("all", "prefixItems", "items");
+    if (isEither) {
+      const inList = among(below("prefixItems", "items"), name, depth, "all");
+      if (results.includes("yes") && inList !== "no") return "yes";
+      if (inList === "no") return "no";
+    } else ask("all", "prefixItems", "items");
     if (results.includes("yes")) return "yes";
     // Only sometimes there, so it isn't surely missing
     if (among(below("then", "else"), name, depth, "one") === "yes") return "yes";
     const dependent = step(schema, "dependentSchemas");
     if (isObj(dependent?.value)) for (const key in dependent.value) if (isOver() || has(step(dependent, key), name, depth) === "yes") return "yes";
-    const types = [value["type"]].flat().filter((t) => typeof t === "string");
     if (types.length > 0 && !types.includes("object") && !types.includes("array")) return "neither";
     return value["properties"] === undefined && results.length > 0 && results.every((v) => v === "neither") ? "neither" : "no";
   };
@@ -243,9 +269,25 @@ export function attributesOf(graph: ApiGraph, family: Family, visit: (operation:
     return { uri: operation.uri, pointer: operation.pointer, property: (name) => isPartly(items) || all.some((p) => p.isUnsure || p.fields.has(name)) };
   };
 
+  const all = pathsIn(places, family);
+  const unread = "the $ref of some paths can't be read";
+  const readable = new Set(all.map((p) => p.path));
+  const paths = places.at(places.root, "paths")?.value;
+  if (isObj(paths)) for (const path in paths) if (path.startsWith("/") && !readable.has(path) && isObj(paths[path]) && typeof paths[path]["$ref"] === "string") problem(unread, path);
+  /** What several paths lead to. */
+  const once = new Set<unknown>();
+  const several = new Set<unknown>();
+  let seen = 0;
+  for (const { operations } of all) {
+    for (const [, { value }] of operations) {
+      if (seen++ >= MOST_OPERATIONS) break;
+      (once.has(value) ? several : once).add(value);
+    }
+  }
   let count = 0;
   let more = 0;
-  for (const { path, items, operations } of pathsIn(places, family)) {
+  for (const { path, items, operations } of all) {
+    if (isPartly(items)) problem(unread, path);
     if (count >= MOST_OPERATIONS) {
       more += operations.length;
       continue;
@@ -258,6 +300,7 @@ export function attributesOf(graph: ApiGraph, family: Family, visit: (operation:
       visit({
         method,
         path,
+        isShared: several.has(value),
         uri: operation.uri,
         pointer: operation.pointer,
         tags: tagsOf(value["tags"]),
@@ -281,6 +324,12 @@ export function attributesOf(graph: ApiGraph, family: Family, visit: (operation:
 }
 
 const parameterKey = (where: string, name: string) => `${where} ${where === "header" ? name.toLowerCase() : name}`;
+/** Also if nobody can read the pattern. */
+const canMatch = (pattern: string, name: string): boolean => {
+  const { doc } = parseJson(JSON.stringify(name), "mem:///name.json");
+  return doc === undefined || patternProblem(pattern) !== undefined || compileSchema({ pattern }, { dialect: "2020-12", baseUri: "urn:apiward:name" }).isValid(doc.root);
+};
+
 const fields = new WeakMap<object, Map<string, boolean>>();
 /** Looked at once for each operation: thousands of paths can share one, and a field can be long. */
 function hasField(operation: Obj, name: string): boolean {

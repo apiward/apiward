@@ -408,8 +408,9 @@ export function entriesForApis({ access = [], require = [] }: Pick<ProjectConfig
   ].filter((e) => e.entries.length > 0);
 }
 
-/** What to tell about entries of `require` that fitted no operation, after a check of all APIs. */
-export function idleEntries(config: Pick<ProjectConfig, "uri">, rules: readonly Rule[], result: CheckResult): string[] {
-  const apis = result.apis.filter((a) => a.format !== "graphql").map((a) => a.api);
-  return unusedRequirements(rules, apis).map((name) => `require.${name} in ${config.uri.replace(/^.*\//, "")} checks nothing: its only fits no operation`);
+/** What to tell about entries of `require` that fitted no operation, once all APIs of these parts of the config were checked. */
+export function idleEntries(parts: readonly ProjectConfig[], rules: readonly Rule[], result: CheckResult): string[] {
+  const others = new Set(result.apis.filter((a) => a.format === "graphql").map((a) => a.api));
+  const apis = parts.flatMap((c) => c.apis.map((a) => a.id)).filter((id) => !others.has(id));
+  return unusedRequirements(rules, apis).map((name) => `require.${name} in ${(parts[0]?.uri ?? "").replace(/^.*\//, "")} checks nothing: its only fits no operation`);
 }

@@ -400,7 +400,7 @@ export async function run(input: RunInput, packs: readonly FormatPack[], toolVer
           }
         });
         add(compileLayer(v.rules, [...viewPointer(v), "rules"]));
-        if (v.require !== undefined) rules.set(REQUIRED.id, requireRule(v.require, openapiPack.attributes));
+        if (v.require !== undefined) rules.set(REQUIRED.id, requireRule(v.require, openapiPack.attributes, config.apis.map((a) => a.id)));
         if (v.access !== undefined) rules.set(ACCESS_POLICY.id, accessPolicy(v.access, openapiPack.access));
         if (inDictionary !== undefined) rules.set(DICTIONARY.id, inDictionary);
         return { rules: [...rules.values()], overrides, recommended, optional, apis: [] };
@@ -528,7 +528,7 @@ export async function run(input: RunInput, packs: readonly FormatPack[], toolVer
     const results: CheckResult[] = [];
     for (const { apis: mine, ...settings } of groups) results.push(await check(mine, { host, packs: old === undefined ? packs : noting, ...settings, waivers, context, root: ROOT, today: input.today }));
     result = mergeResults(results, apis.map((a) => a.id));
-    if (views[0] !== undefined) notes.push(...idleEntries(views[0].view, groups.flatMap((g) => g.rules), result));
+    if (views[0] !== undefined) notes.push(...idleEntries(views.map((v) => v.view), groups.flatMap((g) => g.rules), result));
     if (old !== undefined) comparison = await compare(old, apis, graphs, accepted, configUsed, input.today, new Set(groups.flatMap((g) => (g.optional.includes("agents") ? g.apis : []))));
   }
 

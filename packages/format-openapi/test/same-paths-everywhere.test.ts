@@ -62,6 +62,7 @@ describe("a path with a $ref and more next to it, in every command", () => {
     assert.deepEqual(reading.sort(), [
       "access.ts",
       "agents/api.ts",
+      "attributes.ts",
       "compare.ts",
       "diff/catalog.ts",
       "diff/swagger.ts",

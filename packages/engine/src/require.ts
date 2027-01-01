@@ -42,6 +42,8 @@ export interface AnswerAttributes extends BodyAttributes {
 export interface OperationAttributes extends AttributePlace {
   readonly method: string;
   readonly path: string;
+  /** Several paths lead to it. */
+  readonly isShared: boolean;
   readonly tags: readonly string[];
   readonly field: (name: string) => boolean;
   readonly parameter: (where: ParameterPlace, name: string) => boolean;
@@ -60,7 +62,7 @@ export const REQUIRED: RuleMeta = {
   docs: guide("require"),
 };
 
-/** Knows after a check what it was used for. */
+/** Knows after a check what it was used for. Only of the APIs of the project: a service is asked about endlessly many others. */
 export interface RequireRule extends Rule {
   readonly used: {
     readonly requirements: readonly Requirement[];
@@ -70,7 +72,7 @@ export interface RequireRule extends Rule {
   };
 }
 
-/** The entries whose `only` fitted no operation, after a check of all `apis`. None if it isn't sure. */
+/** The entries whose `only` fitted no operation of `apis`. None before all of these were checked. */
 export function unusedRequirements(rules: readonly Rule[], apis: readonly string[]): string[] {
   const used = rules.flatMap((r) => ("used" in r ? [(r as RequireRule).used] : []));
   if (apis.length === 0 || !apis.every((api) => used.some((u) => u.apis.has(api)))) return [];
@@ -83,7 +85,9 @@ export function unusedRequirements(rules: readonly Rule[], apis: readonly string
 const severityOf = ({ severity }: Requirement): Severity => (severity === undefined || severity === "off" ? "error" : severity);
 const ORDER: readonly Severity[] = ["error", "warn", "info"];
 
-export function requireRule(requirements: readonly Requirement[], read: FormatPack["attributes"]): RequireRule {
+/** `apis` are those of the project. */
+export function requireRule(requirements: readonly Requirement[], read: FormatPack["attributes"], apis: readonly string[] = []): RequireRule {
+  const known = new Set(apis);
   const all = requirements.filter((r) => r.severity !== "off");
   const used = { requirements: all, apis: new Set<string>(), names: new Set<string>() };
   return {
@@ -96,27 +100,32 @@ export function requireRule(requirements: readonly Requirement[], read: FormatPa
         const filters = all.map((r) => ({ requirement: r, only: r.only ?? {}, except: r.except }));
         const only = selectOperations(filters.map((f) => f.only), ctx.api.id);
         const except = selectOperations(filters.flatMap((f) => f.except ?? []), ctx.api.id);
-        used.apis.add(ctx.api.id);
+        const isKnown = known.has(ctx.api.id);
+        if (isKnown) used.apis.add(ctx.api.id);
+        const isUsed = (r: Requirement) => void (isKnown && used.names.add(r.name));
         const mine = filters.filter((f) => only.filters.includes(f.only));
         if (mine.length === 0) return;
         /** With the highest severity of the entries that they are about. */
         const problems = new Map<string, Severity>();
         /** The entry that asks. Without one, a problem is about all of them. */
         let asking: Requirement | undefined;
-        const problem = (text: string) => {
-          const severities = [problems.get(text), ...(asking !== undefined ? [asking] : mine.map((f) => f.requirement)).map(severityOf)];
-          problems.set(text, ORDER.find((s) => severities.includes(s)) ?? "error");
-          // It could fit what wasn't looked at
-          if (asking === undefined) for (const f of mine) used.names.add(f.requirement.name);
+        const problem = (text: string, path?: string) => {
+          const fitting = mine.filter((f) => path === undefined || (only.path(path).filters.includes(f.only) && !(f.except !== undefined && f.except.methods === undefined && f.except.tags === undefined && except.path(path).filters.includes(f.except))));
+          const about = asking !== undefined ? [asking] : fitting.map((f) => f.requirement);
+          // They could fit what wasn't looked at
+          about.forEach(isUsed);
+          const severities = [problems.get(text), ...about.map(severityOf)];
+          const highest = ORDER.find((s) => severities.includes(s));
+          if (highest !== undefined) problems.set(text, highest);
         };
         let left = MOST_REPORTED;
         const more = new Map<Severity, number>();
-        const add = (uri: string, pointer: readonly PointerSegment[], message: string, severity: Severity) => {
+        const add = (uri: string, pointer: readonly PointerSegment[], message: string, severity: Severity, detail?: string) => {
           const doc = graph.documents.get(uri) ?? graph.entry;
           const node = doc && at(doc.root, pointer.slice(0, -1));
           if (doc === undefined) return;
-          if (node === undefined || pointer.length === 0) ctx.reportAt(doc, [], doc.root, message, undefined, undefined, undefined, severity);
-          else ctx.reportAt(doc, pointer.slice(0, -1), node, message, String(pointer.at(-1)), undefined, undefined, severity);
+          if (node === undefined || pointer.length === 0) ctx.reportAt(doc, [], doc.root, message, undefined, undefined, detail, severity);
+          else ctx.reportAt(doc, pointer.slice(0, -1), node, message, String(pointer.at(-1)), undefined, detail, severity);
         };
         /** What operations share is only looked at once for each entry. */
         const done = new Map<Requirement, Set<unknown>>(all.map((r) => [r, new Set()]));
@@ -131,20 +140,19 @@ export function requireRule(requirements: readonly Requirement[], read: FormatPa
           const [wanted, unwanted] = [only.path(path), except.path(path)];
           for (const { requirement: r, only: yes, except: no } of mine) {
             if (!wanted.filters.includes(yes) || !only.fits(yes, method, tags)) continue;
-            used.names.add(r.name);
+            isUsed(r);
             asking = r;
             if (no !== undefined && unwanted.filters.includes(no) && except.fits(no, method, tags)) continue;
             const severity = severityOf(r);
             const report = ({ uri, pointer }: AttributePlace, who: string, what: string, name: string) => {
-              const message = `${who} needs the ${what} ${cut(name)}${r.message !== undefined ? `: ${r.message}` : `, as require.${r.name} says`}`;
-              if (left > 0) left -= message.length + pointer.reduce((n: number, s) => n + String(s).length, 0);
+              const message = `${who} needs the ${what} ${cut(name)}, as require.${r.name} says`;
+              if (left > 0) left -= message.length + (r.message?.length ?? 0) + pointer.reduce((n: number, s) => n + String(s).length, 0);
               if (left <= 0) more.set(severity, (more.get(severity) ?? 0) + 1);
-              else add(uri, pointer, message, severity);
+              // Another wording is no other problem for a baseline
+              else add(uri, pointer, message, severity, r.message !== undefined ? `: ${r.message}` : undefined);
             };
             // Several paths can share an operation, and what one of them may do the other may not
-            const [root, own] = operation.pointer;
-            const isShared = operation.uri !== graph.entry?.uri || root !== "paths" || own !== path;
-            const place = isShared ? { uri: graph.entry?.uri ?? "", pointer: ["paths", path] } : operation;
+            const place = operation.isShared ? { uri: graph.entry?.uri ?? "", pointer: ["paths", path] } : operation;
             const who = `${method} ${wanted.name}`;
             for (const where of PARAMETER_PLACES) for (const name of r[where] ?? []) if (!operation.parameter(where, name)) report(place, who, WHAT[where], name);
             for (const name of r.field ?? []) if (!operation.field(name)) report(place, who, "field", name);

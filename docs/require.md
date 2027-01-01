@@ -22,7 +22,7 @@ require:
 ```
 
 ```text
-openapi.yaml:9:5  error  GET /orders needs the header X-Request-Id: Support can't follow a request without it  apiward/required
+openapi.yaml:9:5  error  GET /orders needs the header X-Request-Id, as require.tracing says: Support can't follow a request without it  apiward/required
 ```
 
 An operation has to fulfil every entry that it fits.
@@ -48,11 +48,11 @@ Without `only` and `except`, an entry is for all operations. Both take the same 
 | `responseHeader` | In the headers of all answers, or of those in `responses` |
 | `responses` | Which answers: a status such as `404`, all of a kind such as `4XX`, or `default` |
 
-It follows every `$ref`. A property can come from `allOf`, has to be in each variant of `oneOf` and `anyOf`, and in the items if the body is a list. Only JSON, XML and forms have properties, so an image is fine without them.
+It follows every `$ref`. A property can be in `properties`, `required` or `patternProperties`. It can come from `allOf`, has to be in each variant of `oneOf` and `anyOf`, and in the items if the body is a list. Only JSON, XML and forms have properties, so an image is fine without them.
 
 Two more fields help those who read the finding: `message` says why it matters, and `severity` is `error` (default), `warn`, `info` or `off`.
 
-**What can't be read isn't reported:** if a parameter or a schema is on another server, nobody can tell what it has. Neither is a property that only `then`, `else` or `dependentSchemas` have. Variants that can't have properties, such as `null`, don't count. A body without a schema is reported.
+**What can't be read isn't reported:** if a parameter or a schema is on another server, nobody can tell what it has. If a whole path is there, you get one finding that says so. Neither is a property that only `then`, `else` or `dependentSchemas` have. Variants that can't have properties, such as `null`, don't count. A body without a schema is reported.
 
 **What isn't there isn't checked:** an operation without a request body needs no property in it, and an operation that doesn't describe a `4XX` isn't reported for that. Parameters count too if they are optional.
 

@@ -179,7 +179,7 @@ export async function prepareProject(
     }
   }
 
-  if (config.require !== undefined) byId.set(REQUIRED.id, { ...requireRule(config.require, openapiPack.attributes), tier: 1, baseUri: config.uri, source: config.uri });
+  if (config.require !== undefined) byId.set(REQUIRED.id, { ...requireRule(config.require, openapiPack.attributes, config.apis.map((a) => a.id)), tier: 1, baseUri: config.uri, source: config.uri });
   if (config.access !== undefined) byId.set(ACCESS_POLICY.id, { ...accessPolicy(config.access, openapiPack.access), tier: 1, baseUri: config.uri, source: config.uri });
   if (config.dictionary !== undefined) {
     const file = await readOptional(host, config.dictionary, config.root);

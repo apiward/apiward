@@ -73,6 +73,14 @@ describe("POST /v1/rules/test", () => {
     assert.equal((await call("/v1/check", { spec: summary })).body.pass, true);
   });
 
+  it("lists what another entry of require finds at the same operation", async () => {
+    const entry = "extends: []\nrequire:\n  o: { field: [x-owner], severity: warn }\n";
+    const ask = await serve({ ".apiward.yaml": entry });
+    const { body } = await ask("/v1/rules/test", { rules: `${entry}  t: { field: [x-team] }\n`, specs: [{ api: "a", spec: both }] });
+    assert.equal(body.apis[0].result, "newly-fails");
+    assert.deepEqual(body.apis[0].newIssues.map((i: Json) => i.message), ["GET /a needs the field x-team, as require.t says"]);
+  });
+
   it("knows gates, severities and what passes again", async () => {
     const call = await serve({ ".apiward.yaml": `${SUMMARY}${rule("description")}` });
     const r = await call("/v1/rules/test", { rules: `${SUMMARY}${rule("description", "warn")}gate: { mandatory: [acme/summary, breaking-changes] }\n`, specs: [{ api: "orders", spec: summary }] });

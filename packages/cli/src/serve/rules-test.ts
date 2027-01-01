@@ -6,7 +6,7 @@
 import { readFileSync } from "node:fs";
 import { matchesGlob, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { formatOf, CONFIG_FILES, loadConfig, MemoryHost, type ConfigError, type ProjectConfig } from "@apiward/engine";
+import { formatOf, CONFIG_FILES, loadConfig, MemoryHost, REQUIRED, type ConfigError, type ProjectConfig } from "@apiward/engine";
 import { failedRules, gateFor } from "../gate.ts";
 import type { PackFiles } from "../packs.ts";
 import { ConfigProblem, prepareProject } from "../project.ts";
@@ -81,7 +81,8 @@ export async function testRules(request: unknown, service: Service, snapshot: Sn
   return { body, pass };
 }
 
-const keyOf = (i: Checked["issues"][number]) => `${i.rule}\0${i.file}\0${i.pointer}`;
+/** All entries of `require` are one rule, and several can find something at the same operation. */
+const keyOf = (i: Checked["issues"][number]) => `${i.rule}\0${i.file}\0${i.pointer}${i.rule === REQUIRED.id ? `\0${i.message}` : ""}`;
 
 // ---------------------------------------------------------------------------
 // Input
