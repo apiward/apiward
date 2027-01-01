@@ -1,6 +1,7 @@
 /** Runs this command line in a process of its own: it can be stopped, and nothing it prints gets into the protocol. */
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { ToolProblem } from "./tools.ts";
+import { program } from "../programs.ts";
 
 export interface Run {
   readonly code: number;
@@ -20,7 +21,7 @@ function stopTree(child: ChildProcess): void {
   try {
     if (process.platform === "win32") {
       // It finds the others through this one, so this one can't be stopped first
-      if (spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true }).status !== 0) child.kill("SIGKILL");
+      if (spawnSync(program("taskkill"), ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true }).status !== 0) child.kill("SIGKILL");
     } else process.kill(-child.pid, "SIGKILL"); // its process group
   } catch {
     // All of them ended already

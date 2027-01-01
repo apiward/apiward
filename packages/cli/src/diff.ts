@@ -30,6 +30,7 @@ import {
 import { diffConsumers } from "./consumers.ts";
 import { GitFiles } from "./git-files.ts";
 import { noSuchApi, expandGlobs, skipsFor } from "./project.ts";
+import { program } from "./programs.ts";
 
 const execFileAsync = promisify(execFile);
 
@@ -53,10 +54,14 @@ export class GitRevisionHost implements Host {
     this.rev = rev;
     try {
       // Git resolves symbolic links. Keep the path as the caller knows it, so that its URIs are found in here.
-      const [top = "", prefix = ""] = execFileSync("git", ["rev-parse", "--show-toplevel", "--show-prefix"], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).split("\n");
+      const [top = "", prefix = ""] = execFileSync(program("git"), ["rev-parse", "--show-toplevel", "--show-prefix"], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).split("\n");
       const here = `${cwd.split(sep).join("/")}/`;
       this.repoRoot = here.endsWith(`/${prefix}`) ? here.slice(0, here.length - prefix.length - 1).split("/").join(sep) || sep : top;
-      this.commit = execFileSync("git", ["rev-parse", "--verify", "--quiet", `${rev}^{commit}`], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+      // As input, not as an argument: a revision can come from anywhere, and git would take "--output=x" for an option
+      const found = execFileSync(program("git"), ["cat-file", "--batch-check"], { cwd, encoding: "utf8", input: `${rev}^{commit}\n`, stdio: ["pipe", "pipe", "ignore"] });
+      const commit = /^([0-9a-f]{40,64}) commit \d+\n$/.exec(found)?.[1];
+      if (commit === undefined) throw new Error("no such commit");
+      this.commit = commit;
     } catch {
       throw new Error(`"${rev}" is not a git revision here (is this a git repository, and has the ref been fetched?)`);
     }
@@ -83,7 +88,7 @@ export class GitRevisionHost implements Host {
       if (err instanceof HostError) throw err;
     }
     try {
-      return (await execFileAsync("git", ["show", `${this.commit}:${rel}`], { cwd: this.repoRoot, encoding: "utf8", maxBuffer: 512 * 1024 * 1024 })).stdout;
+      return (await execFileAsync(program("git"), ["show", `${this.commit}:${rel}`], { cwd: this.repoRoot, encoding: "utf8", maxBuffer: 512 * 1024 * 1024 })).stdout;
     } catch {
       throw new HostError("not-found", uri);
     }
@@ -92,7 +97,7 @@ export class GitRevisionHost implements Host {
   /** Undefined if there is no link and no submodule on the way, or nothing where they lead. */
   private async behindLinks(path: string): Promise<string | undefined> {
     this.special ??= new Map(
-      execFileSync("git", ["ls-tree", "-r", "-z", this.commit], { cwd: this.repoRoot, encoding: "utf8", maxBuffer: 256 * 1024 * 1024 })
+      execFileSync(program("git"), ["ls-tree", "-r", "-z", this.commit], { cwd: this.repoRoot, encoding: "utf8", maxBuffer: 256 * 1024 * 1024 })
         .split("\0")
         .flatMap((line) => (/^1[26]0000 /.test(line) ? [[line.slice(line.indexOf("\t") + 1), { isLink: line.startsWith("12"), hash: line.split(/[ \t]/)[2] as string }] as const] : [])),
     );
@@ -105,9 +110,9 @@ export class GitRevisionHost implements Host {
       if (found === undefined) [here, left] = [place, rest];
       else if (!found.isLink) {
         const cwd = join(this.repoRoot, place);
-        const { stdout } = await execFileAsync("git", ["show", `${found.hash}:${rest.join("/")}`], { cwd, encoding: "utf8", maxBuffer: 512 * 1024 * 1024 }).catch(() => ({ stdout: undefined }));
+        const { stdout } = await execFileAsync(program("git"), ["show", `${found.hash}:${rest.join("/")}`], { cwd, encoding: "utf8", maxBuffer: 512 * 1024 * 1024 }).catch(() => ({ stdout: undefined }));
         // The commit of a submodule isn't always fetched
-        if (stdout === undefined && !(await execFileAsync("git", ["cat-file", "-e", `${found.hash}^{commit}`], { cwd }).then(() => true, () => false))) this.unknown.set(path, `is in the submodule ${place}, whose commit ${found.hash.slice(0, 7)} isn't fetched here`);
+        if (stdout === undefined && !(await execFileAsync(program("git"), ["cat-file", "-e", `${found.hash}^{commit}`], { cwd }).then(() => true, () => false))) this.unknown.set(path, `is in the submodule ${place}, whose commit ${found.hash.slice(0, 7)} isn't fetched here`);
         return stdout;
       } else {
         const to = posix.join(here, (await this.files.read(found.hash)) ?? "");
@@ -122,7 +127,7 @@ export class GitRevisionHost implements Host {
   /** Files at the revision matching globs relative to `rootUri`. The files of rule packs are found in `every` folder. */
   listFiles(rootUri: string, patterns: readonly string[], every = false): string[] {
     const root = fileURLToPath(rootUri);
-    const all = execFileSync("git", ["ls-tree", "-r", "-z", "--name-only", this.commit], { cwd: this.repoRoot, encoding: "utf8", maxBuffer: 256 * 1024 * 1024 })
+    const all = execFileSync(program("git"), ["ls-tree", "-r", "-z", "--name-only", this.commit], { cwd: this.repoRoot, encoding: "utf8", maxBuffer: 256 * 1024 * 1024 })
       .split("\0")
       .filter(Boolean);
     // `./schema/*.graphql` and absolute patterns, as paths from the root
@@ -147,7 +152,7 @@ export class GitRevisionHost implements Host {
   ignoresAny(uris: readonly string[]): boolean {
     const paths = uris.flatMap((uri) => this.relPath(uri) ?? []);
     // Exit code 0: at least one. Files that are committed all the same don't count
-    return paths.length > 0 && spawnSync("git", ["check-ignore", "-z", "--stdin"], { cwd: this.repoRoot, input: paths.join("\0"), stdio: ["pipe", "ignore", "ignore"] }).status === 0;
+    return paths.length > 0 && spawnSync(program("git"), ["check-ignore", "-z", "--stdin"], { cwd: this.repoRoot, input: paths.join("\0"), stdio: ["pipe", "ignore", "ignore"] }).status === 0;
   }
 
   private relPath(uri: string): string | undefined {

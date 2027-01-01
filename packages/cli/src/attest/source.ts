@@ -4,9 +4,10 @@ import { createHash } from "node:crypto";
 import { lstatSync, readlinkSync } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { Manifest } from "./manifest.ts";
+import { program } from "../programs.ts";
 
 function git(args: readonly string[], cwd: string, input?: string): string | undefined {
-  const r = spawnSync("git", args, { cwd, encoding: "utf8", windowsHide: true, maxBuffer: 1 << 28, stdio: ["pipe", "pipe", "ignore"], ...(input !== undefined ? { input } : {}) });
+  const r = spawnSync(program("git"), args, { cwd, encoding: "utf8", windowsHide: true, maxBuffer: 1 << 28, stdio: ["pipe", "pipe", "ignore"], ...(input !== undefined ? { input } : {}) });
   return r.status === 0 ? r.stdout : undefined;
 }
 
