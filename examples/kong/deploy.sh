@@ -17,7 +17,7 @@ ask() {
 }
 
 # 1. The backend's description: rules, and breaking changes if there is an earlier version of it
-if [ -n "${BASE:-}" ]; then
+if [[ -n "${BASE:-}" ]]; then
   jq -n --rawfile spec openapi.yaml --rawfile base "$BASE" '{ api: "orders", $spec, $base }'
 else
   jq -n --rawfile spec openapi.yaml '{ api: "orders", $spec }'
@@ -37,7 +37,7 @@ jq -r '.notPublished[] | "  not published: \(.operation)"' compare.result.json
 $DECK file openapi2kong -s gateway.yaml -o kong.yaml
 $DECK file validate kong.yaml
 echo "✔ kong.yaml is ready"
-if [ -n "${DEPLOY:-}" ]; then
+if [[ -n "${DEPLOY:-}" ]]; then
   # Only what has this tag is changed, so that other APIs in the same Kong stay
   $DECK gateway sync --select-tag orders kong.yaml
 fi

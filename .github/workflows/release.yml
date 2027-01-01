@@ -61,9 +61,9 @@ jobs:
           echo "new=$new" >> "$GITHUB_OUTPUT"
           echo "apiward@$version new: $new" | tee -a "$GITHUB_STEP_SUMMARY"
       - if: steps.version.outputs.new == 'true'
-        run: npm ci
+        run: npm ci --ignore-scripts
       - if: steps.version.outputs.new == 'true'
-        run: npm run ci
+        run: npm run ci --ignore-scripts
       # Before anything is published: a breaking change that nobody accepted stops the release here
       - if: steps.version.outputs.new == 'true'
         name: Write down what passed for the contracts of our own services
@@ -89,9 +89,9 @@ jobs:
           cp packages/format-openapi/test/fixtures/clean-3.1.json "$dir/openapi.json"
           cd "$dir"
           npm init -y >/dev/null
-          npm install --no-audit --no-fund "$GITHUB_WORKSPACE/build/apiward-$VERSION.tgz"
-          test "$(npx apiward --version)" = "$VERSION"
-          npx apiward check openapi.json
+          npm install --ignore-scripts --no-audit --no-fund "$GITHUB_WORKSPACE/build/apiward-$VERSION.tgz"
+          test "$(./node_modules/.bin/apiward --version)" = "$VERSION"
+          ./node_modules/.bin/apiward check openapi.json
       - if: steps.version.outputs.new == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -113,7 +113,7 @@ jobs:
         with:
           node-version: 26
           package-manager-cache: false
-      - run: npm ci
+      - run: npm ci --ignore-scripts
       - run: npm run build:vscode
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -175,7 +175,7 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: vscode-extension
-      - run: npx --yes @vscode/vsce@4.1.1 publish --oidc --skip-duplicate --packagePath apiward-vscode.vsix
+      - run: npx --yes --ignore-scripts @vscode/vsce@4.1.1 publish --oidc --skip-duplicate --packagePath apiward-vscode.vsix
 
   registry:
     name: Update the listing in the MCP registry
@@ -208,7 +208,7 @@ jobs:
             404) ;;
             *) echo "::error::the MCP registry answered HTTP $status"; exit 1 ;;
           esac
-          curl -sfL --retry 5 -o "$RUNNER_TEMP/tool.tar.gz" "https://github.com/modelcontextprotocol/registry/releases/download/$TOOL/mcp-publisher_linux_amd64.tar.gz"
+          curl --proto '=https' -sfL --retry 5 -o "$RUNNER_TEMP/tool.tar.gz" "https://github.com/modelcontextprotocol/registry/releases/download/$TOOL/mcp-publisher_linux_amd64.tar.gz"
           echo "$TOOL_SHA256  $RUNNER_TEMP/tool.tar.gz" | sha256sum --check
           tar -xzf "$RUNNER_TEMP/tool.tar.gz" -C "$RUNNER_TEMP" mcp-publisher
           "$RUNNER_TEMP/mcp-publisher" login github-oidc
@@ -333,8 +333,8 @@ jobs:
         run: |
           cd "$(mktemp -d)"
           printf 'openapi: 3.1.0\ninfo: { title: A, version: "1" }\npaths: {}\n' > openapi.yaml
-          test "$(npx --yes "apiward@$VERSION" --version)" = "$VERSION"
-          npx --yes "apiward@$VERSION" check openapi.yaml --no-recommended
+          test "$(npx --yes --ignore-scripts "apiward@$VERSION" --version)" = "$VERSION"
+          npx --yes --ignore-scripts "apiward@$VERSION" check openapi.yaml --no-recommended
       - name: The contracts of the release, with their manifest
         env:
           GH_TOKEN: ${{ github.token }}
@@ -343,7 +343,7 @@ jobs:
           gh release download "v$VERSION" -R "$GITHUB_REPOSITORY" --pattern '*.json' --dir release
           mv release/apiward-manifest.json .
           gh attestation verify apiward-manifest.json -R "$GITHUB_REPOSITORY" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" --source-digest "$GITHUB_SHA"
-          npx --yes "apiward@$VERSION" attest verify apiward-manifest.json release
+          npx --yes --ignore-scripts "apiward@$VERSION" attest verify apiward-manifest.json release
       - name: Container image
         run: |
           image="ghcr.io/${{ github.repository }}:$VERSION"

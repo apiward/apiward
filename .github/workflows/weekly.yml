@@ -24,7 +24,7 @@ jobs:
         with:
           node-version: 26
           cache: npm
-      - run: npm ci
+      - run: npm ci --ignore-scripts
       - name: Get the pinned files
         run: |
           case "${{ matrix.script }}" in
@@ -42,11 +42,11 @@ jobs:
         with:
           node-version: latest
           cache: npm
-      - run: npm ci
+      - run: npm ci --ignore-scripts
       - run: npm test
       - run: npm run build:vscode
       - name: Download the newest VS Code
-        run: curl -fsSL --retry 3 https://update.code.visualstudio.com/latest/linux-x64/stable | tar -xz -C "$RUNNER_TEMP"
+        run: curl --proto '=https' -fsSL --retry 3 https://update.code.visualstudio.com/latest/linux-x64/stable | tar -xz -C "$RUNNER_TEMP"
       - run: xvfb-run -a npm run test:vscode -- --vscode "$RUNNER_TEMP/VSCode-linux-x64/code"
 
   macos:
@@ -58,7 +58,7 @@ jobs:
         with:
           node-version: 26
           cache: npm
-      - run: npm ci
+      - run: npm ci --ignore-scripts
       # Again if it fails: some tests have a time limit, and these machines are slow at times
       - run: npm test || npm test
 
