@@ -1,15 +1,13 @@
 import assert from "node:assert/strict";
-import { spawn, type ChildProcess } from "node:child_process";
 import { constants, createHmac, generateKeyPairSync, sign, type KeyObject } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, beforeEach, describe, it } from "node:test";
-import { fileURLToPath } from "node:url";
 import { oauth, OAuthProblem, type OAuth } from "../src/serve/oauth.ts";
 import { RequestProblem } from "../src/serve/problem.ts";
+import { folder, launch } from "./folder.ts";
 
 type Json = Record<string, unknown>;
 const b64 = (x: unknown) => Buffer.from(typeof x === "string" ? x : JSON.stringify(x)).toString("base64url");
@@ -177,25 +175,9 @@ describe("OAuth 2 access tokens", () => {
 });
 
 describe("apiward serve: OAuth 2", () => {
-  const dir = mkdtempSync(join(tmpdir(), "apiward-oauth-"));
-  const procs: ChildProcess[] = [];
-  after(() => (procs.forEach((p) => p.kill("SIGKILL")), rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })));
-  let n = 0;
   const start = async (oauth2: string, env: Record<string, string> = {}) => {
-    const at = join(dir, String(n++));
-    mkdirSync(at);
-    const config = join(at, ".apiward.yaml");
-    writeFileSync(config, `extends: []\nservice:\n  oauth2: ${oauth2}\n`);
-    const proc = spawn(process.execPath, [fileURLToPath(new URL("../src/main.ts", import.meta.url)), "serve", "--port", "0"], { cwd: at, env: { ...process.env, NO_COLOR: "1", ...env } });
-    procs.push(proc);
-    let out = "";
-    for (const s of [proc.stdout, proc.stderr]) s.on("data", (d) => (out += d));
-    const until = async (pattern: RegExp) => {
-      for (let i = 0; i < 1000 && !pattern.test(out) && proc.exitCode === null; i++) await new Promise((r) => setTimeout(r, 20));
-      assert.match(out, pattern);
-      return pattern.exec(out)!;
-    };
-    return { config, until, output: () => out, proc };
+    const { dir } = folder({ ".apiward.yaml": `extends: []\nservice:\n  oauth2: ${oauth2}\n` });
+    return { config: join(dir, ".apiward.yaml"), ...launch(dir, ["serve", "--port", "0"], env) };
   };
   const SPEC = 'openapi: 3.0.3\ninfo: { title: A, version: "1" }\npaths: {}\n';
 

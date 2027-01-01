@@ -1,37 +1,22 @@
 /** Our own services do what their contracts say: `apiward cases` makes the requests, and `apiward verify` judges the answers. */
 import assert from "node:assert/strict";
-import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { spawnSync } from "node:child_process";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { after, describe, it } from "node:test";
+import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
+import { folder, launch, MAIN } from "./folder.ts";
 
-const MAIN = fileURLToPath(new URL("../src/main.ts", import.meta.url));
 const CONTRACTS = fileURLToPath(new URL("../../../contracts/", import.meta.url));
-const temp = realpathSync(mkdtempSync(join(tmpdir(), "apiward-own-test-")));
-const running: ChildProcess[] = [];
-after(async () => {
-  await Promise.all(running.filter((p) => p.exitCode === null && p.signalCode === null).map((p) => new Promise((done) => (p.on("exit", done), p.kill("SIGKILL")))));
-  rmSync(temp, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
-});
+const temp = folder().dir;
 
 /** The credentials that `apiward cases` makes up. */
 const env = { ...process.env, NO_COLOR: "1", APIWARD_TOKEN: "mock-token" };
 writeFileSync(join(temp, "api.yaml"), 'openapi: 3.1.0\ninfo: { title: A, version: "1" }\npaths: { /a: { get: { responses: { "200": { description: OK } } } } }\n');
 
 async function start(args: readonly string[]): Promise<string> {
-  const { APIWARD_TOKEN: _, ...open } = env;
-  const proc = spawn(process.execPath, [MAIN, ...args, "--port", "0"], { cwd: temp, env: args.includes("--state") ? open : env });
-  running.push(proc);
-  let out = "";
-  for (const s of [proc.stdout, proc.stderr]) s.on("data", (d) => (out += d));
-  for (let i = 0; i < 1000 && proc.exitCode === null; i++) {
-    const url = /(?:listening|mocks) on (http:\S+)/.exec(out)?.[1];
-    if (url !== undefined) return url;
-    await new Promise((r) => setTimeout(r, 20));
-  }
-  throw new Error(`${args.join(" ")} did not start: ${out}`);
+  const { until } = launch(temp, [...args, "--port", "0"], { APIWARD_TOKEN: args.includes("--state") ? undefined : env.APIWARD_TOKEN });
+  return (await until(/(?:listening|mocks) on (http:\S+)/))[1] as string;
 }
 
 const apiward = (...args: string[]) => {

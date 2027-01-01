@@ -1,41 +1,28 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { after, describe, it } from "node:test";
+import { describe, it } from "node:test";
 import { compileSchema, parseJson } from "@apiward/engine";
 import { describeService } from "../src/serve/description.ts";
-import { folder as newFolder, MAIN, runIn } from "./folder.ts";
+import { folder as newFolder, launch, runIn } from "./folder.ts";
 
 /** `gate:` in the config: which rules decide, for the service and for the commands. */
 
-const running: ChildProcess[] = [];
-after(() => {
-  for (const p of running) p.kill("SIGKILL");
-});
 type Json = any;
 
-const env = { ...process.env, NO_COLOR: "1" };
 const folder = (config: string) => newFolder({ ".apiward.yaml": config }).dir;
 const run = (dir: string, ...args: string[]) => runIn(dir, args);
 
 async function serve(config: string) {
   const dir = folder(config);
-  const proc = spawn(process.execPath, [MAIN, "serve", "--port", "0"], { cwd: dir, env });
-  running.push(proc);
-  let out = "";
-  for (const s of [proc.stdout, proc.stderr]) s.on("data", (d) => (out += d));
-  let url: string | undefined;
-  for (let i = 0; i < 1000 && url === undefined && proc.exitCode === null; i++) {
-    await new Promise((r) => setTimeout(r, 20));
-    url = /listening on (http:\S+)/.exec(out)?.[1];
-  }
-  assert.ok(url !== undefined, out);
+  const { until, output } = launch(dir, ["serve", "--port", "0"]);
+  const url = (await until(/listening on (http:\S+)/))[1] as string;
   const call = async (path: string, body?: unknown): Promise<{ status: number; body: Json }> => {
     const res = await fetch(url + path, body === undefined ? {} : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     return { status: res.status, body: await res.json() };
   };
-  return { dir, call, output: () => out };
+  return { dir, call, output };
 }
 
 const follows = (name: string, value: unknown) => {

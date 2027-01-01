@@ -1,22 +1,17 @@
 import assert from "node:assert/strict";
-import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { after, describe, it } from "node:test";
+import { describe, it } from "node:test";
 import { compileSchema, parseJson } from "@apiward/engine";
 import { sandboxUnsupported } from "../src/sandbox/index.ts";
 import { describeService } from "../src/serve/description.ts";
-import { folder, MAIN, runIn } from "./folder.ts";
+import { folder, launch, runIn } from "./folder.ts";
 
 /** `rulesets:` in the config: for an API that names one, and for a request to the service that does. */
 
-const running: ChildProcess[] = [];
-after(() => {
-  for (const p of running) p.kill("SIGKILL");
-});
 type Json = any;
-const env = { ...process.env, NO_COLOR: "1" };
 
 const CONFIG = `extends: []
 rules:
@@ -176,16 +171,8 @@ describe("rule sets in the service", () => {
     assert.deepEqual(schema.validate(parseJson(JSON.stringify(value), "mem:///v.json").doc!.root).map((e) => `${e.instancePointer.join("/")}: ${e.message}`), []);
   };
   async function serve(files: Record<string, string>) {
-    const proc = spawn(process.execPath, [MAIN, "serve", "--port", "0"], { cwd: project(files), env });
-    running.push(proc);
-    let out = "";
-    for (const s of [proc.stdout, proc.stderr]) s.on("data", (d) => (out += d));
-    let url: string | undefined;
-    for (let i = 0; i < 1000 && url === undefined && proc.exitCode === null; i++) {
-      await new Promise((r) => setTimeout(r, 20));
-      url = /listening on (http:\S+)/.exec(out)?.[1];
-    }
-    assert.ok(url !== undefined, out);
+    const { until } = launch(project(files), ["serve", "--port", "0"]);
+    const url = (await until(/listening on (http:\S+)/))[1] as string;
     return async (path: string, body?: unknown, type = "application/json"): Promise<{ status: number; body: Json }> => {
       const res = await fetch(url + path, body === undefined ? {} : { method: "POST", headers: { "content-type": type }, body: typeof body === "string" ? body : JSON.stringify(body) });
       return { status: res.status, body: await res.json() };

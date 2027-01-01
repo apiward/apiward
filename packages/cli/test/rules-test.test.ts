@@ -1,44 +1,23 @@
 import assert from "node:assert/strict";
-import { spawn, type ChildProcess } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { after, describe, it } from "node:test";
-import { fileURLToPath } from "node:url";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, it } from "node:test";
 import { compileSchema, parseJson } from "@apiward/engine";
 import { describeService } from "../src/serve/description.ts";
 import { sandboxUnsupported } from "../src/sandbox/index.ts";
 import { contractOf } from "./contract.ts";
+import { folder, launch } from "./folder.ts";
 
 const contract = contractOf(describeService("x", true));
 
 /** POST /v1/rules/test: what changed rules would mean, before they are in use. */
 
-const MAIN = fileURLToPath(new URL("../src/main.ts", import.meta.url));
-const temp = mkdtempSync(join(tmpdir(), "apiward-rules-test-"));
-const running: ChildProcess[] = [];
-after(() => {
-  for (const p of running) p.kill("SIGKILL");
-  rmSync(temp, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
-});
+const temp = folder().dir;
 type Json = any;
 
 async function serve(files: Record<string, string>, ...args: string[]) {
-  const dir = mkdtempSync(join(temp, "s-"));
-  for (const [name, text] of Object.entries(files)) {
-    mkdirSync(dirname(join(dir, name)), { recursive: true });
-    writeFileSync(join(dir, name), text);
-  }
-  const proc = spawn(process.execPath, [MAIN, "serve", "--port", "0", ...args], { cwd: dir, env: { ...process.env, NO_COLOR: "1" } });
-  running.push(proc);
-  let out = "";
-  for (const s of [proc.stdout, proc.stderr]) s.on("data", (d) => (out += d));
-  let url: string | undefined;
-  for (let i = 0; i < 1000 && url === undefined && proc.exitCode === null; i++) {
-    url = /listening on (http:\S+)/.exec(out)?.[1];
-    await new Promise((r) => setTimeout(r, 20));
-  }
-  assert.ok(url !== undefined, out);
+  const { until } = launch(folder(files).dir, ["serve", "--port", "0", ...args]);
+  const url = (await until(/listening on (http:\S+)/))[1] as string;
   return async (path: string, body?: unknown): Promise<{ status: number; body: Json }> => {
     const res = await fetch(url + path, body === undefined ? {} : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     const text = await res.text();
