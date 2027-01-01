@@ -52,7 +52,7 @@ The spelling doesn't matter there. When a name doesn't differ any more, the resu
 
 ## Register the names
 
-A data dictionary says once what each name means and which type it has. `apiward check` then reports every name in your APIs that isn't in it. Put it in a file of its own, and name that in `.apiward.yaml`:
+A data dictionary says once what each name means and which type it has. `apiward check` then reports the names in your OpenAPI descriptions that aren't in it: all properties, and the parameters in paths, queries and forms. Headers, cookies and GraphQL schemas aren't checked so far. Put it in a file of its own, and name that in `.apiward.yaml`:
 
 ```yaml
 dictionary:
@@ -94,7 +94,7 @@ flag:
 | `means` | For people. Nothing checks it |
 | `schema` | Its `type`, or a list of them, and its `format`. Only types that contradict it are reported, [as between APIs](#what-counts) |
 | `insteadOf` | Other names for the same, which are reported with the right one |
-| `extended` | The severity for longer names with this one in them, such as `customerIDName` and `oldCustomerID`. It compares whole words, so `customerIdentity` is fine. Default: `off`, because for `id` it would report `orderId` too |
+| `extended` | The severity for longer names with this one in them, such as `customerIDName`, `oldCustomerID` and `customerIDs`. It compares whole words, so `customerIdentity` is fine. Default: `off`, because for `id` it would report `orderId` too |
 | `allow` | Patterns of names that don't have to be registered |
 | `flag` | Patterns of names that you don't want, each with your `message`, and if you like a `severity` and the registered name to use `instead` |
 

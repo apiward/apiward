@@ -189,6 +189,13 @@ apis: { gateway: { entry: g.yaml, ruleset: gw }, pets: { entry: p.yaml } }
     assert.deepEqual(out.apis.map((a) => `${a.id}:${a.format}`).sort(), ["graphql:graphql", "orders-v2:openapi"]);
   });
 
+  it("uses the data dictionary that the config names", async () => {
+    const files = { ".apiward.yaml": "extends: []\ndictionary: { file: names.yaml }\napis:\n  x: { entry: a.yaml }\n", "a.yaml": "openapi: 3.1.0\ninfo: { title: T, version: '1' }\npaths: {}\ncomponents: { schemas: { T: { properties: { a: {} } } } }\n" };
+    assert.match((await check(files)).configErrors[0]?.message ?? "", /names\.yaml isn't loaded here/);
+    assert.deepEqual((await check({ ...files, "names.yaml": "terms: { b: {} }\n" })).issues.map((i) => i.message), ["a isn't in the data dictionary"]);
+    assert.deepEqual((await check({ ...files, "names.yaml": "\nterms: 1\n" })).configErrors.map((e) => [e.path, e.line]), [["names.yaml", 2]]);
+  });
+
   it("reports config and rule errors with positions instead of checking", async () => {
     const out = await check({ ".apiward.yaml": "apis:\n  x: { entry: a.yaml, extra: 1 }\n", "a.yaml": pets });
     assert.equal(out.issues.length, 0);

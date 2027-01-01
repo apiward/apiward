@@ -54,13 +54,15 @@ function checker({ unregistered, terms, others, flag, allow }: Dictionary): (val
   const extendable = new Map([...terms.values()].filter((t) => t.extended !== "off").map((t) => [wordsOf(t.name).join(" "), t]));
   const longest = [...extendable.keys()].reduce((most, words) => Math.max(most, words.split(" ").length), 0);
   const bits = new Map([...terms.values()].flatMap((t) => (t.types === undefined ? [] : [[t.name, fittingBits(bitsOf(plainTypes(t.types)))] as const])));
-  /** The longest term that is in a name with more words. */
+  /** The longest term that is in a longer name. */
   const within = (name: string): Term | undefined => {
     if (longest === 0) return undefined;
     const words = wordsOf(name);
-    for (let length = Math.min(longest, words.length - 1); length > 0; length--) {
+    for (let length = Math.min(longest, words.length); length > 0; length--) {
       for (let i = 0; i + length <= words.length; i++) {
-        const term = extendable.get(words.slice(i, i + length).join(" "));
+        const part = words.slice(i, i + length).join(" ");
+        // The same words are another spelling, and only the plural adds something to them
+        const term = (length < words.length ? extendable.get(part) : undefined) ?? (part.endsWith("s") ? extendable.get(part.slice(0, -1)) : undefined);
         if (term !== undefined) return term;
       }
     }
@@ -87,7 +89,7 @@ function checker({ unregistered, terms, others, flag, allow }: Dictionary): (val
   };
 }
 
-/** A name is reported once, where it is first. */
+/** Each place is reported, so that a waiver for one isn't one for the others, and a baseline still fits when one of them goes. */
 export function dictionaryRule(dictionary: Dictionary, read: FormatPack["names"]): Rule {
   return {
     meta: DICTIONARY,
@@ -96,31 +98,35 @@ export function dictionaryRule(dictionary: Dictionary, read: FormatPack["names"]
       end: () => {
         const { graph } = ctx;
         const check = checker(dictionary);
-        const told = new Set<string>();
         let left = MOST_REPORTED;
-        let more = 0;
+        const more = new Map<Severity, number>();
         for (const value of read?.(graph, ctx.api.version).names ?? []) {
           const finding = check(value);
-          if (finding === undefined || told.has(finding.message)) continue;
-          told.add(finding.message);
-          const { uri, path } = value.place();
-          left -= path.reduce((n: number, key) => n + String(key).length, finding.message.length);
-          const doc = graph.documents.get(uri);
-          // A parameter is an item of a list
-          const last = path.at(-1);
-          const [start, key] = typeof last === "string" ? [path.slice(0, -1), last] : [path, undefined];
-          const node = doc && at(doc.root, start);
-          if (left <= 0) more++;
-          else if (doc !== undefined && node !== undefined) ctx.reportAt(doc, start, node, finding.message, key, undefined, undefined, finding.severity);
+          if (finding === undefined) continue;
+          const { message, severity } = finding;
+          for (let i = 0; i < value.count; i++) {
+            if (left <= 0) {
+              more.set(severity, (more.get(severity) ?? 0) + value.count - i);
+              break;
+            }
+            const { uri, path } = value.place(i);
+            left -= path.reduce((n: number, key) => n + String(key).length, message.length);
+            const doc = graph.documents.get(uri);
+            // A parameter is an item of a list
+            const last = path.at(-1);
+            const [start, key] = typeof last === "string" ? [path.slice(0, -1), last] : [path, undefined];
+            const node = doc && at(doc.root, start);
+            if (doc !== undefined && node !== undefined) ctx.reportAt(doc, start, node, message, key, undefined, undefined, severity);
+          }
         }
-        if (more > 0 && graph.entry !== undefined) ctx.reportAt(graph.entry, [], graph.entry.root, `The data dictionary finds ${more.toLocaleString("en-US")} more problems than can be listed`);
+        for (const [severity, n] of more) if (graph.entry !== undefined) ctx.reportAt(graph.entry, [], graph.entry.root, `The data dictionary finds ${n.toLocaleString("en-US")} more problems (${severity}) than can be listed`, undefined, undefined, undefined, severity);
       },
     }),
   };
 }
 
-/** `customerIDName` and `customer_id_name` as `customer`, `id` and `name`. */
-const wordsOf = (name: string): string[] => name.replace(/([a-z\d])([A-Z])/g, "$1 $2").replace(/([A-Z])([A-Z][a-z])/g, "$1 $2").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((word) => word !== "");
+/** `customerIDsName` and `customer_ids_name` as `customer`, `ids` and `name`. */
+const wordsOf = (name: string): string[] => (name.match(/\p{Lu}{2,}s(?!\p{Ll})|\p{Lu}+(?!\p{Ll})|\p{Lu}?\p{Ll}+|\p{N}+|[^\p{Lu}\p{Ll}\P{L}]+/gu) ?? []).map((word) => word.toLowerCase());
 
 const MOST_TEXT = 200;
 /** Characters. Each place can have a long pointer, and there can be thousands of places. */

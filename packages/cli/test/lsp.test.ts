@@ -250,6 +250,22 @@ test("an API with a rule set gets its rules, also after the configuration change
   await e.stop();
 });
 
+test("a data dictionary in JSON is read again when it changes", async () => {
+  const text = SPEC.replace(/^servers:.*\n(?: .*\n)*/m, "");
+  const dir = folder({ ".apiward.yaml": "extends: []\ndictionary: { file: names.json }\napis:\n  shop: { entry: openapi.yaml }\n", "openapi.yaml": text, "schemas.yaml": SCHEMAS, "names.json": "{}" });
+  const e = new Editor();
+  await e.start();
+  const spec = url(dir, "openapi.yaml");
+  e.open(spec, text);
+  e.open(url(dir, "schemas.yaml"), SCHEMAS);
+  const found = () => [...e.diagnostics.values()].flat().filter((d) => d.code === "apiward/dictionary").length;
+  await e.until(() => found() > 0, "names that aren't registered");
+  writeFileSync(join(dir, "names.json"), '{ "unregistered": "off" }');
+  e.notify("workspace/didChangeWatchedFiles", { changes: [{ uri: url(dir, "names.json"), type: 2 }] });
+  await e.until(() => found() === 0, "the new dictionary");
+  await e.stop();
+});
+
 test("a decK file that an API names is checked as it is edited", async () => {
   const text = SPEC.replace(/^servers:.*\n(?: .*\n)*/m, "");
   const dir = folder({ ".apiward.yaml": "extends: [apiward:kong]\napis:\n  shop: { entry: openapi.yaml, kong: [plugins.yaml] }\n", "openapi.yaml": text, "schemas.yaml": SCHEMAS, "plugins.yaml": "plugins: []\n" });

@@ -37,7 +37,7 @@ type Use = NamedValue & { readonly api: string; readonly family: string };
 const LONGEST_KEY = 200;
 /** Keys can be long, and thousands of names can be below one. */
 function placeOf(use: Use): { readonly uri: string; readonly pointer: string } {
-  const { uri, path } = use.place();
+  const { uri, path } = use.place(0);
   return { uri, pointer: encodePointer(path.map((key) => (typeof key === "string" && key.length > LONGEST_KEY ? `${key.slice(0, LONGEST_KEY)}…` : key))) };
 }
 

@@ -36,9 +36,13 @@ describe("the data dictionary", () => {
     assert.deepEqual(await found("unregistered: off\n", all), []);
   });
 
-  it("says where a name is, once for each", async () => {
+  it("says where a name is, each time", async () => {
     const two = { ...api({ x: text }, [{ name: "page", in: "query", schema: text }]) };
     assert.deepEqual((await issues("{}", two)).map((i) => [i.location.pointer, i.message]), [["/paths/~1t/get/parameters/0", "page isn't in the data dictionary"], ["/components/schemas/T/properties/x", "x isn't in the data dictionary"]]);
+    // So a waiver for one place leaves the others
+    const page = { get: { parameters: [{ name: "page", in: "query", schema: text }], responses: { 200: { description: "OK" } } } };
+    const both = await issues("{}", { ...api({}), paths: { "/a": page, "/b": page } }, { waivers: [{ rule: "apiward/dictionary", pointer: "/paths/~1a", reason: "Old", source: "w" }] });
+    assert.deepEqual(both.filter((i) => i.suppressed === undefined).map((i) => i.location.pointer), ["/paths/~1b/get/parameters/0"]);
   });
 
   it("has the types, and only reports those that contradict it", async () => {
@@ -51,11 +55,14 @@ describe("the data dictionary", () => {
 
   it("knows other names, and names that only add to a registered one", async () => {
     const dictionary = "unregistered: off\nterms:\n  customerID: { insteadOf: [custId], extended: warn }\n  id: {}\n  customerIDType: {}\n";
-    assert.deepEqual(await found(dictionary, named("custId", "customerIDName", "oldCustomerID", "old_customer_id", "customerIdentity", "customerIDType", "orderId")), [
+    assert.deepEqual(await found(dictionary, named("custId", "customerIDName", "oldCustomerID", "old_customer_id", "customerIdentity", "customerIDType", "orderId", "customerIDs", "customerIdsList", "customerID2", "customer")), [
       "error custId is called customerID in the data dictionary",
       "warn customerIDName adds to customerID, which is in the data dictionary; use that, or register the longer name",
       "warn oldCustomerID adds to customerID, which is in the data dictionary; use that, or register the longer name",
       "warn old_customer_id adds to customerID, which is in the data dictionary; use that, or register the longer name",
+      "warn customerIDs adds to customerID, which is in the data dictionary; use that, or register the longer name",
+      "warn customerIdsList adds to customerID, which is in the data dictionary; use that, or register the longer name",
+      "warn customerID2 adds to customerID, which is in the data dictionary; use that, or register the longer name",
     ]);
   });
 
@@ -82,6 +89,7 @@ flag:
     assert.match(errors("flag: [{ any: [a, '('], message: x }]\n")[0] ?? "", /^flag\.0\.any\.1: .*not a valid regular expression/);
     assert.deepEqual(errors("flag: [{ pattern: ^a, message: x, instead: b }]\n"), ["flag.0.instead: \"b\" isn't registered in terms"]);
     assert.deepEqual(errors("flag: [{ pattern: ^a, message: x, flags: [ab, ba], passes: [ac, ca] }]\n"), ["flag.0.flags.1: \"ba\" isn't reported", 'flag.0.passes.0: "ac" is reported']);
+    assert.match(errors(`flag: [{ pattern: "^(a+)+\\\\1$", message: x, passes: [${"a".repeat(60)}b] }]\n`)[0] ?? "", /^flag\.0\.passes\.0: .*takes too long/);
     assert.match(errors("- a\n")[0] ?? "", /the dictionary must be a mapping/);
   });
 
@@ -93,6 +101,10 @@ flag:
     const count = (await issues(`terms:\n${terms}\nflag: [{ pattern: '^(a+|[aB]+)+$', message: x }]\n`, all)).length;
     within(cpuTime() - started, 5000, "names");
     assert.equal(count, 3020);
+    // More than can be listed is as severe as what it is about
+    const many = await issues("unregistered: info\n", api(Object.fromEntries(Array.from({ length: 80_000 }, (_, i) => [`property${i}`, {}]))));
+    assert.deepEqual([...new Set(many.map((i) => i.severity))], ["info"]);
+    assert.ok(many.some((i) => /more problems \(info\) than can be listed$/.test(i.message)));
   });
 });
 
@@ -119,6 +131,12 @@ describe("apiward check with a data dictionary", () => {
     assert.match(broken.all, /dictionary\.yaml.*\n?.*terms\.other\.schema/);
     write("dictionary.yaml", "terms: { customerId: {}, other: {} }\n");
     assert.equal(run("check").status, 0);
+  });
+
+  it("says that it does nothing for GraphQL", () => {
+    write("g.graphql", "type Query { weird_name: String }\n");
+    write(".apiward.yaml", "extends: []\ndictionary: { file: dictionary.yaml }\napis:\n  g: { entry: g.graphql }\n");
+    assert.match(run("check").all, /dictionary\.file does nothing here: only OpenAPI/);
   });
 
   it("can be mandatory, and accept what was there before", () => {

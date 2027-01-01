@@ -367,7 +367,7 @@ async function runProject(files: string[], opts: CheckFlags, from: Host = host, 
   if (config === undefined) {
     throw new UsageError('no .apiward.yaml found here or in a parent folder; pass files to check, or run "apiward init"');
   }
-  for (const uri of [config.uri, config.waivers, `${config.root}${LOCK_FILE}`, ...config.apis.map((a) => a.baseline)]) inputs?.addFile(uri);
+  for (const uri of [config.uri, config.waivers, `${config.root}${LOCK_FILE}`, ...(config.dictionary !== undefined ? [config.dictionary] : []), ...config.apis.map((a) => a.baseline)]) inputs?.addFile(uri);
   for (const ref of viewsOf(config).flatMap((v) => v.extends)) if (/^\.\.?\//.test(ref)) inputs?.addFile(resolveUri(config.uri, /\.(?:ya?ml|json)$/i.test(ref) ? ref : `${ref.replace(/\/$/, "")}/${PACK_FILE}`));
   for (const pattern of config.apis.flatMap((a) => a.files ?? [])) inputs?.addFolder(resolve(fileURLToPath(config.root), startOf(pattern)));
   let views = await prepare(config, opts.api ?? [], { recommended: opts.recommended === true, context: opts.context, ...(project !== undefined ? { all: project } : {}) });

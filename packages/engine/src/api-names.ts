@@ -7,8 +7,8 @@ export interface NamedValue {
   /** Its types without `null`, such as "integer" or "string (uuid)". Undefined if it can be anything, empty if it is only `null`. */
   readonly types?: readonly string[];
   readonly count: number;
-  /** Where the first one is: the property, or the parameter. */
-  readonly place: () => { readonly uri: string; readonly path: readonly PointerSegment[] };
+  /** Where one of them is, from 0 to `count`: the property, or the parameter. */
+  readonly place: (index: number) => { readonly uri: string; readonly path: readonly PointerSegment[] };
 }
 
 export interface ApiNames {

@@ -77,13 +77,13 @@ export function namesOf(graph: ApiGraph, family: Family, version: string): ApiNa
     return found ?? (get(node, "properties") !== undefined ? ["object"] : get(node, "items") !== undefined ? ["array"] : undefined);
   };
 
-  const out = new Map<string, Omit<NamedValue, "count"> & { count: number }>();
+  const out = new Map<string, { readonly value: Omit<NamedValue, "count" | "place">; readonly places: { readonly start: Target; readonly step: Step }[] }>();
   const add = (name: string, where: NamedValue["in"], start: Target, step: Step, schema: Node | undefined) => {
     const found = typesOf(start.doc, schema);
     const key = JSON.stringify([where, name, found]);
     const before = out.get(key);
-    if (before !== undefined) before.count++;
-    else out.set(key, { name, in: where, ...(found !== undefined ? { types: found } : {}), count: 1, place: () => ({ uri: start.doc.uri, path: [...start.pointer, ...keysTo(step)] }) });
+    if (before !== undefined) before.places.push({ start, step });
+    else out.set(key, { value: { name, in: where, ...(found !== undefined ? { types: found } : {}) }, places: [{ start, step }] });
   };
 
   let lost: string | undefined;
@@ -107,7 +107,15 @@ export function namesOf(graph: ApiGraph, family: Family, version: string): ApiNa
       add(name.value, "parameter", start, step, family === "2.0" ? node : (get(node, "schema") ?? (isObject(content) ? get(content.entries[0]?.value, "schema") : undefined)));
     },
   });
-  return { names: [...out.values()], ...(lost !== undefined ? { lost } : {}), ...(remote > 0 ? { remote } : {}) };
+  const names = [...out.values()].map(({ value, places }): NamedValue => ({
+    ...value,
+    count: places.length,
+    place: (index) => {
+      const { start, step } = places[index] as (typeof places)[number];
+      return { uri: start.doc.uri, path: [...start.pointer, ...keysTo(step)] };
+    },
+  }));
+  return { names, ...(lost !== undefined ? { lost } : {}), ...(remote > 0 ? { remote } : {}) };
 }
 
 const typeOf = (node: Node): string => (node.kind !== "scalar" ? node.kind : node.value === null ? "null" : typeof node.value === "number" ? (Number.isInteger(node.value) ? "integer" : "number") : typeof node.value);

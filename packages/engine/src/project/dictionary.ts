@@ -78,7 +78,11 @@ export function loadDictionary(text: string, uri: string): { readonly dictionary
     const steps = new Effort(SELECT_STEPS);
     for (const [key, wanted] of [["flags", true], ["passes", false]] as const) {
       f[key]?.forEach((name, n) => {
-        if (found.fits(name, steps) !== wanted) say(["flag", i, key, n], `${JSON.stringify(name)} ${wanted ? "isn't reported" : "is reported"}`);
+        try {
+          if (found.fits(name, steps) !== wanted) say(["flag", i, key, n], `${JSON.stringify(name)} ${wanted ? "isn't reported" : "is reported"}`);
+        } catch (err) {
+          say(["flag", i, key, n], (err as Error).message);
+        }
       });
     }
     return [{ ...found, message: `${f.message}${f.instead !== undefined ? `; use ${f.instead}` : ""}`, severity: f.severity ?? ("error" as const) }];
