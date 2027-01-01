@@ -199,9 +199,6 @@ export function loadConfig(text: string, uri: string, options: { readonly settin
     const say = (message: string, ...at: (string | number)[]) => void errors.push(errorAt(doc, ["require", name, ...at], `${["require", name, ...at].join(".")}: ${message}`));
     if (![...PARAMETER_PLACES, "field", "property", "responseHeader"].some((key) => Object.hasOwn(r, key))) say("it has to name something that operations need: header, query, path, cookie, field, property or responseHeader");
     if (r.responses !== undefined && r.property === undefined && r.responseHeader === undefined) say("this needs property or responseHeader", "responses");
-    r.header?.forEach((header, i) => {
-      if (/^(?:accept|content-type|authorization)$/i.test(header)) say(`OpenAPI ignores a header parameter called ${header}; ${/^auth/i.test(header) ? "access says which operations need credentials" : "the media types of the bodies say it"}`, "header", i);
-    });
   }
   const cycle = lineageCycle(apis);
   if (cycle !== undefined) errors.push(errorAt(doc, ["apis", cycle[0] as string, "supersedes"], `supersedes forms a cycle: ${cycle.join(" → ")}`));
@@ -401,4 +398,12 @@ function dedupe(errors: ConfigError[]): ConfigError[] {
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+/** The entries of `access` and `require` that are for certain APIs: for another name, they can say something else. */
+export function entriesForApis({ access = [], require = [] }: Pick<ProjectConfig, "access" | "require">): { readonly setting: "access" | "require"; readonly entries: readonly string[] }[] {
+  return [
+    { setting: "access" as const, entries: access.filter((c) => c.apis !== undefined).map((c) => c.name) },
+    { setting: "require" as const, entries: require.filter((r) => r.severity !== "off" && (r.only?.apis ?? r.except?.apis) !== undefined).map((r) => r.name) },
+  ].filter((e) => e.entries.length > 0);
 }

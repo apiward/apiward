@@ -93,6 +93,34 @@ describe("what every operation needs", () => {
     assert.deepEqual(await found("  e: { only: { paths: [/c] }, responseHeader: [X-Id] }\n", shop), ["error The answer 204 of GET /c needs the header X-Id, as require.e says"]);
   });
 
+  it("only reports what is surely missing in a schema", async () => {
+    const code = { type: "object", properties: { code: text } };
+    const schemas = {
+      Nullable: { anyOf: [code, { type: "null" }] },
+      Circle: { oneOf: [code, { type: "array", items: { $ref: "#/components/schemas/Circle" } }] },
+      Remote: { $ref: "https://schemas.example.com/common.json#/Error" },
+      A: { allOf: [{ $ref: "#/components/schemas/B" }, code] },
+      B: { allOf: [{ oneOf: [{ $ref: "#/components/schemas/A" }, code] }] },
+      Text: text,
+      Number: { oneOf: [{ type: "number" }, text] },
+    };
+    const paths = (names: string[]) => Object.fromEntries(names.map((n) => [`/${n}`, { post: { requestBody: json({ $ref: `#/components/schemas/${n}` }), responses } }]));
+    const require = "  e: { property: [code] }\n";
+    assert.deepEqual(await found(require, api(paths(Object.keys(schemas)), { schemas })), ["Text", "Number"].map((n) => `error The request of POST /${n} needs the property code, as require.e says`));
+    assert.deepEqual(await found(require, api(paths(["B", "A"]), { schemas })), []);
+    // Without a schema, nobody says that it is there
+    const bodies = { "/none": { "application/json": {} }, "/xml": { "application/problem+xml": { schema: { properties: {} } } }, "/svg": { "image/svg+xml": {} } };
+    assert.deepEqual((await found(require, api(Object.fromEntries(Object.entries(bodies).map(([path, content]) => [path, { post: { requestBody: { content }, responses } }]))))).map((m) => m.split(" ")[5]), ["/none", "/xml"]);
+  });
+
+  it("doesn't report a parameter that can be in a file it can't read, or that OpenAPI 3 ignores", async () => {
+    const shop = api({ "/a": { get: { parameters: [{ $ref: "https://schemas.example.com/common.json#/Id" }], responses } }, "/b": { get: { responses } } });
+    assert.deepEqual(await found("  e: { header: [X-Id] }\n", shop), ["error GET /b needs the header X-Id, as require.e says"]);
+    assert.deepEqual(await found("  e: { header: [Authorization], severity: warn }\n", shop), ["warn require can't be checked everywhere: OpenAPI 3 ignores a header parameter called Authorization; access says which operations need credentials"]);
+    const old = { swagger: "2.0", info: { title: "A", version: "1" }, paths: { "/a": { get: { parameters: [{ name: "Authorization", in: "header", type: "string" }], responses } }, "/b": { get: { responses } } } };
+    assert.deepEqual(await found("  e: { header: [Authorization] }\n", old), ["error GET /b needs the header Authorization, as require.e says"]);
+  });
+
   it("reads Swagger 2.0", async () => {
     const old = { swagger: "2.0", info: { title: "A", version: "1" }, paths: { "/a": { post: { parameters: [{ name: "b", in: "body", schema: { properties: { x: text } } }, { name: "X-Id", in: "header", type: "string" }], responses: { 400: { description: "No", schema: { properties: { code: text } }, headers: { "X-Id": { type: "string" } } } } } }, "/f": { post: { parameters: [{ name: "x", in: "formData", type: "string" }], responses: { 400: { description: "No", schema: { type: "file" } } } } } } };
     assert.deepEqual(await found("  a: { header: [x-id], property: [x] }\n  b: { responses: [400], property: [code], responseHeader: [x-id] }\n", old), ["error POST /f needs the header x-id, as require.a says", "error The answer 400 of POST /f needs the header x-id, as require.b says"]);
@@ -105,7 +133,6 @@ describe("what every operation needs", () => {
 
   it("says what is wrong with an entry", () => {
     assert.match(errors("require: { a: { only: { paths: [/a] } } }\n")[0] ?? "", /^require\.a: it has to name something that operations need/);
-    assert.match(errors("require: { a: { header: [x-a, authorization] } }\n")[0] ?? "", /^require\.a\.header\.1: OpenAPI ignores .*access says/);
     assert.match(errors("require: { a: { field: [x], responses: [404] } }\n")[0] ?? "", /^require\.a\.responses: this needs property or responseHeader/);
     for (const wrong of ["{ a: { field: [] } }", "{ a: { field: [x], only: {} } }", "{ a: { property: [x], responses: ['40X'] } }", "{ a: { property: [x], responses: [99] } }", "{ a: { feild: [x] } }"]) assert.ok(errors(`require: ${wrong}\n`).length > 0, wrong);
     const { config } = loadConfig("apis: { g: { files: [g.graphql] } }\nrequire: { a: { field: [x], except: { apis: [shpo] } } }\n", "mem:///.apiward.yaml");
@@ -125,6 +152,12 @@ describe("what every operation needs", () => {
     assert.equal(run().status, 1);
     config("require: { o: { field: [x-owner] } }\nrules: { apiward/required: off }\n");
     assert.equal(run().status, 0);
+    config("require: { o: { field: [x-owner], severity: off } }\ngate: { mandatory: [apiward/required] }\n");
+    assert.match(run().out, /"apiward\/required" is turned off, so it can't be mandatory/);
+    config("require: { o: { only: { apis: [a] }, field: [x-owner] } }\n");
+    write("other.json", JSON.stringify(api({})));
+    const other = spawnSync(process.execPath, [MAIN, "check", "other.json", "--config", ".apiward.yaml"], { cwd: dir, encoding: "utf8" });
+    assert.match(other.stdout + other.stderr, /other\.json: not an API of the config, so require there can miss what depends on apis \(o\)/);
     config("gate: { mandatory: [apiward/required] }\n");
     assert.match(run().out, /checks nothing without require in the config/);
   });

@@ -22,6 +22,23 @@ describe("text made to be slow: what thousands of operations share", () => {
     assert.ok(issues.filter((i) => i.ruleId === "apiward/required").length >= count);
   });
 
+  it("operations and parameters that thousands of paths share, for what a project requires", async () => {
+    const count = 8000;
+    const each = <T>(make: (i: number) => [string, T]) => Object.fromEntries(Array.from({ length: count }, (_, i) => make(i)));
+    const run = async (doc: object, requirement: object) => {
+      const start = cpuTime();
+      const { issues } = await check([{ id: "a", entry: "mem:///a.json" }], { host: new MemoryHost({ "mem:///a.json": JSON.stringify(doc) }), packs: [openapiPack], rules: [requireRule([{ name: "a", ...requirement }], openapiPack.attributes)] });
+      within(cpuTime() - start, 15_000);
+      return issues.filter((i) => i.ruleId === "apiward/required").map((i) => i.message);
+    };
+    const info = { title: "A", version: "1" };
+    const many = { openapi: "3.2.0", info, paths: each((i) => [`/p${i}`, { $ref: "#/components/pathItems/X" }]), components: { pathItems: { X: { additionalOperations: each((i) => [`M${i}`, { responses: {} }]) } } } };
+    assert.ok((await run(many, { field: ["x-owner"], header: ["a", "b", "c", "d"] })).some((m) => m.includes("63,950,000 of its operations aren't looked at")));
+    const methods = Object.fromEntries(["get", "put", "post", "delete", "options", "head", "patch"].map((m) => [m, { responses: {} }]));
+    const old = { swagger: "2.0", info, paths: each((i) => [`/p${i}`, { $ref: "#/x-items/X" }]), "x-items": { X: { ...methods, parameters: Array.from({ length: count }, (_, i) => ({ name: `q${i}`, in: "query", type: "string" })) } } };
+    assert.deepEqual((await run(old, { property: ["code"] })).filter((m) => m.includes("everywhere")), ["require can't be checked everywhere: the API is too large, so 6,000 of its operations aren't looked at"]);
+  });
+
   it("headers that thousands of answers share, behind long and many references", async () => {
     const count = 20_000;
     const inAnswer = (to: (i: number) => string) => ({ description: "OK", headers: Object.fromEntries(Array.from({ length: count }, (_, i) => [`X-${i}`, { $ref: to(i) }])) });

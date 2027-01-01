@@ -2,7 +2,7 @@
  * What decides whether an API passes (`gate:` in the config). The owner of the rules lists the mandatory ones;
  * everything else is reported and doesn't fail anything. Without a gate, errors and breaking changes do.
  */
-import { formatOf, isInline, PROJECT_RULES, severityFor, TOOLS_LIMIT, TRAFFIC_RULES, viewPointer, type CheckResult, type ConfigError, type DiffResult, type FormatPack, type Gate, type Issue, type ProjectConfig, type Rule, type Severity, type TrafficRule } from "@apiward/engine";
+import { formatOf, isInline, PROJECT_RULES, REQUIRED, severityFor, TOOLS_LIMIT, TRAFFIC_RULES, viewPointer, type CheckResult, type ConfigError, type DiffResult, type FormatPack, type Gate, type Issue, type ProjectConfig, type Rule, type Severity, type TrafficRule } from "@apiward/engine";
 import { ConfigProblem, type ProjectRun } from "./project.ts";
 import { OPTIONAL_PACKS } from "./packs.ts";
 import { complianceRules, optionalRules, recommendedRules } from "./runner.ts";
@@ -110,7 +110,7 @@ export function verifyGates(config: ProjectConfig, run: ProjectRun, custom: read
         );
       }
       const setting = (id: string) => api?.overrides?.get(id) ?? run.overrides.get(id);
-      const isOff = (id: string) => !compliance.has(id) && severityFor(setting(id) ?? known.get(id) ?? "error", options.context) === "off";
+      const isOff = (id: string) => (id === REQUIRED.id && config.require?.every((r) => r.severity === "off") === true) || (!compliance.has(id) && severityFor(setting(id) ?? known.get(id) ?? "error", options.context) === "off");
       // `agents/*` means those that run: nobody turned off a built-in rule that is off by default
       const byDefault = (id: string) => entry !== id && setting(id) === undefined && [...packs.values()].some((rules) => rules.has(id));
       const off = found.find((id) => isOff(id) && !byDefault(id)) ?? (found.every(isOff) ? found[0] : undefined);

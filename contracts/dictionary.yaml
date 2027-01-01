@@ -208,7 +208,7 @@ terms:
     means: "Send it as `after` to get the next rules. Null if there are no more"
     schema: { type: string }
   notChecked:
-    means: "What could not be checked: `breaking-changes` when they are mandatory and there is no `base`, and `traffic` when rules of `apiward verify` are mandatory, `access-policy` when the policy has classes for certain APIs and the config has no API with this name, and `kong` when the config names plugin fil…"
+    means: "What could not be checked, such as `breaking-changes` without a `base`"
     schema: { type: array }
   notes:
     means: "What could not be used of the changed rules"

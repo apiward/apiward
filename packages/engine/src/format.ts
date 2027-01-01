@@ -177,8 +177,8 @@ export interface FormatPack {
   cases?(graph: ApiGraph, version: string, seed: number): ApiCases;
   /** The credentials that each operation asks for. */
   access?(graph: ApiGraph, version: string, visitor?: AccessVisitor): ApiAccess;
-  /** What each operation has, for what a project requires. */
-  attributes?(graph: ApiGraph, version: string, visit: (operation: OperationAttributes) => void): void;
+  /** What each operation has, for what a project requires. Gives what could not be looked at. */
+  attributes?(graph: ApiGraph, version: string, visit: (operation: OperationAttributes) => void): readonly string[];
   /** Its properties and parameters with their types, to compare them with those of other APIs. */
   names?(graph: ApiGraph, version: string): ApiNames;
   /** Compares recorded requests and answers with the API (FR-MOCK-9). */

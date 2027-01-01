@@ -52,13 +52,15 @@ It follows every `$ref`. A property can come from `allOf`, has to be in each var
 
 Two more fields help those who read the finding: `message` says why it matters, and `severity` is `error` (default), `warn`, `info` or `off`.
 
+**What can't be read isn't reported:** if a parameter or a schema is on another server, nobody can tell what it has. Variants that can't have properties, such as `null`, don't count. A body without a schema is reported.
+
 **What isn't there isn't checked:** an operation without a request body needs no property in it, and an operation that doesn't describe a `4XX` isn't reported for that. Parameters count too if they are optional.
 
 **What operations share** is reported once. If fifty operations use `components/responses/Error`, and it has no `code`, that is one finding at the answer.
 
 ## Credentials
 
-`Authorization` can't be in `header`, because OpenAPI ignores a parameter with this name. Which operations need credentials is in their `security`, and [`access`](access.md#say-what-is-intended) checks that:
+Don't require `Authorization` as a `header`: OpenAPI 3 ignores a parameter with this name, and `apiward check` says so. `Accept` and `Content-Type` are ignored too. In Swagger 2.0, all three count. Which operations need credentials is in their `security`, and [`access`](access.md#say-what-is-intended) checks that:
 
 ```yaml
 access:
@@ -70,4 +72,4 @@ access:
 
 A [waiver](configuration.md#waivers) can accept a single operation, and a [baseline](configuration.md#baselines) all that are there today. For everything that `require` doesn't have, [write a rule](rules.md). Which names are right at all is a matter of the [data dictionary](dictionary.md).
 
-GraphQL schemas aren't checked so far.
+The operations of `paths` are checked. Those of `webhooks` and `callbacks`, and GraphQL schemas, aren't so far.

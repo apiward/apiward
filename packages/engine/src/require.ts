@@ -88,7 +88,7 @@ export function requireRule(requirements: readonly Requirement[], read: FormatPa
           before?.add(shared);
           return true;
         };
-        read?.(graph, ctx.api.version, (operation) => {
+        const problems = read?.(graph, ctx.api.version, (operation) => {
           const { method, path, tags } = operation;
           const [wanted, unwanted] = [only.path(path), except.path(path)];
           for (const { requirement: r, only: yes, except: no } of filters) {
@@ -128,6 +128,8 @@ export function requireRule(requirements: readonly Requirement[], read: FormatPa
         });
         // The number makes it another problem for a baseline once there are others
         const whole = [getEntry(graph.entry?.root, "swagger") === undefined ? "openapi" : "swagger"];
+        const highest = (["error", "warn", "info"] as const).find((s) => all.some((r) => (r.severity ?? "error") === s)) ?? "error";
+        for (const problem of problems ?? []) add(graph.entry?.uri ?? "", whole, `require can't be checked everywhere: ${problem}`, highest);
         for (const [severity, n] of more) add(graph.entry?.uri ?? "", whole, `require finds ${n.toLocaleString("en-US")} more problems (${severity}) than can be listed`, severity);
       },
     }),

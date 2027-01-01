@@ -1,6 +1,7 @@
 /** What the service can do with the files in a request. Nothing here touches a disk or the network. */
 import {
   ACCESS_POLICY,
+  entriesForApis,
   REQUIRED,
   severityFor,
   check,
@@ -294,14 +295,10 @@ async function checkSource(source: Source, name: string | undefined, rules: Rule
 }
 
 /** What depends on the name of the API, in the settings whose rules run. */
-function namedClasses(source: Source, { run, config, context }: Rules): { readonly setting: "access" | "require"; readonly code: string; readonly entries: readonly string[] }[] {
+function namedClasses(source: Source, { run, config, context }: Rules) {
   const runs = (meta: RuleMeta) => severityFor(run.overrides.get(meta.id) ?? meta.severity, context) !== "off";
-  const classes = source.pack.access === undefined || !runs(ACCESS_POLICY) ? [] : (config?.access ?? []).filter((c) => c.apis !== undefined);
-  const required = source.pack.attributes === undefined || !runs(REQUIRED) ? [] : (config?.require ?? []).filter((r) => r.severity !== "off" && (r.only?.apis ?? r.except?.apis) !== undefined);
-  return [
-    { setting: "access" as const, code: POLICY, entries: classes.map((c) => c.name) },
-    { setting: "require" as const, code: REQUIRE, entries: required.map((r) => r.name) },
-  ].filter((n) => n.entries.length > 0);
+  const about = { access: { code: POLICY, runs: source.pack.access !== undefined && runs(ACCESS_POLICY) }, require: { code: REQUIRE, runs: source.pack.attributes !== undefined && runs(REQUIRED) } };
+  return config === undefined ? [] : entriesForApis(config).flatMap((e) => (about[e.setting].runs ? [{ ...e, code: about[e.setting].code }] : []));
 }
 
 /** `all`: the rules of the project, with the ones in TypeScript started. */

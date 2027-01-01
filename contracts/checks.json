@@ -48,7 +48,7 @@
             "name": "api",
             "in": "query",
             "required": false,
-            "description": "Name of the API, when the body is the description itself. Needed if the access policy of the service has classes for certain APIs",
+            "description": "Name of the API, when the body is the description itself. Needed if `access` or `require` of the service has entries for certain APIs",
             "schema": {
               "$ref": "#/components/schemas/ApiName"
             }
@@ -337,7 +337,7 @@
             "name": "api",
             "in": "query",
             "required": false,
-            "description": "Name of the API, when the body is the description itself. Needed if the access policy of the service has classes for certain APIs",
+            "description": "Name of the API, when the body is the description itself. Needed if `access` or `require` of the service has entries for certain APIs",
             "schema": {
               "$ref": "#/components/schemas/ApiName"
             }
@@ -1104,7 +1104,7 @@
       },
       "ApiName": {
         "type": "string",
-        "description": "Name of the API, as in `.apiward.yaml`. Its own rules, waivers and baseline apply, if it has any. Needed if the access policy of the service has classes for certain APIs",
+        "description": "Name of the API, as in `.apiward.yaml`. Its own rules, waivers and baseline apply, if it has any. Needed if `access` or `require` of the service has entries for certain APIs",
         "minLength": 1
       },
       "RulesetName": {
