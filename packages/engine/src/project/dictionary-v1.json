@@ -1,0 +1,196 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://cdn.jsdelivr.net/npm/apiward/schema/dictionary-v1.json",
+  "title": "Data dictionary of Apiward",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "unregistered": {
+      "$ref": "#/$defs/severity",
+      "description": "For names that aren't registered here (default: error)"
+    },
+    "terms": {
+      "type": "object",
+      "description": "The registered names",
+      "additionalProperties": {
+        "$ref": "#/$defs/term"
+      }
+    },
+    "allow": {
+      "type": "array",
+      "description": "Names that are fine without being registered one by one",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "pattern": {
+            "$ref": "#/$defs/pattern"
+          },
+          "any": {
+            "$ref": "#/$defs/patterns",
+            "description": "One of them has to fit"
+          },
+          "all": {
+            "$ref": "#/$defs/patterns",
+            "description": "Each of them has to fit"
+          },
+          "except": {
+            "$ref": "#/$defs/patterns",
+            "description": "None of them may fit"
+          },
+          "in": {
+            "$ref": "#/$defs/places"
+          },
+          "means": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "flag": {
+      "type": "array",
+      "description": "Names that are reported, unless they are registered",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "message"
+        ],
+        "properties": {
+          "pattern": {
+            "$ref": "#/$defs/pattern"
+          },
+          "any": {
+            "$ref": "#/$defs/patterns",
+            "description": "One of them has to fit"
+          },
+          "all": {
+            "$ref": "#/$defs/patterns",
+            "description": "Each of them has to fit"
+          },
+          "except": {
+            "$ref": "#/$defs/patterns",
+            "description": "None of them may fit"
+          },
+          "in": {
+            "$ref": "#/$defs/places"
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1
+          },
+          "severity": {
+            "$ref": "#/$defs/severity",
+            "description": "Default: error"
+          },
+          "instead": {
+            "type": "string",
+            "description": "The registered name to use"
+          },
+          "flags": {
+            "type": "array",
+            "description": "Names that this has to report, to test it",
+            "items": {
+              "type": "string"
+            }
+          },
+          "passes": {
+            "type": "array",
+            "description": "Names that this must not report, to test it",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "severity": {
+      "enum": [
+        "error",
+        "warn",
+        "info",
+        "off"
+      ]
+    },
+    "pattern": {
+      "type": "string",
+      "minLength": 1,
+      "description": "A regular expression, such as ^is[A-Z] or /^tmp/i"
+    },
+    "patterns": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/pattern"
+      }
+    },
+    "places": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "enum": [
+          "property",
+          "parameter"
+        ]
+      }
+    },
+    "term": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "means": {
+          "type": "string"
+        },
+        "schema": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ],
+          "properties": {
+            "type": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/type"
+                },
+                {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "$ref": "#/$defs/type"
+                  }
+                }
+              ]
+            },
+            "format": {
+              "type": "string"
+            }
+          }
+        },
+        "insteadOf": {
+          "type": "array",
+          "description": "Other names for the same, which are reported",
+          "items": {
+            "type": "string"
+          }
+        },
+        "extended": {
+          "$ref": "#/$defs/severity",
+          "description": "For longer names with this one in them, such as customerIDName (default: off)"
+        }
+      }
+    },
+    "type": {
+      "enum": [
+        "string",
+        "number",
+        "integer",
+        "boolean",
+        "object",
+        "array"
+      ]
+    }
+  }
+}

@@ -15,6 +15,7 @@ Every rule that Apiward comes with: what it finds, why that matters and how to f
 - [Rules for leaked credentials](#rules-for-leaked-credentials)
 - [A limit of your own](#a-limit-of-your-own)
 - [Your access policy](#your-access-policy)
+- [Your data dictionary](#your-data-dictionary)
 - [Traffic of a running API](#traffic-of-a-running-api)
 - [Specification rules for GraphQL](#specification-rules-for-graphql)
 - [Recommended rules for GraphQL](#recommended-rules-for-graphql)
@@ -1013,6 +1014,22 @@ Error · security · [more about it](https://apiward.github.io/apiward/guides/ac
 An operation that asks for less than it should is open to people who shouldn't use it. In a review that is easy to miss, because it can come from the default of the whole API.
 
 **Fix:** Give the operation the security that its class needs. If what it has is intended, change access in .apiward.yaml, so that the decision is seen in a review.
+
+## Your data dictionary
+
+It runs for each OpenAPI description if `.apiward.yaml` has `dictionary.file`. See [Register the names](dictionary.md#register-the-names).
+
+| Rule | Severity | Category |
+|---|---|---|
+| [`apiward/dictionary`](#apiwarddictionary) | error | design |
+
+### `apiward/dictionary`
+
+Error · design · [more about it](https://apiward.github.io/apiward/guides/dictionary.html#register-the-names)
+
+When each API has its own name or type for the same thing, everybody who uses several of them has to translate, and mixes them up.
+
+**Fix:** Use the name and the type of the data dictionary. If this is something new, register it there with its meaning, so that other APIs can use it too.
 
 ## Traffic of a running API
 

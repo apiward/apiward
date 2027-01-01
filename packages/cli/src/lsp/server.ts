@@ -225,7 +225,7 @@ export class Server {
         const known = this.dirty.get(unit.key);
         if (known === undefined) this.dirty.set(unit.key, new Set([uri]));
         else if (known !== "all") known.add(uri);
-      } else if (unit.configPath !== undefined && (SETUP_FILE.test(uri) || (RULE_FILE.test(uri) && (unit.views?.some((v) => v.run.modules.some((m) => m.module === uri)) ?? true)))) {
+      } else if (unit.configPath !== undefined && (SETUP_FILE.test(uri) || (uri.endsWith(".json") && (unit.views?.some((v) => v.run.packFiles.includes(uri)) ?? true)) || (RULE_FILE.test(uri) && (unit.views?.some((v) => v.run.modules.some((m) => m.module === uri)) ?? true)))) {
         delete unit.views;
         this.dirty.set(unit.key, "all");
       }

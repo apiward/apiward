@@ -81,6 +81,10 @@ describe("check --watch", () => {
     w.write("pack/apiward-pack.yaml", "name: p\nversion: 1.0.0\nrules:\n  p/summary: { given: $.paths.*.get, then: { field: summary, function: truthy }, message: Needs a summary, why: W }\n");
     const run = await w.next();
     assert.match(run, /apiward-pack\.yaml changed/);
+    w.write(".apiward.yaml", `dictionary: { file: names.yaml }\n${CONFIG}`);
+    assert.match(await w.next(), /there is no such file/);
+    w.write("names.yaml", "terms: {}\n");
+    assert.match(await w.next(), /No problems[^]*names\.yaml changed/);
   });
 
   it("notices new files that a pattern matches, also in new folders", async () => {

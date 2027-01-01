@@ -158,7 +158,7 @@ describe("names of several APIs", () => {
     assert.deepEqual(differences.map((d) => [d.name, d.kind, d.variants.length]), [["x", "type", 2]]);
     // Many combinations of types, which a name has in one API and not in the other
     const all14 = ["string", "integer", "boolean", "object", "array", ...["date", "date-time", "time", "duration", "uuid", "ipv4", "ipv6", "email", "uri"].map((f) => `string (${f})`)];
-    const place = () => ({ uri: "mem:///a.json", pointer: "" });
+    const place = () => ({ uri: "mem:///a.json", path: [] });
     const many = Array.from({ length: 200 }, (_, k) => Array.from({ length: 900 }, (_, i) => ({ name: `n${k}`, in: "property" as const, types: ["number", ...all14.filter((_, b) => ((i >> b) & 1) === 1)], count: 1, place }))).flat();
     assert.equal(quick("compare types", () => compareNames([{ api: "a", names: many }, { api: "b", names: many }])).differences.length, 0);
     // Cycles through each other, where each one is read again from elsewhere

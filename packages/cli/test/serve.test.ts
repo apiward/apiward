@@ -300,6 +300,18 @@ describe("apiward serve: a team's rules", () => {
     assert.deepEqual([rules.apis, rules.rules.some((r: Json) => r.source === "recommended")], [["old"], false]);
   });
 
+  it("picks up a new data dictionary", async () => {
+    const s = await start({ ".apiward.yaml": "extends: []\ndictionary: { file: names.yaml }\napis: { g: { entry: g.graphql } }\n", "g.graphql": "type Query { a: Int }\n", "names.yaml": "flag: [{ pattern: ^a$, message: No }]\nunregistered: off\n" });
+    const described = JSON.stringify({ openapi: "3.1.0", info: { title: "T", version: "1" }, paths: {}, components: { schemas: { T: { properties: { a: {} } } } } });
+    const errors = async () => (await s.call("/v1/check", described)).body.summary.errors;
+    const { revision } = (await s.call("/health")).body.rules;
+    assert.equal(await errors(), 1);
+    s.write("names.yaml", "terms: { a: {} }\n");
+    await s.until(/Rules loaded again/);
+    assert.equal(await errors(), 0);
+    assert.notEqual((await s.call("/health")).body.rules.revision, revision);
+  });
+
   it("picks up new rules, and keeps the last good ones when there is a mistake", async () => {
     // Everything for each part, again and again, if the description asks for it
     const all = Array.from({ length: 9 }).reduce<string>((inner) => `count($..*[?${inner}]) > 0`, "count($..*) > 0");

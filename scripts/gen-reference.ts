@@ -7,7 +7,7 @@
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { ACCESS_POLICY, API_REMOVED, TOOLS_LIMIT, TRAFFIC_RULES, type ChangeKind, type RuleMeta } from "@apiward/engine";
+import { ACCESS_POLICY, API_REMOVED, DICTIONARY, TOOLS_LIMIT, TRAFFIC_RULES, type ChangeKind, type RuleMeta } from "@apiward/engine";
 import { GRAPHQL_CHANGE_KINDS, GRAPHQL_EDITION, graphqlPack } from "@apiward/format-graphql";
 import { OPENAPI_CHANGE_KINDS, openapiPack } from "@apiward/format-openapi";
 
@@ -127,6 +127,7 @@ rules(all, "Rules for AI agents", "For APIs whose operations become the tools of
 rules(all, "Rules for leaked credentials", "For OpenAPI and GraphQL, with `extends: [apiward:secrets]`. See [Leaked credentials](secrets.md).", single(openapi("secrets")));
 rules(all, "A limit of your own", "It runs for each OpenAPI description that has `tools.maxCharacters` in `.apiward.yaml`. See [a limit for CI](agents.md#a-limit-for-ci).", single([{ meta: TOOLS_LIMIT }]));
 rules(all, "Your access policy", "It runs for each OpenAPI description if `.apiward.yaml` has `access`. See [Say what is intended](access.md#say-what-is-intended).", single([{ meta: ACCESS_POLICY }]));
+rules(all, "Your data dictionary", "It runs for each OpenAPI description if `.apiward.yaml` has `dictionary.file`. See [Register the names](dictionary.md#register-the-names).", single([{ meta: DICTIONARY }]));
 rules(all, "Traffic of a running API", "For `apiward verify`, which compares recorded requests and answers with the contract. See [Does the API do what its contract says?](verify.md)", single(Object.values(TRAFFIC_RULES).map((meta) => ({ meta }))));
 // Those for every format are in the first part
 rules(all, "Specification rules for GraphQL", "They run without any setting.", single(graphqlPack.compliance(GRAPHQL_EDITION)));

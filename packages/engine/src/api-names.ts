@@ -1,13 +1,14 @@
-/** The names of an API and what they stand for, to compare them with those of other APIs. */
+/** The names of an API and what they stand for, to compare them with those of other APIs and of the dictionary. */
+import type { PointerSegment } from "./model.ts";
 
 export interface NamedValue {
   readonly name: string;
   readonly in: "property" | "parameter";
-  /** Its types without `null`, such as "integer" or "string (uuid)". Undefined if it can be anything. */
+  /** Its types without `null`, such as "integer" or "string (uuid)". Undefined if it can be anything, empty if it is only `null`. */
   readonly types?: readonly string[];
   readonly count: number;
-  /** Where the first one is. Only made for what is shown: keys can be long, and thousands of names can be below one. */
-  readonly place: () => { readonly uri: string; readonly pointer: string };
+  /** Where one of them is, from 0 to `count`: the property, or the parameter. */
+  readonly place: (index: number) => { readonly uri: string; readonly path: readonly PointerSegment[] };
 }
 
 export interface ApiNames {

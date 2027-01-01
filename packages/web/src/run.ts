@@ -41,6 +41,9 @@ import {
   positionAt,
   type ApiGraph,
   ACCESS_POLICY,
+  DICTIONARY,
+  dictionaryRule,
+  loadDictionary,
   accessPolicy,
   NEEDS_LIMIT,
   type ApiSpec,
@@ -354,6 +357,15 @@ export async function run(input: RunInput, packs: readonly FormatPack[], toolVer
         for (const w of r.warnings) if (!notes.includes(w.message)) notes.push(w.message);
         return r;
       };
+      let inDictionary: Rule | undefined;
+      if (config.dictionary !== undefined) {
+        const path = pathOf(config.dictionary);
+        const text = memory.get(config.dictionary);
+        const loaded = text === undefined ? undefined : loadDictionary(text, config.dictionary);
+        if (loaded === undefined) configErrors.push(problemAt(config.doc, configPath, ["dictionary", "file"], `dictionary.file: ${path} isn't loaded here`));
+        for (const e of loaded?.errors ?? []) configErrors.push({ path, ...(e.start ? { line: e.start.line, column: e.start.column } : {}), message: e.message });
+        if (loaded?.dictionary !== undefined) inDictionary = dictionaryRule(loaded.dictionary, openapiPack.names);
+      }
       groups = all.map((v) => {
         const optional = v.extends.flatMap((x) => builtIn.get(x) ?? []);
         let recommended = v.extends.includes("apiward:recommended");
@@ -386,6 +398,7 @@ export async function run(input: RunInput, packs: readonly FormatPack[], toolVer
         });
         add(compileLayer(v.rules, [...viewPointer(v), "rules"]));
         if (v.access !== undefined) rules.set(ACCESS_POLICY.id, accessPolicy(v.access, openapiPack.access));
+        if (inDictionary !== undefined) rules.set(DICTIONARY.id, inDictionary);
         return { rules: [...rules.values()], overrides, recommended, optional, apis: [] };
       });
       for (const api of config.apis) {
