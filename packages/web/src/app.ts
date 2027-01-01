@@ -843,6 +843,7 @@ async function applyAll() {
 }
 
 function replaceFiles(files: Record<string, string>) {
+  for (const [path, text] of Object.entries(files)) moveSteps(path, state.files[path] ?? "", text);
   state.files = files;
   state.edited = true;
   state.focus = undefined;
@@ -975,7 +976,9 @@ async function applyFix(issue: number, fix: number) {
   }
   if (!done || el.text.value !== text.slice(0, edit.start) + edit.text + text.slice(edit.end)) {
     // Windows line endings: the text box has others
-    state.files[edit.path] = text.slice(0, edit.start) + edit.text + text.slice(edit.end);
+    const after = text.slice(0, edit.start) + edit.text + text.slice(edit.end);
+    moveSteps(edit.path, text, after);
+    state.files[edit.path] = after;
     state.edited = true;
     delete state.upgraded?.undo;
     el.uses.hidden = true;
@@ -1047,6 +1050,8 @@ el.text.addEventListener("input", () => {
     state.selected = path;
     renderTree();
   }
+  // A text box has no Windows line endings
+  moveSteps(path, (state.files[path] ?? "").replaceAll("\r\n", "\n"), el.text.value);
   state.files[path] = el.text.value;
   state.edited = true;
   delete state.sample;
@@ -1137,6 +1142,22 @@ function back() {
   el.refBack.hidden = steps.length === 0;
   if (to !== undefined) goTo(to);
 }
+/** After another text: the steps stay at their lines, wherever those are now. */
+function moveSteps(path: string, before: string, after: string) {
+  if (before === after || !steps.some((s) => s.path === path)) return;
+  const [old, now] = [before.split("\n"), after.split("\n")];
+  let [same, last] = [0, 0];
+  while (same < old.length && old[same] === now[same]) same++;
+  while (last < Math.min(old.length, now.length) - same && old.at(-1 - last) === now.at(-1 - last)) last++;
+  steps = steps.map((s) => {
+    if (s.path !== path || s.line <= same) return s;
+    if (s.line > old.length - last) return { ...s, line: s.line + now.length - old.length };
+    // Between two changes: the nearest line that is the same
+    const text = old[s.line - 1];
+    for (let far = 0; far < now.length; far++) for (const i of [s.line - 1 - far, s.line - 1 + far]) if (now[i] === text) return { ...s, line: i + 1 };
+    return { ...s, line: Math.min(s.line, now.length) };
+  });
+}
 function forgetSteps() {
   steps = [];
   el.refBack.hidden = el.uses.hidden = true;
@@ -1185,16 +1206,17 @@ el.uses.addEventListener("keydown", (e) => {
   el.text.focus({ preventScroll: true });
 });
 el.text.addEventListener("keydown", (e) => {
-  // As in VS Code. Alt and an arrow moves by words on a Mac
-  const isBack = isMac ? e.ctrlKey && !e.shiftKey && e.code === "Minus" : e.altKey && e.key === "ArrowLeft";
   if (e.key === "F12" && !e.ctrlKey && !e.metaKey && !e.altKey && !el.refUses.hidden) {
     e.preventDefault();
     void (e.shiftKey ? findUses() : follow());
-  } else if (isBack) {
-    // Also without a step left: the browser would leave the page, and what was written is only here
-    e.preventDefault();
-    if (steps.length > 0) back();
   }
+});
+document.querySelector<HTMLElement>(".editor-pane")?.addEventListener("keydown", (e) => {
+  // As in VS Code. Alt and an arrow moves by words on a Mac
+  if (!(isMac ? e.ctrlKey && !e.shiftKey && e.code === "Minus" : e.altKey && e.key === "ArrowLeft")) return;
+  // Also without a step left: the browser would leave the page, and what was written is only here
+  e.preventDefault();
+  if (steps.length > 0) back();
 });
 
 el.rules.addEventListener("input", () => {

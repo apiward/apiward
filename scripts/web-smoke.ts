@@ -233,8 +233,13 @@ try {
   const [one, two] = [await evaluate<string>("(document.querySelector('#uses li button').click(), document.getElementById('text').selectionStart + '')"), await evaluate<string>("([...document.querySelectorAll('#uses li button')].at(-1).click(), document.getElementById('ref-back').click(), document.getElementById('text').selectionStart + '')")];
   expect(one === two, "goes back from one use to the one before", JSON.stringify([one, two]));
   await evaluate("document.getElementById('ref-back').click()");
-  expect(await evaluate<boolean>("document.getElementById('ref-back').hidden && !document.getElementById('text').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', code: /Mac/.test(navigator.platform) ? 'Minus' : 'ArrowLeft', altKey: !/Mac/.test(navigator.platform), ctrlKey: /Mac/.test(navigator.platform), cancelable: true }))"), "the key for back never leaves the page");
-  await evaluate("document.getElementById('text').dispatchEvent(new Event('input'))");
+  expect(await evaluate<boolean>("document.getElementById('ref-back').hidden && !document.getElementById('text').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', code: /Mac/.test(navigator.platform) ? 'Minus' : 'ArrowLeft', altKey: !/Mac/.test(navigator.platform), ctrlKey: /Mac/.test(navigator.platform), bubbles: true, cancelable: true }))"), "the key for back never leaves the page");
+  // Back to the same line, after lines were added above it
+  await cursor("#/components/schemas/");
+  await keyIn("F12");
+  await waitFor("!document.getElementById('ref-back').hidden", "the definition again");
+  await evaluate("(() => { const t = document.getElementById('text'); t.value = '# one\\n# two\\n' + t.value; t.dispatchEvent(new Event('input')); document.getElementById('ref-back').click(); })()");
+  expect((await at()) === fromRef, "goes back to the same line after an edit above it", await at());
   expect(await evaluate<boolean>("document.getElementById('uses').hidden"), "the list goes away when the text changes");
   await sampleOf("petstore");
   await cursor("title:");
