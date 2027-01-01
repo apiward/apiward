@@ -63,6 +63,8 @@ In [a test with 52 runs](benchmarks/2026-12-agents.md), an agent with these tool
 - It doesn't use the network. Remote references aren't followed.
 - A check that takes longer than two minutes is stopped.
 
+Your client starts and stops the server. Its exit code is 0 then, and 3 if it couldn't start, such as for a folder that isn't there.
+
 Rules in TypeScript or JavaScript [run in the sandbox](rules.md), as always.
 
 It speaks version 2026-07-28 of the protocol, and 2025-11-25, 2025-06-18 and 2024-11-05 for earlier clients.
