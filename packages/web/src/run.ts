@@ -23,6 +23,7 @@ import {
   builtInIds,
   severityOverrides,
   unusedCompanions,
+  idleEntries,
   unusedRules,
   unusedSets,
   unusedFields,
@@ -527,6 +528,7 @@ export async function run(input: RunInput, packs: readonly FormatPack[], toolVer
     const results: CheckResult[] = [];
     for (const { apis: mine, ...settings } of groups) results.push(await check(mine, { host, packs: old === undefined ? packs : noting, ...settings, waivers, context, root: ROOT, today: input.today }));
     result = mergeResults(results, apis.map((a) => a.id));
+    if (views[0] !== undefined) notes.push(...idleEntries(views[0].view, groups.flatMap((g) => g.rules), result));
     if (old !== undefined) comparison = await compare(old, apis, graphs, accepted, configUsed, input.today, new Set(groups.flatMap((g) => (g.optional.includes("agents") ? g.apis : []))));
   }
 

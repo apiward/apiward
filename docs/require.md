@@ -52,7 +52,7 @@ It follows every `$ref`. A property can come from `allOf`, has to be in each var
 
 Two more fields help those who read the finding: `message` says why it matters, and `severity` is `error` (default), `warn`, `info` or `off`.
 
-**What can't be read isn't reported:** if a parameter or a schema is on another server, nobody can tell what it has. Variants that can't have properties, such as `null`, don't count. A body without a schema is reported.
+**What can't be read isn't reported:** if a parameter or a schema is on another server, nobody can tell what it has. Neither is a property that only `then`, `else` or `dependentSchemas` have. Variants that can't have properties, such as `null`, don't count. A body without a schema is reported.
 
 **What isn't there isn't checked:** an operation without a request body needs no property in it, and an operation that doesn't describe a `4XX` isn't reported for that. Parameters count too if they are optional.
 

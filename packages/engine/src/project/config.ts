@@ -1,10 +1,10 @@
 import type { AccessClass } from "../access-policy.ts";
-import { PARAMETER_PLACES, type Requirement } from "../require.ts";
+import { PARAMETER_PLACES, unusedRequirements, type Requirement } from "../require.ts";
 import { fitsName } from "../operation-filter.ts";
 import { resolveUri } from "../host.ts";
 import { at, positionAt, toValue, type Document, type Node, type Position, type PointerSegment } from "../model.ts";
-import { readsCompanions, type ApiSpec, type CheckOptions } from "../engine.ts";
-import type { SeveritySetting } from "../rules.ts";
+import { readsCompanions, type ApiSpec, type CheckOptions, type CheckResult } from "../engine.ts";
+import type { Rule, SeveritySetting } from "../rules.ts";
 import { compileSchema, type CompiledSchema } from "../schema/index.ts";
 import { parseJson } from "../syntax/json.ts";
 import { parseYaml } from "../syntax/yaml/index.ts";
@@ -406,4 +406,10 @@ export function entriesForApis({ access = [], require = [] }: Pick<ProjectConfig
     { setting: "access" as const, entries: access.filter((c) => c.apis !== undefined).map((c) => c.name) },
     { setting: "require" as const, entries: require.filter((r) => r.severity !== "off" && (r.only?.apis ?? r.except?.apis) !== undefined).map((r) => r.name) },
   ].filter((e) => e.entries.length > 0);
+}
+
+/** What to tell about entries of `require` that fitted no operation, after a check of all APIs. */
+export function idleEntries(config: Pick<ProjectConfig, "uri">, rules: readonly Rule[], result: CheckResult): string[] {
+  const apis = result.apis.filter((a) => a.format !== "graphql").map((a) => a.api);
+  return unusedRequirements(rules, apis).map((name) => `require.${name} in ${config.uri.replace(/^.*\//, "")} checks nothing: its only fits no operation`);
 }

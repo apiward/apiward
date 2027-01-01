@@ -37,6 +37,18 @@ describe("text made to be slow: what thousands of operations share", () => {
     const methods = Object.fromEntries(["get", "put", "post", "delete", "options", "head", "patch"].map((m) => [m, { responses: {} }]));
     const old = { swagger: "2.0", info, paths: each((i) => [`/p${i}`, { $ref: "#/x-items/X" }]), "x-items": { X: { ...methods, parameters: Array.from({ length: count }, (_, i) => ({ name: `q${i}`, in: "query", type: "string" })) } } };
     assert.deepEqual((await run(old, { property: ["code"] })).filter((m) => m.includes("everywhere")), ["require can't be checked everywhere: the API is too large, so 6,000 of its operations aren't looked at"]);
+    const sharing = (operation: object, method = "post") => ({ openapi: "3.2.0", info, paths: Object.fromEntries(Array.from({ length: 50_000 }, (_, i) => [`/p${i}`, { $ref: "#/components/pathItems/X" }])), components: { pathItems: { X: method === "post" ? { post: operation } : { additionalOperations: { [method]: operation } } } } });
+    const code = { schema: { properties: { code: {} } } };
+    const inputs: [object, object][] = [
+      [sharing({ "x-owner": Object.fromEntries(Array.from({ length: 20_000 }, (_, i) => [`k${i}`, 1])), responses: {} }), { field: ["x-owner"] }],
+      [sharing({ "x-owner": `${" ".repeat(1_000_000)}a`, responses: {} }), { field: ["x-owner"] }],
+      [sharing({ requestBody: { content: each((i) => [`application/v${i}+json`, code]) }, responses: {} }), { property: ["code"] }],
+      [sharing({ "x-owner": "a", responses: {} }, "M".repeat(1_000_000)), { only: { methods: ["GET"] }, field: ["x-owner"] }],
+    ];
+    for (const [doc, requirement] of inputs) assert.deepEqual(await run(doc, requirement), []);
+    const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
+    const circle = { openapi: "3.1.0", info, paths: Object.fromEntries(Array.from({ length: 300 }, (_, i) => [`/p${i}`, { post: { requestBody: { content: { "application/json": { schema: ref("S") } } }, responses: {} } }])), components: { schemas: { S: { allOf: Array(1000).fill(ref("A")) }, A: { allOf: [ref("S")], oneOf: Array(50_000).fill(true) } } } };
+    await run(circle, { property: ["code"] });
   });
 
   it("headers that thousands of answers share, behind long and many references", async () => {

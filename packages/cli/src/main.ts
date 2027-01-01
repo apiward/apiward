@@ -10,6 +10,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import {
   entriesForApis,
+  idleEntries,
   at,
   loadDictionary,
   check,
@@ -407,7 +408,9 @@ async function runProject(files: string[], opts: CheckFlags, from: Host = host, 
     verifyGates(view.config, view.run, rules, { context, recommended: view.run.recommended || opts.recommended === true }),
   );
   // Those about rules in TypeScript are known now
-  const own = [...new Set([...before, ...notesOf(views)])];
+  const isWhole = files.length === 0 && opts.base === undefined;
+  const idle = isWhole ? idleEntries(config, views.flatMap((v) => v.run.rules), result) : [];
+  const own = [...new Set([...before, ...notesOf(views), ...idle])];
   const root = files.length > 0 ? here : config.root;
   return { result, root, notes: [...own, ...notes], warnings: [...own.filter((n) => !limits.has(n)), ...waiverNotes(result, root)], config };
 }

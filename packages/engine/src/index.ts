@@ -23,7 +23,7 @@ export * from "./traffic.ts";
 export { guide } from "./guide.ts";
 export { visible } from "./visible.ts";
 export { TOOLS_LIMIT } from "./tools-limit.ts";
-export { REQUIRED, requireRule, type AnswerAttributes, type BodyAttributes, type OperationAttributes, type Requirement } from "./require.ts";
+export { REQUIRED, requireRule, unusedRequirements, type AnswerAttributes, type BodyAttributes, type OperationAttributes, type Requirement } from "./require.ts";
 export { ACCESS_POLICY, accessPolicy, type AccessClass } from "./access-policy.ts";
 export { parseJson } from "./syntax/json.ts";
 export { parseYaml } from "./syntax/yaml/index.ts";

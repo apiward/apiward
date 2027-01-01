@@ -3,7 +3,7 @@ import type { FormatPack } from "./format.ts";
 import { guide } from "./guide.ts";
 import { fingerprint, type Severity } from "./issue.ts";
 import { at, getEntry, type PointerSegment } from "./model.ts";
-import { selectOperations, type OperationFilter } from "./operation-filter.ts";
+import { fitsName, selectOperations, type OperationFilter } from "./operation-filter.ts";
 import type { Rule, RuleMeta } from "./rules.ts";
 
 export const PARAMETER_PLACES = ["header", "query", "path", "cookie"] as const;
@@ -60,9 +60,34 @@ export const REQUIRED: RuleMeta = {
   docs: guide("require"),
 };
 
-export function requireRule(requirements: readonly Requirement[], read: FormatPack["attributes"]): Rule {
+/** Knows after a check what it was used for. */
+export interface RequireRule extends Rule {
+  readonly used: {
+    readonly requirements: readonly Requirement[];
+    /** The APIs that were looked at, and the names of the entries that fitted an operation. */
+    readonly apis: Set<string>;
+    readonly names: Set<string>;
+  };
+}
+
+/** The entries whose `only` fitted no operation, after a check of all `apis`. None if it isn't sure. */
+export function unusedRequirements(rules: readonly Rule[], apis: readonly string[]): string[] {
+  const used = rules.flatMap((r) => ("used" in r ? [(r as RequireRule).used] : []));
+  if (apis.length === 0 || !apis.every((api) => used.some((u) => u.apis.has(api)))) return [];
+  // Another note is about `apis` that fit none
+  const hasApi = ({ only }: Requirement) => only?.apis === undefined || only.apis.some((pattern) => apis.some((api) => fitsName(pattern, api)));
+  const entries = new Map(used.flatMap((u) => u.requirements).map((r) => [r.name, r]));
+  return [...entries.values()].filter((r) => r.only !== undefined && hasApi(r) && !used.some((u) => u.names.has(r.name))).map((r) => r.name);
+}
+
+const severityOf = ({ severity }: Requirement): Severity => (severity === undefined || severity === "off" ? "error" : severity);
+const ORDER: readonly Severity[] = ["error", "warn", "info"];
+
+export function requireRule(requirements: readonly Requirement[], read: FormatPack["attributes"]): RequireRule {
   const all = requirements.filter((r) => r.severity !== "off");
+  const used = { requirements: all, apis: new Set<string>(), names: new Set<string>() };
   return {
+    used,
     meta: REQUIRED,
     create: (ctx) => ({
       visit: {},
@@ -71,6 +96,19 @@ export function requireRule(requirements: readonly Requirement[], read: FormatPa
         const filters = all.map((r) => ({ requirement: r, only: r.only ?? {}, except: r.except }));
         const only = selectOperations(filters.map((f) => f.only), ctx.api.id);
         const except = selectOperations(filters.flatMap((f) => f.except ?? []), ctx.api.id);
+        used.apis.add(ctx.api.id);
+        const mine = filters.filter((f) => only.filters.includes(f.only));
+        if (mine.length === 0) return;
+        /** With the highest severity of the entries that they are about. */
+        const problems = new Map<string, Severity>();
+        /** The entry that asks. Without one, a problem is about all of them. */
+        let asking: Requirement | undefined;
+        const problem = (text: string) => {
+          const severities = [problems.get(text), ...(asking !== undefined ? [asking] : mine.map((f) => f.requirement)).map(severityOf)];
+          problems.set(text, ORDER.find((s) => severities.includes(s)) ?? "error");
+          // It could fit what wasn't looked at
+          if (asking === undefined) for (const f of mine) used.names.add(f.requirement.name);
+        };
         let left = MOST_REPORTED;
         const more = new Map<Severity, number>();
         const add = (uri: string, pointer: readonly PointerSegment[], message: string, severity: Severity) => {
@@ -88,13 +126,15 @@ export function requireRule(requirements: readonly Requirement[], read: FormatPa
           before?.add(shared);
           return true;
         };
-        const problems = read?.(graph, ctx.api.version, (operation) => {
+        read?.(graph, ctx.api.version, (operation) => {
           const { method, path, tags } = operation;
           const [wanted, unwanted] = [only.path(path), except.path(path)];
-          for (const { requirement: r, only: yes, except: no } of filters) {
+          for (const { requirement: r, only: yes, except: no } of mine) {
             if (!wanted.filters.includes(yes) || !only.fits(yes, method, tags)) continue;
+            used.names.add(r.name);
+            asking = r;
             if (no !== undefined && unwanted.filters.includes(no) && except.fits(no, method, tags)) continue;
-            const severity = r.severity === undefined || r.severity === "off" ? "error" : r.severity;
+            const severity = severityOf(r);
             const report = ({ uri, pointer }: AttributePlace, who: string, what: string, name: string) => {
               const message = `${who} needs the ${what} ${cut(name)}${r.message !== undefined ? `: ${r.message}` : `, as require.${r.name} says`}`;
               if (left > 0) left -= message.length + pointer.reduce((n: number, s) => n + String(s).length, 0);
@@ -125,11 +165,11 @@ export function requireRule(requirements: readonly Requirement[], read: FormatPa
               for (const name of r.responseHeader ?? []) if (!answer.header(name)) report(answer, from, "header", name);
             }
           }
-        });
+          asking = undefined;
+        }, problem);
         // The number makes it another problem for a baseline once there are others
         const whole = [getEntry(graph.entry?.root, "swagger") === undefined ? "openapi" : "swagger"];
-        const highest = (["error", "warn", "info"] as const).find((s) => all.some((r) => (r.severity ?? "error") === s)) ?? "error";
-        for (const problem of problems ?? []) add(graph.entry?.uri ?? "", whole, `require can't be checked everywhere: ${problem}`, highest);
+        for (const [text, severity] of problems) add(graph.entry?.uri ?? "", whole, `require can't be checked everywhere: ${text}`, severity);
         for (const [severity, n] of more) add(graph.entry?.uri ?? "", whole, `require finds ${n.toLocaleString("en-US")} more problems (${severity}) than can be listed`, severity);
       },
     }),

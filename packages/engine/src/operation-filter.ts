@@ -37,6 +37,13 @@ export function selectOperations<F extends OperationFilter>(all: readonly F[], a
     known.set(tags, found);
     return found;
   };
+  /** Thousands of paths can share an operation with a long name. */
+  const upper = new Map<string, string>();
+  const upperOf = (method: string) => {
+    const found = upper.get(method) ?? method.toUpperCase();
+    upper.set(method, found);
+    return found;
+  };
   // Thousands of operations can have the same long path
   let last: (FilteredPath<F> & { readonly path: string }) | undefined;
   return {
@@ -48,7 +55,7 @@ export function selectOperations<F extends OperationFilter>(all: readonly F[], a
       }
       return last;
     },
-    fits: (filter, method, tags) => methods.get(filter)?.has(method.toUpperCase()) !== false && (filter.tags === undefined || byTags(tags).has(filter)),
+    fits: (filter, method, tags) => methods.get(filter)?.has(upperOf(method)) !== false && (filter.tags === undefined || byTags(tags).has(filter)),
   };
 }
 

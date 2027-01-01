@@ -6,23 +6,29 @@ import type { Family } from "./types.ts";
 
 /** Schemas in schemas, and how many are read for one body and for all of them: parts of circles are read again. */
 const DEEPEST = 100;
-const MOST_FOR_ONE = 2000;
+const MOST_FOR_ONE = 10_000;
 const MOST_STEPS = 500_000;
 /** Far more than any real API has. Paths can share operations, so a short file can have endlessly many. */
 const MOST_OPERATIONS = 50_000;
 /** Other forms of a body, such as an image, have no names. */
 const HAS_NAMES = /[/+]json\b|^application\/(?:\*|xml|x-www-form-urlencoded|[\w.-]+\+xml)|^multipart\/|^\*\/\*|^text\/xml/i;
+/** These say nothing about the form: it can be a file too. */
+const ANY_FORM = /^(?:\*|application)\/\*/;
 /** OpenAPI 3 ignores header parameters with these names. Where it says it instead. */
 const IGNORED: ReadonlyMap<string, string> = new Map([["authorization", "access says which operations need credentials"], ["accept", "the media types of the answers say it"], ["content-type", "the media types of the request say it"]]);
 
 /** `neither`: it can't have names, or only leads back to what asks. */
 type Has = "yes" | "no" | "neither";
 
-/** What could not be looked at. */
-export function attributesOf(graph: ApiGraph, family: Family, visit: (operation: OperationAttributes) => void): readonly string[] {
-  const places = new Places(graph, family);
+/** A form of a body that can have names. Without a schema, nobody says that it has them. */
+interface Form {
+  readonly schema: Place | undefined;
+  readonly isAny: boolean;
+}
 
-  const problems = new Set<string>();
+/** `problem` is called during `visit` for what the last question can't be answered for, and after it for the whole API. */
+export function attributesOf(graph: ApiGraph, family: Family, visit: (operation: OperationAttributes) => void, problem: (text: string) => void): void {
+  const places = new Places(graph, family);
 
   /** By the name and the schema, which many can share. */
   const known = new Map<string, Map<unknown, Has>>();
@@ -32,8 +38,15 @@ export function attributesOf(graph: ApiGraph, family: Family, visit: (operation:
   let lowest = Infinity;
   let steps = 0;
   let left = MOST_STEPS;
+  const isOver = () => steps > Math.min(MOST_FOR_ONE, left);
   /** What nobody can read counts as there, so that only what is surely missing is reported. */
   const has = (schema: Place | undefined, name: string, depth: number): Has => {
+    steps++;
+    if (depth > DEEPEST || isOver()) {
+      steps = Infinity;
+      lowest = -1;
+      return "yes";
+    }
     if (schema === undefined || !isObj(schema.value)) return schema?.value === false ? "neither" : "no";
     const { value } = schema;
     let found = known.get(name);
@@ -44,11 +57,6 @@ export function attributesOf(graph: ApiGraph, family: Family, visit: (operation:
     if (at !== undefined) {
       lowest = Math.min(lowest, at);
       return "neither";
-    }
-    if (depth > DEEPEST || ++steps > Math.min(MOST_FOR_ONE, left)) {
-      lowest = -1;
-      problems.add("some schemas are too large to look for properties");
-      return "yes";
     }
     const outer = lowest;
     lowest = Infinity;
@@ -63,51 +71,102 @@ export function attributesOf(graph: ApiGraph, family: Family, visit: (operation:
     lowest = Math.min(outer, lowest);
     return result;
   };
+  /** Of several schemas: `yes` if one has it, or if all that can have names do. It looks at no more than it needs. */
+  const among = (schemas: Iterable<Place | undefined>, name: string, depth: number, enough: "one" | "all"): Has => {
+    let result: Has = "neither";
+    for (const schema of schemas) {
+      const one = has(schema, name, depth);
+      if (isOver() || one === (enough === "one" ? "yes" : "no")) return one;
+      if (one !== "neither") result = one;
+    }
+    return result;
+  };
   const read = (schema: Place, value: Obj, name: string, depth: number): Has => {
     if (isObj(value["properties"]) && Object.hasOwn(value["properties"], name)) return "yes";
+    // Where it leads depends on where somebody comes from
+    if (typeof value["$dynamicRef"] === "string") return "yes";
+    const below = function* (...keys: readonly string[]) {
+      for (const key of keys) {
+        const part = step(schema, key);
+        if (Array.isArray(part?.value)) for (let i = 0; i < part.value.length; i++) yield step(part, i);
+        else if (isObj(part?.value)) yield part;
+      }
+    };
     const results: Has[] = [];
     if (typeof value["$ref"] === "string") {
       const to = places.resolve(schema.uri, value["$ref"], schema.pointer);
       results.push(to === undefined ? "yes" : has(to, name, depth));
     }
-    const parts = (key: string) => (Array.isArray(value[key]) ? value[key].map((_, i) => has(step(step(schema, key) as Place, i), name, depth)) : []);
-    results.push(...parts("allOf"));
-    for (const key of ["oneOf", "anyOf"]) {
-      // Each variant that can have names needs it
-      const variants = parts(key).filter((v) => v !== "neither");
-      if (variants.length > 0) results.push(variants.every((v) => v === "yes") ? "yes" : "no");
-      else if (Array.isArray(value[key])) results.push("neither");
-    }
+    const ask = (enough: "one" | "all", ...keys: readonly string[]) => {
+      if (!results.includes("yes") && keys.some((key) => value[key] !== undefined)) results.push(among(below(...keys), name, depth, enough));
+    };
+    ask("one", "allOf");
+    // Each variant that can have names needs it
+    ask("all", "oneOf");
+    ask("all", "anyOf");
     // A list: each of its items
-    if (isObj(value["items"])) results.push(has(step(schema, "items"), name, depth));
+    ask("all", "prefixItems", "items");
     if (results.includes("yes")) return "yes";
+    // Only sometimes there, so it isn't surely missing
+    if (among(below("then", "else"), name, depth, "one") === "yes") return "yes";
+    const dependent = step(schema, "dependentSchemas");
+    if (isObj(dependent?.value)) for (const key in dependent.value) if (isOver() || has(step(dependent, key), name, depth) === "yes") return "yes";
     const types = [value["type"]].flat().filter((t) => typeof t === "string");
     if (types.length > 0 && !types.includes("object") && !types.includes("array")) return "neither";
     return value["properties"] === undefined && results.length > 0 && results.every((v) => v === "neither") ? "neither" : "no";
   };
-  const hasProperty = (schema: Place | undefined, name: string): boolean => {
-    left -= steps;
+  /** Undefined if the schema is too large to say. */
+  const hasProperty = ({ schema, isAny }: Form, name: string): boolean | undefined => {
     steps = 0;
     lowest = Infinity;
-    return has(schema, name, 0) === "yes";
+    const result = has(schema, name, 0);
+    const wasOver = isOver();
+    left -= Math.min(steps, MOST_FOR_ONE);
+    return wasOver ? undefined : result === "yes" || (isAny && result === "neither");
   };
 
-  const bodies = new Map<unknown, readonly (Place | undefined)[]>();
-  /** The schemas of a request or an answer. Undefined where a form of it that can have names has none. */
-  const schemasOf = (body: Place): readonly (Place | undefined)[] => {
-    let found = bodies.get(body.value);
-    if (found === undefined) {
-      const own = step(body, "schema");
-      found = family === "2.0" ? (own === undefined || text(own, "format") === "binary" ? [] : [own]) : places.entries(body, "content").flatMap(([type, media]) => (HAS_NAMES.test(type) ? [step(media, "schema")] : []));
-      bodies.set(body.value, found);
-    }
+  const typeLists = new Map<unknown, boolean>();
+  /** Swagger 2.0 has the media types at the operation, or for the whole API. Without any, it can be each form. */
+  const canHaveNames = (operation: Place, key: "consumes" | "produces"): boolean => {
+    if (family !== "2.0") return true;
+    const list = (isObj(operation.value) ? operation.value[key] : undefined) ?? (isObj(places.root.value) ? places.root.value[key] : undefined);
+    let found = typeLists.get(list);
+    if (found === undefined) typeLists.set(list, (found = !Array.isArray(list) || list.length === 0 || list.some((type) => typeof type === "string" && HAS_NAMES.test(type))));
     return found;
   };
-  const shared = new Map<unknown, BodyAttributes["property"]>();
-  /** The same function for the same body. */
-  const propertyOf = (body: Place): BodyAttributes["property"] => {
-    const found = shared.get(body.value) ?? ((name: string) => schemasOf(body).every((schema) => hasProperty(schema, name)));
-    shared.set(body.value, found);
+  const isBinary = (schema: Place | undefined) => text(places.at(schema) ?? { uri: "", pointer: [], value: {} }, "format") === "binary";
+  const formsOf = (body: Place): readonly Form[] => {
+    const own = step(body, "schema");
+    if (family === "2.0") return own === undefined || isBinary(own) ? [] : [{ schema: own, isAny: false }];
+    return places.entries(body, "content").flatMap(([type, media]) => {
+      const schema = step(media, "schema") ?? (family === "3.2" ? step(media, "itemSchema") : undefined);
+      const isAny = ANY_FORM.test(type);
+      return HAS_NAMES.test(type) && !(isAny && isBinary(schema)) ? [{ schema, isAny }] : [];
+    });
+  };
+  const shared = { named: new Map<unknown, BodyAttributes["property"]>(), other: new Map<unknown, BodyAttributes["property"]>() };
+  /** The same function for the same body, which thousands of paths can share: it looks for each name once. */
+  const propertyOf = (body: Place, isNamed: boolean): BodyAttributes["property"] => {
+    const all = isNamed ? shared.named : shared.other;
+    let found = all.get(body.value);
+    if (found === undefined) {
+      let forms: readonly Form[] | undefined;
+      const results = new Map<string, boolean | undefined>();
+      found = (name) => {
+        if (!results.has(name)) {
+          let result: boolean | undefined = true;
+          for (const form of (forms ??= isNamed ? formsOf(body) : [])) {
+            result = hasProperty(form, name);
+            if (result !== true) break;
+          }
+          results.set(name, result);
+        }
+        const result = results.get(name);
+        if (result === undefined) problem("some schemas are too large to look for properties");
+        return result !== false;
+      };
+      all.set(body.value, found);
+    }
     return found;
   };
   const nameOf = ({ uri, pointer }: Place, from: Place, key: string): { shared?: string } =>
@@ -121,6 +180,8 @@ export function attributesOf(graph: ApiGraph, family: Family, visit: (operation:
     /** Swagger 2.0 has the body here. */
     readonly body?: Place | undefined;
     readonly fields: ReadonlySet<string>;
+    /** OpenAPI 3.2 can describe the whole query as one. */
+    readonly query?: Place | undefined;
   }
   const lists = new Map<unknown, Parameters>();
   /** Read once for each list: thousands of operations and paths can share it. */
@@ -134,16 +195,25 @@ export function attributesOf(graph: ApiGraph, family: Family, visit: (operation:
         isUnsure: Array.isArray(list) && all.length < list.length,
         body: all.find((p) => p.where === "body")?.place,
         fields: new Set(all.filter((p) => p.where === "formData").map((p) => p.name)),
+        query: all.find((p) => p.where === "querystring")?.place,
       };
       lists.set(list, found);
     }
     return found;
   };
 
-  const answers = new Map<unknown, readonly AnswerAttributes[]>();
+  /** Whether more about a path is in a file that can't be read. */
+  const isPartly = (items: readonly Place[]) => items.some((item) => {
+    const ref = isObj(item.value) ? item.value["$ref"] : undefined;
+    return typeof ref === "string" && places.resolve(item.uri, ref, item.pointer) === undefined;
+  });
+
+  const answers = { named: new Map<unknown, readonly AnswerAttributes[]>(), other: new Map<unknown, readonly AnswerAttributes[]>() };
   const answersOf = (operation: Place): readonly AnswerAttributes[] => {
     const key = isObj(operation.value) ? operation.value["responses"] : undefined;
-    const before = answers.get(key);
+    const isNamed = canHaveNames(operation, "produces");
+    const all = isNamed ? answers.named : answers.other;
+    const before = all.get(key);
     if (before !== undefined) return before;
     const found = places.entries(operation, "responses").map(([status, answer]): AnswerAttributes => {
       const headers = isObj(answer.value) && isObj(answer.value["headers"]) ? answer.value["headers"] : {};
@@ -153,24 +223,24 @@ export function attributesOf(graph: ApiGraph, family: Family, visit: (operation:
         pointer: answer.pointer,
         status,
         ...nameOf(answer, operation, status),
-        property: propertyOf(answer),
+        property: propertyOf(answer, isNamed),
         header: (name) => (names ??= new Set(Object.keys(headers).map((h) => h.toLowerCase()))).has(name.toLowerCase()),
       };
     });
-    answers.set(key, found);
+    all.set(key, found);
     return found;
   };
 
   const requestOf = (items: readonly Place[], operation: Place): BodyAttributes | undefined => {
     if (family !== "2.0") {
       const body = places.at(operation, "requestBody");
-      return body === undefined ? undefined : { uri: body.uri, pointer: body.pointer, ...nameOf(body, operation, "requestBody"), property: propertyOf(body) };
+      return body === undefined ? undefined : { uri: body.uri, pointer: body.pointer, ...nameOf(body, operation, "requestBody"), property: propertyOf(body, true) };
     }
     const all = [operation, ...items].map(parametersOf);
     const body = all.find((p) => p.body !== undefined)?.body;
-    if (body !== undefined) return { uri: body.uri, pointer: body.pointer, ...nameOf(body, operation, "body"), property: propertyOf(body) };
+    if (body !== undefined) return { uri: body.uri, pointer: body.pointer, ...nameOf(body, operation, "body"), property: propertyOf(body, canHaveNames(operation, "consumes")) };
     if (all.every((p) => p.fields.size === 0)) return undefined;
-    return { uri: operation.uri, pointer: operation.pointer, property: (name) => all.some((p) => p.isUnsure || p.fields.has(name)) };
+    return { uri: operation.uri, pointer: operation.pointer, property: (name) => isPartly(items) || all.some((p) => p.isUnsure || p.fields.has(name)) };
   };
 
   let count = 0;
@@ -185,30 +255,41 @@ export function attributesOf(graph: ApiGraph, family: Family, visit: (operation:
       if (count++ >= MOST_OPERATIONS) continue;
       const { value } = operation;
       if (!isObj(value)) continue;
-      const tags = value["tags"];
       visit({
         method,
         path,
         uri: operation.uri,
         pointer: operation.pointer,
-        tags: tagsOf(tags),
-        field: (name) => Object.hasOwn(value, name) && !isEmpty(value[name]),
+        tags: tagsOf(value["tags"]),
+        field: (name) => hasField(value, name),
         parameter: (where, name) => {
           const instead = where === "header" && family !== "2.0" ? IGNORED.get(name.toLowerCase()) : undefined;
-          if (instead !== undefined) problems.add(`OpenAPI 3 ignores a header parameter called ${name}; ${instead}`);
+          if (instead !== undefined) problem(`OpenAPI 3 ignores a header parameter called ${name}; ${instead}`);
           const key = parameterKey(where, name);
-          return instead !== undefined || [operation, ...items].some((owner) => parametersOf(owner).isUnsure || parametersOf(owner).keys.has(key));
+          if (instead !== undefined) return true;
+          const all = [operation, ...items].map(parametersOf);
+          if (all.some((p) => p.isUnsure || p.keys.has(key)) || isPartly(items)) return true;
+          const query = where === "query" ? all.find((p) => p.query !== undefined)?.query : undefined;
+          return query !== undefined && propertyOf(query, true)(name);
         },
         request: () => requestOf(items, operation),
         answers: () => answersOf(operation),
       });
     }
   }
-  if (more > 0) problems.add(`the API is too large, so ${more.toLocaleString("en-US")} of its operations aren't looked at`);
-  return [...problems];
+  if (more > 0) problem(`the API is too large, so ${more.toLocaleString("en-US")} of its operations aren't looked at`);
 }
 
 const parameterKey = (where: string, name: string) => `${where} ${where === "header" ? name.toLowerCase() : name}`;
+const fields = new WeakMap<object, Map<string, boolean>>();
+/** Looked at once for each operation: thousands of paths can share one, and a field can be long. */
+function hasField(operation: Obj, name: string): boolean {
+  let known = fields.get(operation);
+  if (known === undefined) fields.set(operation, (known = new Map()));
+  let found = known.get(name);
+  if (found === undefined) known.set(name, (found = Object.hasOwn(operation, name) && !isEmpty(operation[name])));
+  return found;
+}
 const isEmpty = (value: unknown) => value === null || (typeof value === "string" && value.trim() === "") || (Array.isArray(value) ? value.length === 0 : isObj(value) && Object.keys(value).length === 0);
 
 const tagLists = new WeakMap<object, readonly string[]>();
