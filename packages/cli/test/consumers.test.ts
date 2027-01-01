@@ -109,4 +109,66 @@ describe("clients of an API", () => {
     assert.match(out, /as app uses it \(app\.graphql\)\n {2}✔/);
     assert.match(out, /✖ What old needs no longer fits/);
   });
+
+  it("can list their queries for GraphQL", () => {
+    const at = folder({});
+    const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args], { cwd: at.dir, stdio: "ignore" });
+    const schema = "type Query { books(first: Int, filter: Filter): [Book] }\ntype Book { title: String, price: Int, isbn: ID }\ninput Filter { text: String, old: Int }\n";
+    at.write("api.graphql", schema);
+    at.write("app/a.graphql", "query A($f: Filter) { books(filter: $f) { ...b } }\n");
+    at.write("app/deep/b.graphql", "# Used in A\nfragment b on Book { title }\n");
+    at.write("web.json", { format: "apollo-persisted-query-manifest", version: 1, operations: [{ id: "1", name: "B", type: "query", body: "query B { books(first: 1) { ...b } } fragment b on Book { price }" }] });
+    at.write("relay.json", { abc: "query C($n: Int) { books(first: $n) { isbn cover } }" });
+    const config = (app: string) => at.write(".apiward.yaml", `extends: []\napis: { shop: { files: [api.graphql], consumers: { app: "${app}", web: web.json, relay: relay.json } } }\n`);
+    config("app/**/*.graphql");
+    git("init", "-q");
+    git("add", "-A");
+    git("commit", "-qm", "a");
+    const result = (...parts: [string, string][]) => {
+      at.write("api.graphql", parts.reduce((s, [a, b]) => s.replace(a, b), schema));
+      const r = at.run("diff", "--base", "HEAD", "--format", "json");
+      const { apis } = JSON.parse(r.out) as { apis: any[] };
+      return Object.fromEntries(apis.filter((a) => a.consumer !== undefined).map((a) => [a.consumer, a.note ?? a.result.changes.map((c: any) => `${c.class} ${c.fails} ${c.subject}`)]));
+    };
+    assert.deepEqual(result([", price: Int", ""]), { app: [], web: ["breaking true Book.price"], relay: [] });
+    assert.deepEqual(result(["title: String, ", ""]), { app: ["breaking true Book.title"], web: [], relay: [] });
+    assert.deepEqual(result([", old: Int", ""]), { app: ["risky false Filter.old"], web: [], relay: [] });
+    assert.match(at.run("diff", "--base", "HEAD").out, /Filter\.old was removed; its queries don't show whether it sends this/);
+    assert.deepEqual(result(["first: Int", "first: Int!"]), { app: ["breaking true Query.books(first)"], web: [], relay: ["breaking true Query.books(first)"] });
+    assert.match(at.run("diff", "--base", "HEAD").out, /as relay uses it \(relay\.json\)\n(?:.*\n)*? {2}Something in its queries didn't fit before either: Book has no field "cover" \(relay\.json\)/);
+    // Each finding of the review: what a variable can send, types inside others, a field called "schema", brackets in a name
+    const only = (before: string, after: string, query: string, name = "q.graphql") => {
+      at.write("api.graphql", before);
+      at.write(name, query);
+      at.write(".apiward.yaml", `extends: []\napis: { shop: { files: [api.graphql], consumers: { q: "${name}" } } }\n`);
+      git("add", "-A");
+      git("commit", "-qm", "b");
+      at.write("api.graphql", after);
+      const r = at.run("diff", "--base", "HEAD", "--trace", "--format", "json");
+      const q = (JSON.parse(r.out) as { apis: any[] }).apis.find((a) => a.consumer === "q");
+      return q.note ?? q.result.changes.map((c: any) => `${c.class} ${c.subject}`);
+    };
+    const books = "type Query { books(first: Int = 10, filter: Filter): Int schema: Int }\ninput Filter { status: Status, n: Int = 1 }\nenum Status { A B }\n";
+    const required = books.replace("first: Int =", "first: Int! =");
+    for (const query of ["query A($n: Int) { books(first: $n) }", "query A($n: Int = 5) { books(first: $n) }"]) assert.deepEqual(only(books, required, query), ["risky Query.books(first)"], query);
+    assert.deepEqual(only(books, required, "query A($n: Int!) { books(first: $n) }"), []);
+    assert.deepEqual(only(books, books.replace("n: Int =", "n: Int! ="), "query A($n: Int) { books(filter: { n: $n }) }"), ["risky Filter.n"]);
+    assert.deepEqual(only(books, books.replace("enum Status { A B }", "scalar Status"), "query A($f: Filter) { books(filter: $f) }"), ["risky Status"]);
+    assert.deepEqual(only(books, books.replace(" schema: Int", ""), "query {\n  schema {\n    id\n  }\n}"), ["breaking Query.schema"]);
+    assert.deepEqual(only(books, books.replace(" schema: Int", ""), "{ schema }", "[team].graphql"), ["breaking Query.schema"]);
+    at.write("api.graphql", schema);
+    git("add", "-A");
+    git("commit", "-qm", "c");
+    config("app/**/*.graphql");
+    // What could hide a break stops the comparison
+    at.write("app/c.graphql", "fragment b on Book { isbn }\n");
+    assert.match(String(result()["app"]), /^app\/\*\*\/\*\.graphql can't be compared: the fragment "b" is in two files \(app\/deep\/b\.graphql\)|\(app\/c\.graphql\)$/);
+    at.write("app/c.graphql", "query {");
+    assert.match(String(result()["app"]), /it isn't valid GraphQL from line 1 on \(app\/c\.graphql\)/);
+    at.write("app/c.graphql", "type Query { a: Int }");
+    assert.match(String(result()["app"]), /aren't all queries/);
+    config("none/*.graphql");
+    at.write("web.json", { a: 1 });
+    assert.deepEqual([result()["app"], result()["web"]], ["none/*.graphql can't be compared: no file is there", "web.json can't be compared: it isn't a manifest of persisted queries (web.json)"]);
+  });
 });

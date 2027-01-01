@@ -11,6 +11,8 @@ export interface Use {
   readonly add: (subject: string) => void;
   /** The same for what has no value somewhere, or maybe not. */
   readonly lacks: (subject: string) => void;
+  /** Only if nobody knows what is sent: what a variable can have in one request and not in another. */
+  readonly perhaps?: (subject: string) => void;
   /** Its `variables`. */
   readonly sent: Readonly<Record<string, unknown>>;
 }
@@ -31,11 +33,34 @@ export function noteGiven(use: Use, budget: Budget, subjectOf: (name: string) =>
     const subject = subjectOf(name);
     const value = values.get(name);
     if (value !== undefined) use.add(subject);
+    const variable = value?.kind === "variable" ? variables.get(value.name) : undefined;
+    const isNullable = variable !== undefined && !variable.type.endsWith("!");
+    if (isNullable && (variable.default === undefined || variable.default.kind === "null")) use.lacks(maybeNull(subject));
+    if (isNullable && use.perhaps !== undefined) {
+      use.perhaps(asNull(subject));
+      if (variable.default === undefined) use.perhaps(leftOut(subject));
+      continue;
+    }
     const is = value === undefined ? undefined : valueOf(value, use, variables);
     if (is === undefined) use.lacks(leftOut(subject));
     else if (is === null) use.lacks(asNull(subject));
-    const variable = value?.kind === "variable" ? variables.get(value.name) : undefined;
-    if (variable !== undefined && !variable.type.endsWith("!") && (variable.default === undefined || variable.default.kind === "null")) use.lacks(maybeNull(subject));
+  }
+}
+
+/** All that a value of one of these types could have: for variables that nobody knows. */
+export function noteAll(schema: Schema, budget: Budget, types: Iterable<string>, uses: Set<string>): void {
+  const seen = new Set(types);
+  for (const name of seen) {
+    const type = schema.type(name);
+    budget.spend(1 + (type?.inputFields.size ?? 0) + (type?.values.size ?? 0));
+    uses.add(name);
+    if (type?.kind === "ENUM") for (const value of type.values.keys()) uses.add(`${name}.${value}`);
+    if (type?.kind !== "INPUT_OBJECT") continue;
+    for (const field of type.inputFields.values()) {
+      const subject = `${name}.${field.name}`;
+      for (const s of [subject, leftOut(subject), asNull(subject)]) uses.add(s);
+      seen.add(schema.named(field.type));
+    }
   }
 }
 
@@ -105,9 +130,13 @@ export class GraphqlUsage implements ApiUsage {
       if (this.from === undefined || time < this.from) this.from = time;
       if (this.to === undefined || time > this.to) this.to = time;
     }
-    this.requests++;
     for (const o of result.operations) if (this.operations.has(o)) this.covered.add(o);
-    const uses = this.pending.get(exchange);
+    this.count(this.pending.get(exchange));
+  }
+
+  /** One request. Without what it uses if it can't be read. */
+  count(uses: ReadonlySet<string> | undefined): void {
+    this.requests++;
     if (uses === undefined) return void this.unread++;
     const key = [...uses].sort().join("\n");
     let alike = this.all.get(key);

@@ -8,6 +8,7 @@ import { namesOf } from "./names.ts";
 import { complianceRules } from "./rules/index.ts";
 import { agentRules, recommendedRules } from "./rules/sets.ts";
 import { parseGraphql } from "./syntax/parser.ts";
+import { queriesOf } from "./traffic/queries.ts";
 import { trafficGraphql } from "./traffic/index.ts";
 import { graphqlTypes } from "./types.ts";
 
@@ -97,8 +98,9 @@ export const graphqlPack: FormatPack = {
   refOf: () => undefined,
   fileRole(text) {
     const code = withoutStringsAndComments(text);
-    if (/^\s*(?:type\s+Query\b|schema\s*[{@])/m.test(code)) return "root";
-    return /^\s*(?:\{|(?:query|mutation|subscription|fragment)\b)/.test(code) ? "other" : "part";
+    // First: a query can have a field that is called "schema"
+    if (/^\s*(?:\{|(?:query|mutation|subscription|fragment)\b)/.test(code)) return "other";
+    return /^\s*(?:type\s+Query\b|schema\s*[{@])/m.test(code) ? "root" : "part";
   },
   compliance: () => complianceRules,
   recommended: () => recommendedRules,
@@ -107,6 +109,7 @@ export const graphqlPack: FormatPack = {
   attributes: attributesOf,
   links: linksOf,
   names: namesOf,
+  queries: queriesOf,
   traffic: (graph, _version, options) => trafficGraphql(graph, options),
   // It has no headers, and its status says little
   trafficRules: ["operation-documented", "media-type-documented", "body-valid", "wrong-request-refused", "not-covered"],

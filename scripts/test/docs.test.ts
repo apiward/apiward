@@ -84,12 +84,16 @@ describe("docs: examples", () => {
       const usesCode = /module:/.test(block);
       it(`${file} configuration ${n + 1}${usesCode ? " (TypeScript)" : ""}`, { skip: usesCode && major < 26 }, () => {
         const at = join(dir, `${file.replace(/\W/g, "-")}-${n}`);
-        const put = (path: string, text: string) => (mkdirSync(dirname(join(at, path)), { recursive: true }), writeFileSync(join(at, path), text));
+        const put = (path: string, text: string) => {
+          assert.doesNotMatch(path, /[*?"<>|:]/, "Windows can't have a file with this name");
+          mkdirSync(dirname(join(at, path)), { recursive: true });
+          writeFileSync(join(at, path), text);
+        };
         put(".apiward.yaml", /^apis:/m.test(block) ? block : `${block}apis: { bookshop: { entry: openapi.yaml } }\n`);
         for (const [, entry] of block.matchAll(/entry: ([\w./-]+)/g)) put(entry as string, spec("summary: s"));
         for (const [, file] of block.matchAll(/^ +file: (\S+\.yaml)$/gm)) put(file as string, blocks(read("docs/dictionary.md"), "yaml").find((b) => b.startsWith("# dictionary.yaml"))!);
         for (const [, plugins] of block.matchAll(/kong: \[([\w./-]+)\]/g)) put(plugins as string, blocks(read("docs/kong.md"), "yaml").find((b) => b.startsWith("# kong/plugins.yaml"))!);
-        for (const [, glob] of block.matchAll(/files: \["([^"]+)"\]/g)) put((glob as string).replace("**/*", "a"), '"""Q"""\ntype Query { a: Int }\n');
+        for (const [, glob] of block.matchAll(/files: \["([^"]+)"\]/g)) put((glob as string).replace(/(?:\*\*\/)?\*/, "a"), '"""Q"""\ntype Query { a: Int }\n');
         put("openapi.yaml", spec("summary: s"));
         put("fixtures/good.yaml", spec("summary: s"));
         put("fixtures/bad.yaml", spec("tags: [x]"));

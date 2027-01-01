@@ -114,8 +114,11 @@ function sent({ method, query, headers, body }: Exchange): { readonly fields: Re
   return isRecord(read.value) ? { fields: read.value } : { wrong: "its body isn't a JSON object" };
 }
 
+/** `what`: the same about the request alone, whatever an API does with it. */
+export type WrongRequest = Deviation & { readonly what: string };
+
 export interface Checked {
-  readonly deviations: readonly Deviation[];
+  readonly deviations: readonly WrongRequest[];
   /** The request asks for something, and for nothing that the schema has. */
   readonly foreign: boolean;
   /** It asks for something that the schema has. */
@@ -126,14 +129,17 @@ const ACCEPTS = "The API accepts a wrong request: ";
 
 export const accepted = (message: string, place: TrafficPlace): Deviation => ({ rule: "wrong-request-refused", place, message: `${ACCEPTS}${message}` });
 
+/** Without `variables` if nobody knows what is sent. */
+type Query = Omit<Extract<Asked, { document: unknown }>, "variables"> & { readonly variables: Record_ | undefined };
+
 /** What the schema doesn't allow: fields, arguments, their values, and variables. Each fragment is looked at once. */
-export function checkRequest(schema: Schema, budget: Budget, { document, operation, variables: given }: Extract<Asked, { document: unknown }>, use?: Use): Checked {
+export function checkRequest(schema: Schema, budget: Budget, { document, operation, variables: given }: Query, use?: Use): Checked {
   const root = schema.root(operation.type);
-  if (root === undefined) return { deviations: [{ rule: "operation-documented", place: schema.home, message: `The API has a ${operation.type}, and the contract has none` }], foreign: true, known: false };
-  const out: Deviation[] = [];
+  if (root === undefined) return { deviations: [{ rule: "operation-documented", place: schema.home, message: `The API has a ${operation.type}, and the contract has none`, what: `the schema has no ${operation.type}` }], foreign: true, known: false };
+  const out: WrongRequest[] = [];
   const wrong: Wrong = (message, place) => {
     budget.spendOn(message);
-    out.push(accepted(message, place));
+    out.push({ ...accepted(message, place), what: message });
   };
   const variables = new Map<string, Variable>();
   for (const v of operation.variables) {
@@ -232,7 +238,7 @@ export function checkRequest(schema: Schema, budget: Budget, { document, operati
       if (field === undefined) {
         // An API can have an older or newer version of the types that every API has
         budget.spendOn(label);
-        if (!type.name.startsWith("__")) out.push(type === root ? { rule: "operation-documented", place: schema.at(root.loc), message: `The API has ${label}, and the contract doesn't` } : accepted(`${type.name} has no field "${clipped(s.name)}"`, schema.at(type.loc)));
+        if (!type.name.startsWith("__")) out.push({ ...(type === root ? { rule: "operation-documented", place: schema.at(root.loc), message: `The API has ${label}, and the contract doesn't` } : accepted(`${type.name} has no field "${clipped(s.name)}"`, schema.at(type.loc))), what: `${type.name} has no field "${clipped(s.name)}"` });
         if (s.selections !== undefined) work.push({ selections: s.selections, type: undefined, inside });
         continue;
       }
@@ -253,14 +259,15 @@ export function checkRequest(schema: Schema, budget: Budget, { document, operati
   return { deviations: out, foreign: known === 0 && unknown > 0, known: known > 0 };
 }
 
-function checkVariable(schema: Schema, budget: Budget, v: Variable, given: Record_, wrong: Wrong, use: Use | undefined): void {
+function checkVariable(schema: Schema, budget: Budget, v: Variable, given: Record_ | undefined, wrong: Wrong, use: Use | undefined): void {
   const label = `the variable "$${clipped(v.name)}"`;
   const target = schema.type(schema.named(v.type));
   if (target === undefined || !["SCALAR", "ENUM", "INPUT_OBJECT"].includes(target.kind)) return wrong(`${label} is ${clipped(v.type)}, ${target === undefined ? "which the contract doesn't have" : "which can't be sent"}`, schema.home);
   use?.add(target.name);
   const where = { label, place: schema.home, preset: false };
   const type = schema.ref(v.type);
-  if (v.default !== undefined) checkInput(schema, budget, type, v.default, where, new Map(), wrong, use && (Object.hasOwn(given, v.name) ? { ...use, lacks: () => {} } : use));
+  if (v.default !== undefined) checkInput(schema, budget, type, v.default, where, new Map(), wrong, use && (given !== undefined && Object.hasOwn(given, v.name) ? { ...use, lacks: () => {} } : use));
+  if (given === undefined) return;
   if (Object.hasOwn(given, v.name)) checkInput(schema, budget, type, { kind: "json", value: given[v.name] } satisfies Json, where, new Map(), wrong, use);
   else if (isNonNull(v.type) && v.default === undefined) wrong(`${label} is ${clipped(v.type)}, and it is missing`, schema.home);
 }

@@ -182,6 +182,20 @@ shop, as reader uses it (consumers/reader.yaml)
 - **The client writes what it needs:** `required` in an answer for what it can't do without, and in a request for what it always sends.
 - A new API, and [a new version of one](#a-new-version-of-an-api), has no clients to break yet, so their files aren't compared.
 
+**GraphQL clients** can list their queries instead, so nobody has to write a schema for this:
+
+```yaml
+# .apiward.yaml
+apis:
+  shop:
+    files: ["schema/*.graphql"]
+    consumers:
+      app: app/src/**/*.graphql
+      web: web/persisted-queries.json
+```
+
+That takes `.graphql` files, which share their fragments, and the manifests of persisted queries that Apollo and Relay make. A change is reported if a query uses what changed. The values of variables aren't in these files, so a change that depends on them, such as a removed field of an input type, is shown as `risky` and doesn't fail.
+
 The client's team can keep the file in its own repository and check it there: `npx apiward diff billing.yaml openapi.yaml` compares the two, and also names what the client left out.
 
 In JSON, each client is an entry of its own in `apis`, with `consumer` and `file`.

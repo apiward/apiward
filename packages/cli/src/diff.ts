@@ -164,6 +164,8 @@ export interface ApiDiff {
   /** Set when this is only about one client of the API, and what it uses by its `file`. */
   readonly consumer?: string;
   readonly file?: string;
+  /** The first thing in its queries that the API never had. */
+  readonly mistake?: string;
   readonly result?: DiffResult;
   /** Why there is nothing to compare (e.g. a new API). */
   readonly note?: string;
@@ -308,7 +310,7 @@ export async function diffProject(
     const result = diffApis(before, after, pack, { lineage, today, root: config.root, acknowledgements: acks, descriptions: descriptions(api.id), trace, ...(seen !== undefined ? { usage: seen } : {}) });
     out.push({ api: api.id, ...(lineage === "successor" ? { against: source.id } : {}), result, ...trafficOf(seen) });
     // A new version may break them: they move to it when they are ready
-    if (lineage === "same-version" && result.toolErrors.length === 0) out.push(...(await diffConsumers(api, pack, head, before, after, { root: config.root, today, trace })));
+    if (lineage === "same-version" && result.toolErrors.length === 0) out.push(...(await diffConsumers(api, { pack, host: head, before, after, options: { root: config.root, today, trace } })));
   }
 
   const usageOf = (api: ApiConfig) => {
@@ -492,7 +494,8 @@ export function formatDiffText(diffs: readonly ApiDiff[], options: { showSafe: b
     if (d.consumer === undefined) lines.push(`  ${s.breaking} breaking, ${s.risky} risky, ${s.safe} safe${options.showSafe || s.safe === 0 ? "" : " (--show-safe to list)"}`);
     else {
       lines.push(s.failing > 0 ? `  to accept: change ${d.file} once those who look after ${d.consumer} agree` : s.breaking + s.risky === 0 ? "  ✔ What it uses still fits" : `  ${s.breaking} breaking, ${s.risky} risky`);
-      if (r.unmet !== undefined && r.unmet > 0) lines.push(`  ${r.unmet} of its expectations didn't hold before either: apiward diff ${d.file} <the API's file> shows ${r.unmet === 1 ? "it" : "them"}`);
+      if (d.mistake !== undefined) lines.push(`  ${r.unmet === 1 ? "Something in its queries" : `${r.unmet} things in its queries`} didn't fit before either${r.unmet === 1 ? "" : ", such as"}: ${d.mistake}`);
+      else if (r.unmet !== undefined && r.unmet > 0) lines.push(`  ${r.unmet} of its expectations didn't hold before either: apiward diff ${d.file} <the API's file> shows ${r.unmet === 1 ? "it" : "them"}`);
     }
     if (d.traffic !== undefined) lines.push(`  ${usageText(d.traffic)}`);
     lines.push("");
