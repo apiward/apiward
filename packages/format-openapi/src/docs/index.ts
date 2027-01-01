@@ -57,11 +57,44 @@ class Docs implements ApiDocs {
       security: schemes.map(([name, scheme]) => ({ name, how: howOf(scheme), ...optional("about", text(scheme, "description")) })),
       groups: this.groups,
       operations: this.found.map((f) => f.entry),
+      ...this.lostPaths(),
       ...(Object.keys(asked).length > 0 ? { contact: asked } : {}),
       ...(name !== undefined ? { license: { name, ...optional("url", text(license, "url")) } } : {}),
       ...optional("terms", text(info, "termsOfService")),
       ...(url !== undefined ? { more: { url, ...optional("about", text(more, "description")) } } : {}),
     };
+  }
+
+  private lostPaths(): Pick<DocsOverview, "lost"> {
+    const lost = (["paths", "webhooks"] as const).flatMap((key) => {
+      const map = this.places.at(this.places.root, key);
+      return isObj(map?.value) ? Object.keys(map.value).filter((name) => !name.startsWith("x-") && this.lostRef(step(map, name)) !== undefined) : [];
+    });
+    return lost.length > 0 ? { lost } : {};
+  }
+
+  /** The `$ref` of a place, if it leads nowhere. */
+  private lostRef(place: Place | undefined): string | undefined {
+    const ref = isObj(place?.value) ? place.value["$ref"] : undefined;
+    return typeof ref === "string" && this.places.at(place) === undefined ? ref : undefined;
+  }
+
+  /** What of an operation can't be shown. A schema says it where it is. */
+  private lostIn(items: readonly Place[], operation: Place): Pick<DocsOperation, "lost"> {
+    const lost = new Set<string>();
+    const look = (place: Place | undefined) => {
+      const ref = this.lostRef(place);
+      if (ref !== undefined) lost.add(ref);
+    };
+    const inside = (map: Place | undefined) => (typeof map?.value === "object" && map.value !== null ? Object.keys(map.value).map((key) => step(map, Array.isArray(map.value) ? Number(key) : key)) : []);
+    for (const owner of [operation, ...items]) for (const p of inside(step(owner, "parameters"))) look(p);
+    const body = step(operation, "requestBody");
+    for (const part of [body, ...inside(step(operation, "responses"))]) {
+      look(part);
+      const whole = part && this.places.at(part);
+      for (const key of whole === undefined ? [] : ["headers", "content"]) for (const p of inside(step(whole as Place, key))) look(p);
+    }
+    return lost.size > 0 ? { lost: [...lost] } : {};
   }
 
   private servers(): DocsOverview["servers"] {
@@ -118,6 +151,7 @@ class Docs implements ApiDocs {
     const about = text(family === "2.0" ? sent?.place : places.at(place, "requestBody"), "description");
     return {
       ...entry,
+      ...this.lostIn(items, place),
       ...optional("about", [place, ...items].map((p) => text(p, "description")).find((t) => t !== undefined)),
       ...optional("id", text(place, "operationId")),
       ...(url !== undefined ? { link: { url, ...optional("about", text(link, "description")) } } : {}),

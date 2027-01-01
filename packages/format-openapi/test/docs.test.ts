@@ -24,6 +24,23 @@ const of = (schema: object, schemas: object = {}, openapi = "3.1.0") => docs({ o
 const shown = async (...args: Parameters<typeof of>) => (await of(...args)).operation(0)?.responses[0]?.media[0]?.schema;
 
 describe("documentation of an API", () => {
+  it("shows what only counts in some cases, and where a $dynamicRef leads", async () => {
+    const a = { properties: { a: { type: "string" } } };
+    const some = await shown({ type: "object", if: a, then: a, else: a, dependentSchemas: { card: a } });
+    assert.deepEqual(some?.variants?.map((v) => [v.how, v.list[0]?.properties?.[0]?.name]), [["If it fits a condition, also", "a"], ["If it doesn't fit a condition, also", "a"], ['With "card", also', "a"]]);
+    // Without a condition they say nothing
+    assert.equal((await shown({ type: "object", then: a }))?.variants, undefined);
+    assert.equal((await shown({ $dynamicRef: "#node" }, { Node: { $dynamicAnchor: "node", type: "object", ...a } }))?.properties?.[0]?.name, "a");
+  });
+
+  it("says which references lead nowhere, as what is behind them is missing", async () => {
+    const gone = (name: string) => ({ $ref: `#/components/x/${name}` });
+    const responses = { 200: { description: "OK", headers: { "X-A": gone("header") }, content: { "application/json": gone("media") } }, 400: gone("answer"), 404: { $ref: "#/components/responses/Shared" } };
+    const api = await docs({ openapi: "3.2.0", info, paths: { "/a": { parameters: [gone("shared")], post: { parameters: [gone("parameter")], requestBody: gone("body"), responses } }, "/b": gone("path"), "/c": { get: { responses: { 200: { description: "OK" } } } } }, components: { responses: { Shared: { description: "x", headers: { "X-B": gone("inside") } } } } });
+    assert.deepEqual(api.operation(0)?.lost, ["parameter", "shared", "body", "header", "media", "answer", "inside"].map((name) => gone(name).$ref));
+    assert.deepEqual([api.operation(1)?.lost, api.overview().lost], [undefined, ["/b"]]);
+  });
+
   it("lists what is in a few large answers, and says everything about the others but that", async () => {
     const large = { type: "object", description: "Many", properties: Object.fromEntries(Array.from({ length: 1000 }, (_, i) => [`p${i}`, { type: "string" }])) };
     const content = Object.fromEntries(Array.from({ length: 5 }, (_, i) => [`application/v${i}+json`, { schema: { $ref: "#/components/schemas/Large" } }]));

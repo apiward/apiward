@@ -5,7 +5,7 @@ import { isObj, pointerText, step, type Obj, type Place, type Places } from "../
 /** What is deeper comes when it is opened: schemas can contain themselves. */
 const DEPTH = 2;
 const MOST_SCHEMAS = 300;
-const HAS_INSIDE = ["properties", "patternProperties", "additionalProperties", "items", "prefixItems", "oneOf", "anyOf"];
+const HAS_INSIDE = ["properties", "patternProperties", "additionalProperties", "items", "prefixItems", "oneOf", "anyOf", "if", "dependentSchemas"];
 /** Properties in all schemas of an operation together. */
 const MOST_LISTED = 50_000;
 /** Of one schema, through `allOf` and `$ref`. */
@@ -103,6 +103,17 @@ export class SchemaDocs {
       const places = list.value.map((_, i) => step(list, i) as Place).filter((v) => !(isObj(v.value) && v.value["type"] === "null"));
       return places.length > 0 ? [{ how: key === "oneOf" ? "One of" : "Any of", list: places }] : [];
     }));
+    for (const p of parts) {
+      const more = (how: string, from: Place | undefined) => {
+        if (isObj(from?.value)) choices.push({ how, list: [from] });
+      };
+      if ("if" in p.value) {
+        more("If it fits a condition, also", step(p, "then"));
+        more("If it doesn't fit a condition, also", step(p, "else"));
+      }
+      const dependent = step(p, "dependentSchemas");
+      if (isObj(dependent?.value)) for (const name of Object.keys(dependent.value)) more(`With "${name}", also`, step(dependent, name));
+    }
     const count = choices.reduce((n, c) => n + c.list.length, properties.size);
     if (count === 0) {
       const items = itemsOf(parts);
@@ -170,6 +181,10 @@ export class SchemaDocs {
         if (target === undefined) lost ??= ref;
         else inside.push(target);
       }
+      // Which one it is can depend on the way there. The first one says what it is like
+      const dynamic = value["$dynamicRef"];
+      const first = typeof dynamic === "string" ? this.places.resolve(place.uri, dynamic, place.pointer) : undefined;
+      if (first !== undefined) inside.push(first);
       const all = step(place, "allOf");
       if (Array.isArray(all?.value)) inside.push(...all.value.slice(0, MOST_PARTS).map((_, i) => step(all, i) as Place));
       next.unshift(...inside);
