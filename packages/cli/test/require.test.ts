@@ -234,6 +234,31 @@ describe("what every operation needs", () => {
     assert.equal(errors("require: { a: { in: [hooks], field: [x-owner] } }\n").length, 1);
   });
 
+  it("knows each name of a shared callback, and says what it can't look at", async () => {
+    const callbacks = (name: string) => ({ post: { callbacks: { [name]: { $ref: "#/components/callbacks/Paid" } }, responses } });
+    const shop = api({ "/orders": callbacks("paid"), "/refunds": callbacks("refunded") }, { callbacks: { Paid: { "{$url}": { post: { responses } } } } });
+    const signed = (more: string) => found(`  signed: { in: [callbacks], ${more}header: [X-Signature] }\n`, shop);
+    const says = (name: string) => `error POST callback ${name} needs the header X-Signature, as require.signed says`;
+    assert.deepEqual(await signed(""), [says("paid")]);
+    assert.deepEqual(await signed("only: { paths: [/refunded] }, "), [says("refunded")]);
+    assert.deepEqual(await signed("except: { paths: [/paid] }, "), [says("refunded")]);
+    const entry = "  signed: { in: [callbacks], header: [X-Signature] }\n";
+    assert.deepEqual(await found(entry, api({ "/orders": { $ref: "https://other.example/p.json" } })), ["error require can't be checked everywhere: the $ref of some paths can't be read"]);
+    assert.deepEqual(await found("  n: { header: [X-Signature] }\n  w: { in: [webhooks], severity: warn, header: [X-Signature] }\n", { ...api({}), webhooks: { a: { $ref: "https://other.example/p.json" } } }), ["warn require can't be checked everywhere: the $ref of some webhooks can't be read"]);
+    const many = Object.fromEntries(Array.from({ length: 50_001 }, (_, i) => [`https://x.example/${i}`, { post: { responses } }]));
+    assert.ok((await found("  s: { in: [callbacks], field: [responses] }\n", api({ "/orders": { post: { callbacks: { many }, responses } } }))).includes("error require can't be checked everywhere: the API has too many callbacks, so some aren't looked at"));
+  });
+
+  it("knows which parameters of a whole query are required", async () => {
+    const query = (schema: object, more: object = { required: true }) => ({ get: { parameters: [{ name: "q", in: "querystring", content: { "application/x-www-form-urlencoded": { schema } }, ...more }], responses } });
+    const page = { properties: { page: text } };
+    const shop = { ...api({
+      "/yes": query({ ...page, required: ["page"] }), "/all": query({ allOf: [page, { required: ["page"] }] }), "/unread": query({ ...page, $ref: "https://other.example/s.json" }),
+      "/no": query(page), "/some": query({ ...page, oneOf: [{ required: ["page"] }, {}] }), "/maybe": query({ ...page, required: ["page"] }, {}),
+    }), openapi: "3.2.0" };
+    assert.deepEqual(await found("  p: { required: true, query: [page] }\n", shop), ["/no", "/some", "/maybe"].map((p) => `error GET ${p} needs the query parameter page to be required, not optional, as require.p says`));
+  });
+
   it("says what is wrong with an entry", () => {
     assert.match(errors("require: { a: { only: { paths: [/a] } } }\n")[0] ?? "", /^require\.a: it has to name something that operations need/);
     assert.match(errors("require: { a: { field: [x], responses: [404] } }\n")[0] ?? "", /^require\.a\.responses: this needs property or responseHeader/);
@@ -288,7 +313,7 @@ describe("what every operation needs", () => {
     assert.match(run("other.json", "--config", ".apiward.yaml").out, /other\.json: not an API of the config, so require there can miss what depends on apis \(o\)/);
     // An entry that fits nothing is a mistake, but only a check of all APIs can tell
     config("require: { typo: { only: { paths: [/ordrs] }, field: [x-owner] }, ok: { only: { methods: [GET, POST] }, field: [responses] } }\n");
-    assert.match(run().out, /require\.typo in \.apiward\.yaml checks nothing: its only fits no operation/);
+    assert.match(run().out, /require\.typo in \.apiward\.yaml checks nothing: no operation fits it/);
     assert.doesNotMatch(run().out, /require\.ok/);
     write(".apiward.yaml", "extends: []\napis: { a: { entry: a.json }, b: { entry: other.json } }\nrequire: { typo: { only: { paths: [/ordrs] }, field: [x-owner] } }\n");
     for (const args of [["--api", "a"], ["a.json", "--config", ".apiward.yaml"]]) {

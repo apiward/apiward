@@ -51,6 +51,8 @@ export interface OperationAttributes extends AttributePlace {
   readonly method: string;
   /** The name of a webhook or callback. */
   readonly path: string;
+  /** Of a callback: the same for the same operation, which can have several names. */
+  readonly same?: object;
   /** Several paths lead to it. */
   readonly isShared: boolean;
   readonly tags: readonly string[];
@@ -84,14 +86,14 @@ export interface RequireRule extends Rule {
   };
 }
 
-/** The entries whose `only` fitted no operation of `apis`. None before all of these were checked. */
+/** The entries whose `only` or `in` fitted no operation of `apis`. None before all of these were checked. */
 export function unusedRequirements(rules: readonly Rule[], apis: readonly string[]): string[] {
   const used = rules.flatMap((r) => ("used" in r ? [(r as RequireRule).used] : []));
   if (apis.length === 0 || !apis.every((api) => used.some((u) => u.apis.has(api)))) return [];
   // Another note is about `apis` that fit none
   const hasApi = ({ only }: Requirement) => only?.apis === undefined || only.apis.some((pattern) => apis.some((api) => fitsName(pattern, api)));
   const entries = new Map(used.flatMap((u) => u.requirements).map((r) => [r.name, r]));
-  return [...entries.values()].filter((r) => r.only !== undefined && hasApi(r) && !used.some((u) => u.names.has(r.name))).map((r) => r.name);
+  return [...entries.values()].filter((r) => (r.only !== undefined || r.in !== undefined) && hasApi(r) && !used.some((u) => u.names.has(r.name))).map((r) => r.name);
 }
 
 const sourcesOf = (r: Requirement): readonly OperationSource[] => r.in ?? ["paths"];
@@ -122,8 +124,8 @@ export function requireRule(requirements: readonly Requirement[], read: FormatPa
         const problems = new Map<string, Severity>();
         /** The entry that asks. Without one, a problem is about all of them. */
         let asking: Requirement | undefined;
-        const problem = (text: string, path?: string, source: OperationSource = "paths") => {
-          const fitting = mine.filter((f) => path === undefined || (sourcesOf(f.requirement).includes(source) && only.path(path).filters.includes(f.only) && !(f.except !== undefined && f.except.methods === undefined && f.except.tags === undefined && except.path(path).filters.includes(f.except))));
+        const problem = (text: string, path?: string, source?: OperationSource) => {
+          const fitting = mine.filter((f) => (source === undefined || sourcesOf(f.requirement).includes(source)) && (path === undefined || (only.path(path).filters.includes(f.only) && !(f.except !== undefined && f.except.methods === undefined && f.except.tags === undefined && except.path(path).filters.includes(f.except)))));
           const about = asking !== undefined ? [asking] : fitting.map((f) => f.requirement);
           // They could fit what wasn't looked at
           about.forEach(isUsed);
@@ -156,6 +158,7 @@ export function requireRule(requirements: readonly Requirement[], read: FormatPa
             isUsed(r);
             asking = r;
             if (no !== undefined && unwanted.filters.includes(no) && except.fits(no, method, tags)) continue;
+            if (operation.same !== undefined && !isNew(r, operation.same)) continue;
             const severity = severityOf(r);
             const report = ({ uri, pointer }: AttributePlace, who: string, what: string, name: string, isOptional = false) => {
               const message = `${who} needs the ${what} ${cut(name)}${isOptional ? " to be required, not optional" : ""}, as require.${r.name} says`;

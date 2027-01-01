@@ -418,5 +418,5 @@ export function entriesForApis({ access = [], require = [] }: Pick<ProjectConfig
 export function idleEntries(parts: readonly ProjectConfig[], rules: readonly Rule[], result: CheckResult): string[] {
   const others = new Set(result.apis.filter((a) => a.format === "graphql").map((a) => a.api));
   const apis = parts.flatMap((c) => c.apis.filter((a) => formatOf(a) !== "graphql" && !others.has(a.id)).map((a) => a.id));
-  return unusedRequirements(rules, apis).map((name) => `require.${name} in ${(parts[0]?.uri ?? "").replace(/^.*\//, "")} checks nothing: its only fits no operation`);
+  return unusedRequirements(rules, apis).map((name) => `require.${name} in ${(parts[0]?.uri ?? "").replace(/^.*\//, "")} checks nothing: no operation fits it`);
 }

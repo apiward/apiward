@@ -165,6 +165,34 @@ export function attributesOf(graph: ApiGraph, family: Family, visit: (operation:
     return wasOver ? undefined : result === "yes" || (isAny && result === "neither");
   };
 
+  const always = new WeakMap<object, Map<string, boolean>>();
+  /** Whether a schema requires a property. Also if nobody can say. */
+  const isAlwaysThere = (schema: Place | undefined, name: string): boolean => {
+    if (schema === undefined || !isObj(schema.value)) return false;
+    const before = always.get(schema.value) ?? new Map<string, boolean>();
+    always.set(schema.value, before);
+    const known = before.get(name);
+    if (known !== undefined) return known;
+    let most = MOST_FOR_ONE;
+    const ask = (at: Place | undefined, depth: number): boolean => {
+      if (at === undefined || --most < 0 || depth > DEEPEST) return true;
+      if (!isObj(at.value)) return false;
+      const { value } = at;
+      if (names(value["required"], name, (list) => Array.isArray(list) && list.includes(name)) || typeof value["$dynamicRef"] === "string") return true;
+      if (typeof value["$ref"] === "string" && ask(places.resolve(at.uri, value["$ref"], at.pointer), depth + 1)) return true;
+      const parts = (key: string) => {
+        const list = step(at, key);
+        if (!Array.isArray(list?.value)) return [];
+        most -= list.value.length;
+        return most < 0 ? [undefined] : list.value.map((_, i) => step(list, i));
+      };
+      return parts("allOf").some((p) => ask(p, depth + 1)) || ["oneOf", "anyOf"].some((key) => parts(key).length > 0 && parts(key).every((p) => ask(p, depth + 1)));
+    };
+    const result = ask(schema, 0);
+    before.set(name, result);
+    return result;
+  };
+
   const typeLists = new Map<unknown, boolean>();
   /** Swagger 2.0 has the media types at the operation, or for the whole API. Without any, it can be each form. */
   const canHaveNames = (operation: Place, key: "consumes" | "produces"): boolean => {
@@ -295,37 +323,43 @@ export function attributesOf(graph: ApiGraph, family: Family, visit: (operation:
     if (source === "webhooks" && family !== "3.1" && family !== "3.2") continue;
     // Operations of both can have callbacks
     if (!sources.has(source) && !sources.has("callbacks")) continue;
-    const isWanted = sources.has(source);
     const partly = new Set<string>();
     const map = places.at(places.root, source);
-    if (isWanted && isObj(map?.value)) {
+    if (isObj(map?.value)) {
       for (const path in map.value) {
         if ((source === "paths" && !path.startsWith("/")) || !isPartly(step(map, path))) continue;
         partly.add(path);
-        problem(unread[source], path, source);
+        if (sources.has(source)) problem(unread[source], path, source);
+        // It can have callbacks with any name
+        if (sources.has("callbacks")) problem(unread[source], undefined, "callbacks");
       }
     }
     for (const found of pathsIn(places, family, source)) all.push({ ...found, source, isPartly: partly.has(found.path) });
   }
   if (sources.has("callbacks") && family !== "2.0") addCallbacks();
-  /** Each once, also if thousands of operations share it. Callbacks can have callbacks, thousands deep. */
+  /** Each once for each of its names, also if thousands of operations share it. Callbacks can have callbacks, thousands deep. */
   function addCallbacks(): void {
     const known = new Map<Place, PathItem>();
     const done = new Set<unknown>();
+    const names = new Map<unknown, Set<string>>();
+    let count = 0;
     const isNew = (value: unknown) => typeof value === "object" && value !== null && !done.has(value) && done.add(value) !== undefined;
     for (const { operations } of all) { // `all` grows
       if (!isNew(operations)) continue; // thousands of paths can share very many
       for (const [, operation] of operations) {
-        if (all.length > MOST_OPERATIONS) return;
         const map = isNew(operation.value) ? places.at(operation, "callbacks") : undefined;
         if (!isObj(map?.value) || !isNew(map.value)) continue;
         for (const name in map.value) {
           const callback = places.at(map, name);
           if (callback === undefined) problem(unread.callbacks, name, "callbacks");
-          if (!isObj(callback?.value) || !isNew(callback.value)) continue;
+          if (!isObj(callback?.value)) continue;
+          const before = names.get(callback.value) ?? new Set<string>();
+          if (before.has(name)) continue;
+          names.set(callback.value, before.add(name));
           for (const url in callback.value) {
             const item = url.startsWith("x-") ? undefined : step(callback, url);
             if (item === undefined) continue;
+            if (++count > MOST_OPERATIONS) return problem("the API has too many callbacks, so some aren't looked at", undefined, "callbacks");
             const found = pathItemAt(places, item, family, known);
             const isPart = isPartly(item);
             if (isPart) problem(unread.callbacks, name, "callbacks");
@@ -364,6 +398,7 @@ export function attributesOf(graph: ApiGraph, family: Family, visit: (operation:
         path,
         // Callbacks have no place of their own in the description
         isShared: source !== "callbacks" && several.has(value),
+        ...(source === "callbacks" ? { same: value } : {}),
         uri: operation.uri,
         pointer: operation.pointer,
         tags: tagsOf(value["tags"]),
@@ -382,7 +417,8 @@ export function attributesOf(graph: ApiGraph, family: Family, visit: (operation:
           }
           if (isUnsure) return "required";
           const query = where === "query" ? all.find((p) => p.query !== undefined)?.query : undefined;
-          return query !== undefined && propertyOf(query, true)(name) ? "required" : "missing";
+          if (query === undefined || !propertyOf(query, true)(name)) return "missing";
+          return isObj(query.value) && query.value["required"] === true && formsOf(query).every(({ schema }) => isAlwaysThere(schema, name)) ? "required" : "optional";
         },
         request: () => requestOf(items, operation, isUnsure),
         statuses: () => (isObj(value["responses"]) ? Object.keys(value["responses"]) : []),
