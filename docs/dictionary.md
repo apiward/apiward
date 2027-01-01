@@ -206,6 +206,10 @@ allow:
 - **The fields of `Query`, `Mutation` and `Subscription`** aren't checked, as they are what an API can do, and not data. Their arguments are.
 - **Types:** `Int` is `integer`, `Float` is `number`, an enum is `string`, and a list is `array`. `ID` and your own scalars fit every type.
 
+### Try it
+
+[Open an example in the playground](https://apiward.github.io/apiward/playground/?sample=dictionary): two APIs with one dictionary. **Docs** there shows the meanings. The same files are in [the example](../examples/data-dictionary/README.md).
+
 ### Look a name up
 
 Before you add a field, ask what the dictionary has for it:
