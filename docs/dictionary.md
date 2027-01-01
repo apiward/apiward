@@ -103,6 +103,55 @@ A name that is registered is always fine, also if a pattern fits it. So if `cust
 
 **Patterns** are regular expressions, such as `^tmp` or `/^tmp/i`. An entry has one of `pattern`, `any` (one of them fits) and `all` (each of them fits), and can have `except` (none of them fits) and `in` (only [these places](#choose-the-places)). With `flags` and `passes` you test an entry: Apiward tells you if it doesn't report the first ones, or reports one of the others.
 
+### One dictionary for several APIs
+
+All APIs in `.apiward.yaml` use the same dictionary, so one file is enough:
+
+```yaml
+# .apiward.yaml
+dictionary:
+  file: dictionary.yaml
+apis:
+  orders:  { entry: apis/orders.yaml }
+  support: { entry: apis/support.yaml }
+```
+
+```yaml
+# dictionary.yaml
+terms:
+  customerId:
+    means: The customer in the CRM
+    schema: { type: string, format: uuid }
+    insteadOf: [custId]
+```
+
+`orders.yaml` has `customerId` as a `uuid`. `support.yaml` has it as a number, and also a `custId`, so `npx apiward check` says:
+
+```text
+apis/support.yaml
+  apis/support.yaml:14:9  error  customerId is integer here, and string (uuid) in the data dictionary  apiward/dictionary
+  apis/support.yaml:16:9  error  custId is called customerId in the data dictionary  apiward/dictionary
+
+✖ 2 errors in 2 APIs
+```
+
+**APIs in different repositories** can share it too. Keep the dictionary in a repository of its own, and publish it as an npm package, for example. Each project installs the package and names the file in it:
+
+```yaml
+# .apiward.yaml of each project
+dictionary:
+  file: node_modules/@acme/api-dictionary/dictionary.yaml
+```
+
+The version in `package.json` then says which dictionary counts, so a change to it breaks no build before the project updates. Any other way that puts the file on the disk works as well, such as a Git submodule. It has to be a file: Apiward doesn't fetch it from a web address.
+
+Add new names in the repository of the dictionary, not in the installed copy: the next install replaces that. To see what a project would add, let Apiward write to a copy:
+
+```bash
+cp node_modules/@acme/api-dictionary/dictionary.yaml new-names.yaml
+npx apiward dictionary write --output new-names.yaml
+```
+
 ### Choose the places
 
 A team can write headers, query parameters and properties in different ways, or want a dictionary for some of them only:
