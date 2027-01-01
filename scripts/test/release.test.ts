@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
-import { checkOptions, nextVersion, setVersion } from "../release.ts";
+import { checkOptions, deprecation, nextVersion, setVersion } from "../release.ts";
 
 describe("release script", () => {
   it("steps versions and accepts only higher explicit ones", () => {
@@ -12,6 +12,14 @@ describe("release script", () => {
     assert.equal(nextVersion("0.2.9", "1.0.0-rc.1"), "1.0.0-rc.1");
     assert.equal(nextVersion("1.0.0-rc.1", "1.0.0"), "1.0.0");
     for (const bad of ["0.2.9", "0.2.8", "0.2.9-rc.1", "v1", "latest"]) assert.throws(() => nextVersion("0.2.9", bad), bad);
+  });
+
+  it("says which versions are too old, as SECURITY.md has it", () => {
+    assert.match(deprecation("0.75.0") ?? "", /^npm deprecate "apiward@<0\.71\.0" "[^"]+"$/);
+    assert.match(deprecation("1.5.0") ?? "", /"apiward@<1\.1\.0"/);
+    // Nothing more is too old after a patch or a test version, and right after 1.0.0
+    for (const version of ["0.75.1", "0.76.0-rc.1", "0.4.0", "1.0.0", "1.4.0"]) assert.equal(deprecation(version), undefined, version);
+    assert.match(readFileSync(new URL("../../SECURITY.md", import.meta.url), "utf8"), /The 4 minor releases before it/);
   });
 
   it("updates manifests always, and the release line in documents only when it changes", () => {
