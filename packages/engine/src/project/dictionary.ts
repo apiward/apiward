@@ -34,9 +34,6 @@ interface RawTerm {
 
 const placesOf = (raw: RawPlace): readonly NamePlace[] => (raw === "parameter" ? PLACES.filter((place) => styleOf(place) === raw) : [raw]);
 
-/** Whether there is a place where both count. */
-const overlap = (a: Term, b: Term) => a.in === undefined || b.in === undefined || a.in.some((place) => b.in?.includes(place));
-
 let validator: CompiledSchema | undefined;
 
 /** Also checks what the file says about itself: that its patterns are valid, and do what its examples say. */
@@ -70,16 +67,21 @@ export function loadDictionary(text: string, uri: string): { readonly dictionary
     const types = schema === undefined ? undefined : [schema.type].flat().map((type) => (type === "string" && schema.format !== undefined ? `string (${schema.format})` : type));
     terms.set(name, { name, ...placesIn(list, ["terms", name]), ...(types !== undefined ? { types } : {}), insteadOf, extended });
   }
-  const others = new Map<string, Term[]>();
+  // Each name can only mean one thing in each place, and the case of a header doesn't matter
+  const taken = new Map<string, { readonly term: Term; readonly name: string }>();
+  const take = (name: string, term: Term, problem: (by: { readonly term: Term; readonly name: string }) => void) => {
+    for (const place of term.in ?? places) {
+      const key = `${place} ${place === "header" ? name.toLowerCase() : name}`;
+      const by = taken.get(key);
+      if (by !== undefined) return problem(by);
+      taken.set(key, { term, name });
+    }
+  };
+  for (const term of terms.values()) take(term.name, term, (by) => say(["terms", term.name], `it is the same header as ${by.name}: say with in where each of them counts`));
   for (const term of terms.values()) {
-    term.insteadOf.forEach((other, i) => {
-      const path = ["terms", term.name, "insteadOf", i];
-      const registered = terms.get(other);
-      const before = others.get(other)?.find((t) => overlap(t, term));
-      if (registered !== undefined && overlap(registered, term)) say(path, `${JSON.stringify(other)} is registered itself`);
-      else if (before !== undefined) say(path, `${JSON.stringify(other)} is already another name of ${before.name}`);
-      else others.set(other, [...(others.get(other) ?? []), term]);
-    });
+    term.insteadOf.forEach((other, i) =>
+      take(other, term, (by) => say(["terms", term.name, "insteadOf", i], by.name !== by.term.name ? `${JSON.stringify(other)} is already another name of ${by.term.name}` : by.name === other ? `${JSON.stringify(other)} is registered itself` : `${JSON.stringify(other)} is the same header as ${by.name}`)),
+    );
   }
 
   const matcher = (match: RawMatch, path: readonly (string | number)[]): Matcher | undefined => {

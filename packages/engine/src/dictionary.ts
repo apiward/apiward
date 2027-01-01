@@ -81,7 +81,9 @@ function checkerFor(place: NamePlace, dictionary: Dictionary, differing: Readonl
   const anyCase = (map: ReadonlyMap<string, Term>) => (place === "header" ? new Map([...map].map(([name, term]) => [name.toLowerCase(), term])) : undefined);
   const [termsAnyCase, othersAnyCase] = [anyCase(terms), anyCase(others)];
   const found = (severity: Setting, message: string): Finding | undefined => (severity === "off" ? undefined : { severity, message });
-  const spelled = new Map([...terms.keys()].map((name) => [plainName(name), name]));
+  // A header is written in another way than a property with the same words, so only names that are meant for headers say how
+  const isOfOwnStyle = place === "header" || place === "cookie";
+  const spelled = new Map([...terms.values()].filter((term) => !isOfOwnStyle || term.in !== undefined).map(({ name }) => [plainName(name), name]));
   const extendable = new Map([...terms.values()].filter((t) => t.extended !== "off").map((t) => [wordsOf(t.name).join(" "), t]));
   const longest = [...extendable.keys()].reduce((most, words) => Math.max(most, words.split(" ").length), 0);
   const bits = new Map([...terms.values()].flatMap((t) => (t.types === undefined ? [] : [[t.name, fittingBits(bitsOf(plainTypes(t.types)))] as const])));

@@ -362,5 +362,6 @@ terms:
     means: "Operations that the gateway publishes and the backend doesn't have"
     schema: { type: [array, integer] }
   Retry-After:
+    in: [header]
     means: "Seconds to wait before the next try"
     schema: { type: integer }

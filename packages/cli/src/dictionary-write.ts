@@ -51,7 +51,8 @@ export function writeDictionary(all: readonly ApiWithNames[], mayDiffer: Readonl
   const places = before?.dictionary.in ?? USUAL_PLACES;
   /** Where the check reports a name, which must go on. */
   const left = new Map<string, Set<NamePlace>>();
-  const has = new Set<string>();
+  /** Where the APIs have each name, whatever the file says about it. */
+  const has = new Map<string, Set<NamePlace>>();
   /** The case of a header doesn't matter, so the first one counts. */
   const headers = new Map<string, string>();
   const tooLong = new Set<string>();
@@ -61,8 +62,9 @@ export function writeDictionary(all: readonly ApiWithNames[], mayDiffer: Readonl
       const lower = found.name.toLowerCase();
       if (found.in === "header" && !headers.has(lower)) headers.set(lower, found.name);
       const value = found.in === "header" ? { ...found, name: headers.get(lower) ?? found.name } : found;
-      has.add(value.name);
-      const status = statusOf(value);
+      has.set(value.name, (has.get(value.name) ?? new Set()).add(value.in));
+      // Patterns do see the case
+      const status = statusOf(found);
       if (status === "reported") left.set(value.name, (left.get(value.name) ?? new Set()).add(value.in));
       if (value.name.length > LONGEST_NAME) tooLong.add(value.name);
       if (status !== "new" || value.name.length > LONGEST_NAME) continue;
@@ -91,15 +93,21 @@ export function writeDictionary(all: readonly ApiWithNames[], mayDiffer: Readonl
     for (const other of others) instead.set(other, (instead.get(other) ?? new Map()).set(style, first));
   }
 
-  // What is registered is fine wherever the dictionary says so, and a name can be right in some places only
+  // Without `in`, a name is fine everywhere and has the same type there, so that has to be right
+  const terms = [...(before?.dictionary.terms.values() ?? [])];
+  const otherNames = new Set(terms.flatMap((term) => term.insteadOf.map((other) => other.toLowerCase())));
+  const inAnyCase = new Map<string, Set<string>>();
+  for (const name of [...has.keys(), ...terms.map((term) => term.name)]) inAnyCase.set(name.toLowerCase(), (inAnyCase.get(name.toLowerCase()) ?? new Set()).add(name));
+  const isAmbiguous = (name: string) => places.includes("header") && (inAnyCase.get(name.toLowerCase())?.size ?? 0) > 1;
   const entries: Entry[] = [];
   const registered = new Set<string>();
   for (const [name, uses] of [...byName].sort(([a], [b]) => (a.toLowerCase() < b.toLowerCase() || (a.toLowerCase() === b.toLowerCase() && a < b) ? -1 : 1))) {
     const right = uses.filter(({ value }) => instead.get(name)?.has(styleOf(value.in)) !== true && left.get(name)?.has(value.in) !== true);
     if (right.length === 0) continue;
     registered.add(name);
-    const only = left.has(name) || instead.has(name) ? places.filter((place) => right.some((u) => u.value.in === place)) : undefined;
-    entries.push(entryOf(name, right, differing.has(plainName(name)), only));
+    const here = places.filter((place) => right.some((u) => u.value.in === place));
+    const isClear = has.get(name)?.size === here.length && !otherNames.has(name.toLowerCase()) && !isAmbiguous(name) && here.some((place) => USUAL_PLACES.includes(place));
+    entries.push(entryOf(name, right, differing.has(plainName(name)), isClear ? undefined : here));
   }
   const inPlaces = (name: string, where: Iterable<string>) => (registered.has(name) || before?.dictionary.terms.has(name) === true ? `${name} as ${[...where].join(" and ")}` : name);
   const result: Written = {

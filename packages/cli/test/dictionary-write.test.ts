@@ -100,6 +100,35 @@ describe("apiward dictionary write", () => {
     assert.match(from(["p"], "flag: [{ pattern: ^tmp, message: No }]\n").out, /^Nothing to add to names\.yaml\n· 1 name left out, as apiward check reports it: tmpId\n/);
   });
 
+  const header = (name: string, type = "string") => ({ name, in: "header", schema: { type } });
+  /** The check has nothing new to say about what was registered. */
+  const messages = (api: string) => {
+    write("places.yaml", `extends: []\ndictionary: { file: names.yaml }\napis:\n  p: { entry: ${api}.json }\n`);
+    return JSON.parse(run("check", "--config", "places.yaml", "--format", "json").out).issues.map((i: { message: string }) => i.message) as string[];
+  };
+
+  it("says where a name counts if it is something else in another place", () => {
+    api("p.json", { location: { type: "object" }, userId: text, userid: text, version: text }, [header("Location"), header("Version", "integer"), header("X-Id")]);
+    from(["p"], "in: [property, header]\n");
+    const all = terms(read("names.yaml"));
+    assert.deepEqual([all["location"].in, all["Location"].in, all["X-Id"].in, all["userId"].in, messages("p")], [["property"], ["header"], ["header"], ["property"], []]);
+    // Where nothing has to be registered, nothing new is reported
+    from(["p"], "in: [property, header]\nunregistered: { header: off }\n");
+    assert.deepEqual([terms(read("names.yaml"))["version"].in, messages("p")], [["property"], []]);
+    // Another name of something elsewhere
+    from(["p"], "in: [property, query]\nterms:\n  who: { in: [query], insteadOf: [userId] }\n");
+    assert.deepEqual([terms(read("names.yaml"))["userId"].in, messages("p")], [["property"], []]);
+    // A property can be there first
+    from(["p"], "in: [property, header]\nterms:\n  xId: {}\n");
+    assert.deepEqual(terms(read("names.yaml"))["X-Id"].in, ["header"]);
+  });
+
+  it("leaves a header out if a pattern reports one of its spellings", () => {
+    api("p.json", {}, [header("X-Tenant")]);
+    api("q.json", {}, [header("x-tenant")]);
+    assert.match(from(["p", "q"], "in: [header]\nflag: [{ pattern: ^x-, message: Write X- }]\n").out, /^Nothing to add to names\.yaml\n· 1 name left out, as apiward check reports it: X-Tenant\n/);
+  });
+
   it("follows the places that the file is for", () => {
     api("p.json", { id: text }, [{ name: "page", in: "query", schema: text }, { name: "X-Tenant", in: "header", schema: text }, { name: "x-tenant", in: "header", schema: text }, { name: "session", in: "cookie", schema: text }]);
     from(["p"], "in: [property, header]\n");

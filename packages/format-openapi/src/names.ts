@@ -13,8 +13,6 @@ const MOST_FOR_ONE = 500;
 const MOST_STEPS = 500_000;
 const TYPES: ReadonlySet<string> = new Set(["string", "number", "integer", "boolean", "object", "array", "null"]);
 const LONGEST_FORMAT = 50;
-/** From a header to the one that is meant. */
-const MOST_REFERENCES = 20;
 const PARAMETERS: Readonly<Record<string, NamePlace>> = { query: "query", path: "path", formData: "form", header: "header", cookie: "cookie" };
 /** OpenAPI 3 ignores these: other fields say what they have. */
 const SAID_ELSEWHERE: Readonly<Record<"request" | "answer", readonly string[]>> = { request: ["accept", "content-type", "authorization"], answer: ["content-type"] };
@@ -100,15 +98,19 @@ export function namesOf(graph: ApiGraph, family: Family, version: string): ApiNa
     const content = get(node, "content");
     return family === "2.0" ? node : (get(node, "schema") ?? (isObject(content) ? get(content.entries[0]?.value, "schema") : undefined));
   };
+  /** What a header is in the end. Many can lead to the same one, so each step is only taken once. */
+  const meant = new Map<Node, { readonly doc: Document; readonly node: Node }>();
   const referred = (doc: Document, node: Node): { readonly doc: Document; readonly node: Node } => {
+    const passed = new Set<Node>();
     let found = { doc, node };
-    for (let i = 0; i < MOST_REFERENCES; i++) {
+    while (!passed.has(found.node) && !meant.has(found.node)) {
+      passed.add(found.node);
       const ref = get(found.node, "$ref");
-      const to = isString(ref) ? graph.resolve(found.doc, ref.value, found.node) : undefined;
-      if (to === undefined) break;
-      found = to;
+      found = (isString(ref) ? graph.resolve(found.doc, ref.value, found.node) : undefined) ?? found;
     }
-    return found;
+    const last = meant.get(found.node) ?? found;
+    for (const one of passed) meant.set(one, last);
+    return last;
   };
 
   let lost: string | undefined;
@@ -125,12 +127,14 @@ export function namesOf(graph: ApiGraph, family: Family, version: string): ApiNa
       if (!isObject(node)) return;
       // Those of `patternProperties` are patterns
       if (type === "PropertyMap" && step.key === "properties") for (const e of node.entries) add(e.key, "property", start, { node: e.value, key: e.key, up: step }, e.value, e.value);
-      // Those of `components` are named for references, and not as they are sent
-      if (type === "HeaderMap" && !(step.up?.key === "components" && step.up.up?.up === undefined)) {
-        for (const e of node.entries) {
+      // Not from the map itself: it can also be that of `components`, where the names are for references
+      const headers = type === "Response" || type === "Encoding" ? get(node, "headers") : undefined;
+      if (isObject(headers)) {
+        const up = { node: headers, key: "headers", up: step };
+        for (const e of headers.entries) {
           if (family !== "2.0" && SAID_ELSEWHERE.answer.includes(e.key.toLowerCase())) continue;
           const header = referred(start.doc, e.value);
-          add(e.key, "header", start, { node: e.value, key: e.key, up: step }, schemaOf(header.node), header.node, header.doc);
+          add(e.key, "header", start, { node: e.value, key: e.key, up }, schemaOf(header.node), header.node, header.doc);
         }
       }
       if (type !== "Parameter") return;

@@ -108,6 +108,19 @@ flag:
     assert.deepEqual(all.map((i) => [i.location.pointer, i.message]), [["/paths/~1t/get/responses/200/headers/RateLimit", "RateLimit is integer here, and string in the data dictionary"]]);
   });
 
+  it("finds the headers of an answer, also if it shares them with components", async () => {
+    const shared = `components: { headers: &h { X-Bad: { schema: { type: string } } } }\nopenapi: 3.1.0\ninfo: { title: A, version: "1" }\npaths: { /t: { get: { responses: { "200": { description: OK, headers: *h } } } } }\n`;
+    const loaded = loadDictionary("in: [header]\n", "mem:///d.yaml");
+    const { issues: all } = await check([{ id: "a", entry: "mem:///a.yaml" }], { packs: [openapiPack], host: new MemoryHost({ "mem:///a.yaml": shared }), rules: [dictionaryRule(loaded.dictionary!, openapiPack.names)] });
+    assert.deepEqual(all.map((i) => i.message), ["X-Bad isn't in the data dictionary"]);
+  });
+
+  it("doesn't take a header for a wrong spelling of a property", async () => {
+    const header = api({}, [{ name: "Retry-After", in: "header", schema: text }]);
+    assert.deepEqual(await found("in: [property, header]\nterms: { retryAfter: {} }\n", header), ["error Retry-After isn't in the data dictionary"]);
+    assert.deepEqual(await found("in: [property, header]\nterms: { RetryAfter: { in: [header] } }\n", header), ["error Retry-After isn't in the data dictionary, which has RetryAfter"]);
+  });
+
   it("reads headers and forms of Swagger 2.0", async () => {
     const old = { swagger: "2.0", info: { title: "A", version: "1" }, paths: { "/t": { post: { parameters: [{ name: "file", in: "formData", type: "file" }, { name: "X-A", in: "header", type: "string" }], responses: { 200: { description: "OK", headers: { "X-B": { type: "integer" } } } } } } } };
     assert.deepEqual(await found("in: [form, header]\nterms: { X-A: { schema: { type: integer } }, X-B: { schema: { type: string } } }\n", old), ["error file isn't in the data dictionary", "error X-A is string here, and integer in the data dictionary", "error X-B is integer here, and string in the data dictionary"]);
@@ -129,6 +142,9 @@ flag:
     assert.deepEqual(errors("unregistered: { header: warn }\nterms: { a: { in: [query, cookie] } }\n"), ["unregistered.header: the dictionary isn't for header: add it to in, as in: [property, parameter, header]", "terms.a.in.1: the dictionary isn't for cookie: add it to in, as in: [property, parameter, cookie]"]);
     assert.deepEqual(errors("in: [property]\nflag: [{ pattern: a, in: [parameter], message: x }]\n"), ["flag.0.in.0: the dictionary isn't for parameter: add it to in at the top"]);
     assert.deepEqual(errors("in: [property, query]\nterms: { a: { in: [query], insteadOf: [b] }, b: { in: [property] }, c: { in: [property], insteadOf: [b] } }\n"), ['terms.c.insteadOf.0: "b" is registered itself']);
+    assert.deepEqual(errors("in: [header]\nterms: { X-Id: { insteadOf: [x-id] } }\n"), ['terms.X-Id.insteadOf.0: "x-id" is the same header as X-Id']);
+    assert.deepEqual(errors("in: [property, header]\nterms: { Status: {}, status: {} }\n"), ["terms.status: it is the same header as Status: say with in where each of them counts"]);
+    assert.deepEqual(errors("in: [property, header]\nterms: { Status: { in: [header] }, status: { in: [property] } }\n"), []);
     for (const wrong of ["unregistered: no-such\n", "unregistered: { query: loud }\n", "unregistered: { body: warn }\n", "in: [body]\n", "in: []\n"]) assert.equal(errors(wrong).length, 1, `${wrong}${errors(wrong).join("\n")}`);
     assert.match(errors("- a\n")[0] ?? "", /the dictionary must be a mapping/);
   });
