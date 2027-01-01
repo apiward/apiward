@@ -1,6 +1,7 @@
 /** Which files a project can lead to. Everywhere for a person on the command line, and only the project for an agent. */
 import { readlinkSync, realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
 
 /** Whether a path that `relative` gave is outside of the folder. */
 export const leavesFolder = (from: string): boolean => from === ".." || from.startsWith(`..${sep}`) || isAbsolute(from);
@@ -21,18 +22,32 @@ export const inProject = (path: string): boolean => roots === undefined || roots
 /** Whether a file with this path can be read, if there is one: links can lead out of the project. */
 export const canRead = (path: string): boolean => roots === undefined || (inProject(path) && inProject(realOf(path)));
 
-/** The same for rules: packs from npm can be installed in a folder above, which Node looks in too. */
+/** The same for rules: a pack from npm can be installed in a folder above, where it can be a link to another place. */
 export function canReadRules(path: string): boolean {
   if (canRead(path)) return true;
   const real = realOf(path);
   return (roots ?? []).some((root) => {
+    // Not in the project itself: whoever wrote that could link to anything
     for (let dir = root, above = dirname(root); above !== dir; dir = above, above = dirname(dir)) {
       const modules = join(above, "node_modules");
-      // With pnpm and workspaces, that folder can be a link itself
-      if (!leavesFolder(relative(modules, real)) || !leavesFolder(relative(realOf(modules), real))) return true;
+      const inModules = relative(modules, path);
+      if (leavesFolder(inModules)) continue;
+      const names = inModules.split(sep);
+      const installed = join(modules, ...names.slice(0, names[0]?.startsWith("@") === true ? 2 : 1));
+      return !leavesFolder(relative(realOf(installed), real));
     }
     return false;
   });
+}
+
+/** Whether what an address names can be read. One that isn't of a file is for others to report. */
+export function canReadUri(uri: string, can: (path: string) => boolean = canRead): boolean {
+  if (!isLimited() || !uri.startsWith("file:")) return true;
+  try {
+    return can(fileURLToPath(uri));
+  } catch {
+    return true;
+  }
 }
 
 /** Something in the project leads out of it. */
@@ -42,12 +57,12 @@ export class OutsideProject extends Error {
   }
 }
 
-/** Stops when a pattern finds files outside, without their names. */
-export function staysInside(pattern: string, dir: string, found: readonly string[], can: (path: string) => boolean = canRead): void {
+/** Stops when a pattern leads outside. Before it is used, and with what it found, because links can lead there too. */
+export function staysInside(pattern: string, dir: string, found: readonly string[] = [], can: (path: string) => boolean = canRead): void {
   if (!isLimited()) return;
   const start = pattern.split(/[*?[{]/, 1)[0] ?? "";
-  const folder = start === pattern ? pattern : dirname(`${start}x`);
-  if (!can(resolve(dir, folder)) || found.some((f) => !can(resolve(dir, f)))) throw new OutsideProject(`"${pattern}"`);
+  const leaves = /(?:^|[^\w.])\.\.(?:[^\w.]|$)/.test(pattern) || !can(resolve(dir, dirname(`${start}x`)));
+  if (leaves || found.some((f) => !can(resolve(dir, f)))) throw new OutsideProject(`"${pattern}"`);
 }
 
 /** Where a path leads, also if nothing is there: otherwise the answer would tell. */

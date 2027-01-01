@@ -80,7 +80,7 @@ describe("a description that an agent checks", () => {
     assert.match(check(`extends: [../other/node_modules/x/settings.yaml]\n${apis}`), /outside the project's folder/);
     assert.match(check(`extends: []\nrules:\n  acme/a: { module: ../other/node_modules/x/rule.js }\n${apis}`), /outside the project's folder/);
     write("project/b.graphql", "type Query { a: Int }\n");
-    for (const pattern of ["../*.yaml", `${dir}/*.yaml`, "../*.nothing", "up/*.yaml"]) {
+    for (const pattern of ["../*.yaml", `${dir}/*.yaml`, "../*.nothing", "{../x.yaml,x}", "*/../../x.yaml", "up/*.yaml"]) {
       if (pattern === "up/*.yaml") symlinkSync(dir, join(dir, "project/up"));
       const all = check(`apis:\n  a: { files: [b.graphql, "${pattern}"] }`);
       assert.match(all, /outside the project's folder/, pattern);
@@ -93,11 +93,28 @@ describe("a description that an agent checks", () => {
     write("node_modules/pack/apiward-pack.yaml", pack("pack"));
     assert.doesNotMatch(check(`extends: ["npm:pack@^1.0.0"]\n${apis}`), /outside/);
 
+    // In a workspace, it is a link to the folder of another package
+    mkdirSync(join(dir, "packages/own"), { recursive: true });
+    symlinkSync(join(dir, "packages/own"), join(dir, "node_modules/own"));
+    write("packages/own/package.json", { name: "own", version: "1.0.0" });
+    write("packages/own/apiward-pack.yaml", pack("own"));
+    const own = `extends: ["npm:own@^1.0.0"]\n${apis}`;
+    assert.doesNotMatch(check(own), /outside/);
+    symlinkSync(join(dir, "secret.yaml"), join(dir, "project/apiward.lock"));
+    assert.match(check(own), /apiward\.lock is outside the project's folder/);
+
     rmSync(join(dir, "project/.apiward.yaml"));
     symlinkSync(join(dir, "secret.yaml"), join(dir, "project/.apiward.yaml"));
     const all = asTool(join(dir, "project"), "check");
     assert.match(all, /outside the project's folder/);
     assert.doesNotMatch(all, new RegExp(SECRET));
+  });
+
+  it("leaves addresses that aren't files to others, also on the command line", () => {
+    const { dir, write, run } = folder();
+    write("a.yaml", api("#/info"));
+    write(".apiward.yaml", 'extends: []\nrules:\n  acme/a: { module: "https://example.com/rule.js" }\napis:\n  a: { entry: a.yaml }\n');
+    for (const all of [run("check").all, asTool(dir, "check")]) assert.doesNotMatch(all, /internal error/);
   });
 
   it("can use what is next to a config above, and a person can use everything", () => {
@@ -181,6 +198,25 @@ describe("a description that an agent checks", () => {
       });
       assert.doesNotMatch(all, /internal error|outside/);
       assert.match(all, /No breaking changes/);
+    });
+
+    it("a file that could be next to it is only a guess", () => {
+      const own = (path: string) => `openapi: 3.2.0\n$self: https://example.com/apis/v1/a.yaml\n${api("https://example.com/apis/common/x.yaml#/a").replace("openapi: 3.1.0\n", "").replace("/a:", `${path}:`)}`;
+      const all = compared(({ write, git }) => {
+        write("project/a.yaml", own("/a"));
+        git("add", ".");
+      });
+      assert.doesNotMatch(all, /outside|internal error/);
+    });
+
+    it("patterns lead nowhere either", () => {
+      const files = compared(({ write, git }) => {
+        write("shared/x.graphql", "type Query { a: Int }\n");
+        write("project/.apiward.yaml", 'apis:\n  a: { files: ["../shared/*.graphql"] }\n');
+        git("add", ".");
+      });
+      assert.match(files, /"\.\.\/shared\/\*\.graphql" is outside the project's folder/);
+      assert.doesNotMatch(files, /x\.graphql/);
     });
 
     it("a config that was outside can't tell which APIs are gone", () => {

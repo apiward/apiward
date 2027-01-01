@@ -68,6 +68,7 @@ const DISK: PackFiles = {
   read: readFile,
   glob: async (patterns, dir) => {
     const found = await Promise.all(patterns.map(async (pattern) => {
+      staysInside(pattern, dir, [], canReadRules);
       const files = await globAsync(pattern, { cwd: dir });
       staysInside(pattern, dir, files, canReadRules);
       return files;
@@ -315,9 +316,10 @@ export async function checkLock(config: ProjectConfig, set: Pick<PackSet, "packs
     await write();
     return { errors: [], wrote: true };
   }
+  const text = readFile(path) ?? "";
   let lock: LockFile;
   try {
-    lock = JSON.parse(readFile(path) ?? "") as LockFile;
+    lock = JSON.parse(text) as LockFile;
   } catch {
     return { errors: [{ uri, pointer: "", message: `${LOCK_FILE} is not valid JSON; run "apiward lock" to recreate it` }], wrote: false };
   }

@@ -290,6 +290,7 @@ export async function expandGlobs(rootUri: string, patterns: readonly string[]):
   const cwd = fileURLToPath(rootUri);
   const files = await Promise.all(
     patterns.map((pattern) => {
+      staysInside(pattern, cwd);
       const skips = skipsFor(cwd, pattern);
       const named = new Set(startOf(pattern).split("/"));
       // It is also asked for names without their folder. Those only save time, and the paths decide

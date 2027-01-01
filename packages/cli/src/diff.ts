@@ -31,7 +31,7 @@ import { diffConsumers } from "./consumers.ts";
 import { GitFiles } from "./git-files.ts";
 import { noSuchApi, expandGlobs, skipsFor } from "./project.ts";
 import { program } from "./programs.ts";
-import { inProject, isLimited, OutsideProject } from "./only-in.ts";
+import { canReadUri, inProject, isLimited, OutsideProject, staysInside } from "./only-in.ts";
 import { outside } from "./node-host.ts";
 
 const execFileAsync = promisify(execFile);
@@ -150,6 +150,7 @@ export class GitRevisionHost implements Host {
       .split("\0")
       .filter(Boolean);
     // `./schema/*.graphql` and absolute patterns, as paths from the root
+    for (const pattern of patterns) staysInside(pattern, root);
     const wanted = patterns.map((pattern) => ({ pattern: relative(root, resolve(root, pattern)).split(sep).join("/"), skips: every ? () => false : skipsFor(root, pattern) }));
     const out: string[] = [];
     for (const f of all) {
@@ -246,7 +247,8 @@ export async function loadAtBase(pack: FormatPack, base: GitRevisionHost, head: 
   };
   const graph = await loadGraph(pack, noting, entry, files);
   const named = (uri: string) => (uri.startsWith(root) ? uri.slice(root.length) : fileURLToPath(uri));
-  const [first] = refused;
+  // Not one that was only a guess, which the graph says nothing about
+  const first = [...refused].find((uri) => graph.diagnostics.some((d) => d.uri === uri && d.ruleId.endsWith("/file-unreadable")));
   if (first !== undefined) return { graph, lost: `${named(first)} ${NOT_OURS}` };
   for (const uri of missing) {
     const why = base.unknownAt(uri);
@@ -432,7 +434,7 @@ function sameSource(a: ApiConfig, b: ApiConfig): boolean {
 
 async function unreadable(host: Host, api: ApiConfig): Promise<string> {
   if (api.entry === undefined) return "no files match its `files` patterns, or they are not a recognized API description";
-  if (api.entry.startsWith("file:") && !inProject(fileURLToPath(api.entry))) return `its entry file ${NOT_OURS}`;
+  if (!canReadUri(api.entry)) return `its entry file ${NOT_OURS}`;
   return (await exists(host, api.entry)) ? "not a recognized API description" : "its entry file can't be read; if the API is gone, remove it from the config";
 }
 
