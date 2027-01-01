@@ -70,12 +70,19 @@ export function loadDictionary(text: string, uri: string): { readonly dictionary
   // Each name can only mean one thing in each place, and the case of a header doesn't matter
   const taken = new Map<string, { readonly term: Term; readonly name: string }>();
   const take = (name: string, term: Term, problem: (by: { readonly term: Term; readonly name: string }) => void) => {
+    let own: { readonly term: Term; readonly name: string } | undefined;
+    let isOfUse = false;
     for (const place of term.in ?? places) {
       const key = `${place} ${place === "header" ? name.toLowerCase() : name}`;
       const by = taken.get(key);
-      if (by !== undefined) return problem(by);
+      if (by !== undefined && by.term !== term) return problem(by);
+      own ??= by;
+      if (by !== undefined) continue;
       taken.set(key, { term, name });
+      isOfUse = true;
     }
+    // Another case of a term says nothing for headers, but it can for properties
+    if (!isOfUse && own !== undefined) problem(own);
   };
   for (const term of terms.values()) take(term.name, term, (by) => say(["terms", term.name], `it is the same header as ${by.name}: say with in where each of them counts`));
   for (const term of terms.values()) {

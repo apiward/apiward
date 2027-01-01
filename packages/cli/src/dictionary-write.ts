@@ -90,7 +90,12 @@ export function writeDictionary(all: readonly ApiWithNames[], mayDiffer: Readonl
     const [style, plain] = [key.slice(0, key.indexOf(" ")), key.slice(key.indexOf(" ") + 1)];
     const [first, ...others] = [...found].sort(([a, x], [b, y]) => y.size - x.size || (a < b ? -1 : 1)).map(([name]) => name);
     if (first === undefined || families.size === 1 || differing.has(plain)) continue;
-    for (const other of others) instead.set(other, (instead.get(other) ?? new Map()).set(style, first));
+    for (const other of others) {
+      for (const place of has.get(other) ?? []) {
+        // The check can report the usual spelling here
+        if (styleOf(place) === style && left.get(first)?.has(place) !== true) instead.set(other, (instead.get(other) ?? new Map()).set(place, first));
+      }
+    }
   }
 
   // Without `in`, a name is fine everywhere and has the same type there, so that has to be right
@@ -102,7 +107,7 @@ export function writeDictionary(all: readonly ApiWithNames[], mayDiffer: Readonl
   const entries: Entry[] = [];
   const registered = new Set<string>();
   for (const [name, uses] of [...byName].sort(([a], [b]) => (a.toLowerCase() < b.toLowerCase() || (a.toLowerCase() === b.toLowerCase() && a < b) ? -1 : 1))) {
-    const right = uses.filter(({ value }) => instead.get(name)?.has(styleOf(value.in)) !== true && left.get(name)?.has(value.in) !== true);
+    const right = uses.filter(({ value }) => instead.get(name)?.has(value.in) !== true && left.get(name)?.has(value.in) !== true);
     if (right.length === 0) continue;
     registered.add(name);
     const here = places.filter((place) => right.some((u) => u.value.in === place));

@@ -119,6 +119,8 @@ flag:
     const header = api({}, [{ name: "Retry-After", in: "header", schema: text }]);
     assert.deepEqual(await found("in: [property, header]\nterms: { retryAfter: {} }\n", header), ["error Retry-After isn't in the data dictionary"]);
     assert.deepEqual(await found("in: [property, header]\nterms: { RetryAfter: { in: [header] } }\n", header), ["error Retry-After isn't in the data dictionary, which has RetryAfter"]);
+    const extended = api({ oldRetryAfter: text }, [{ name: "X-Retry-After", in: "header", schema: text }]);
+    assert.deepEqual(await found("in: [property, header]\nunregistered: off\nterms: { retryAfter: { extended: error } }\n", extended), ["error oldRetryAfter adds to retryAfter, which is in the data dictionary; use that, or register the longer name"]);
   });
 
   it("reads headers and forms of Swagger 2.0", async () => {
@@ -143,6 +145,8 @@ flag:
     assert.deepEqual(errors("in: [property]\nflag: [{ pattern: a, in: [parameter], message: x }]\n"), ["flag.0.in.0: the dictionary isn't for parameter: add it to in at the top"]);
     assert.deepEqual(errors("in: [property, query]\nterms: { a: { in: [query], insteadOf: [b] }, b: { in: [property] }, c: { in: [property], insteadOf: [b] } }\n"), ['terms.c.insteadOf.0: "b" is registered itself']);
     assert.deepEqual(errors("in: [header]\nterms: { X-Id: { insteadOf: [x-id] } }\n"), ['terms.X-Id.insteadOf.0: "x-id" is the same header as X-Id']);
+    assert.deepEqual(errors("in: [property, header]\nterms: { customerId: { insteadOf: [customerID, custID, custId] } }\n"), []);
+    assert.deepEqual(errors("terms: { a: { insteadOf: [b, b] } }\n"), ['terms.a.insteadOf.1: "b" is already another name of a']);
     assert.deepEqual(errors("in: [property, header]\nterms: { Status: {}, status: {} }\n"), ["terms.status: it is the same header as Status: say with in where each of them counts"]);
     assert.deepEqual(errors("in: [property, header]\nterms: { Status: { in: [header] }, status: { in: [property] } }\n"), []);
     for (const wrong of ["unregistered: no-such\n", "unregistered: { query: loud }\n", "unregistered: { body: warn }\n", "in: [body]\n", "in: []\n"]) assert.equal(errors(wrong).length, 1, `${wrong}${errors(wrong).join("\n")}`);

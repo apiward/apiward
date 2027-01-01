@@ -123,6 +123,18 @@ describe("apiward dictionary write", () => {
     assert.deepEqual(terms(read("names.yaml"))["X-Id"].in, ["header"]);
   });
 
+  it("only recommends a spelling where the file allows it, and only names what the check reports", () => {
+    const at = (name: string, place: string) => ({ name, in: place, required: true, schema: text });
+    api("p.json", {}, [at("user_id", "path"), at("user_id", "query")]);
+    api("q.json", {}, [at("user_id", "path")]);
+    api("r.json", {}, [at("userId", "query")]);
+    from(["p", "q", "r"], "in: [query, path]\nflag: [{ pattern: _, in: [query], message: No }]\n");
+    const all = terms(read("names.yaml"));
+    assert.deepEqual([all["user_id"].in, all["userId"].in], [["path"], undefined]);
+    const off = "in: [property, query, path]\nunregistered: { query: off, path: off }\nterms:\n  userId: { in: [property] }\n  user_ID: {}\n";
+    assert.match(from(["p", "r"], off).out, /^names\.yaml has all names already\n(?!·.*left out)/);
+  });
+
   it("leaves a header out if a pattern reports one of its spellings", () => {
     api("p.json", {}, [header("X-Tenant")]);
     api("q.json", {}, [header("x-tenant")]);

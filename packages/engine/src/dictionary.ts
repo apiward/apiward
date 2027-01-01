@@ -51,6 +51,8 @@ interface Finding {
   readonly severity: Severity;
   /** Nothing is known about the name, also not in another spelling, unless that is allowed. */
   readonly isNew?: boolean;
+  /** Only as the dictionary doesn't have it here. */
+  readonly isUnregistered?: boolean;
   /** The name is right, and only its type isn't. */
   readonly isRegistered?: boolean;
 }
@@ -83,8 +85,9 @@ function checkerFor(place: NamePlace, dictionary: Dictionary, differing: Readonl
   const found = (severity: Setting, message: string): Finding | undefined => (severity === "off" ? undefined : { severity, message });
   // A header is written in another way than a property with the same words, so only names that are meant for headers say how
   const isOfOwnStyle = place === "header" || place === "cookie";
-  const spelled = new Map([...terms.values()].filter((term) => !isOfOwnStyle || term.in !== undefined).map(({ name }) => [plainName(name), name]));
-  const extendable = new Map([...terms.values()].filter((t) => t.extended !== "off").map((t) => [wordsOf(t.name).join(" "), t]));
+  const examples = [...terms.values()].filter((term) => !isOfOwnStyle || term.in !== undefined);
+  const spelled = new Map(examples.map(({ name }) => [plainName(name), name]));
+  const extendable = new Map(examples.filter((t) => t.extended !== "off").map((t) => [wordsOf(t.name).join(" "), t]));
   const longest = [...extendable.keys()].reduce((most, words) => Math.max(most, words.split(" ").length), 0);
   const bits = new Map([...terms.values()].flatMap((t) => (t.types === undefined ? [] : [[t.name, fittingBits(bitsOf(plainTypes(t.types)))] as const])));
   /** The longest term that is in a longer name. */
@@ -117,9 +120,9 @@ function checkerFor(place: NamePlace, dictionary: Dictionary, differing: Readonl
     if (extended !== undefined) return found(extended.extended, `${shown} adds to ${extended.name}, which is in the data dictionary; use that, or register the longer name`);
     if (unregistered === "off" || allow.some((a) => a.fits(name, steps))) return undefined;
     const elsewhere = dictionary.terms.get(name)?.in;
-    if (elsewhere !== undefined) return { severity: unregistered, message: `${shown} is in the data dictionary for ${elsewhere.join(" and ")}, but not for ${place}` };
+    if (elsewhere !== undefined) return { severity: unregistered, isUnregistered: true, message: `${shown} is in the data dictionary for ${elsewhere.join(" and ")}, but not for ${place}` };
     const near = spelled.get(plainName(name));
-    return { severity: unregistered, message: `${shown} isn't in the data dictionary${near !== undefined ? `, which has ${near}` : ""}`, isNew: near === undefined || differing.has(plainName(name)) };
+    return { severity: unregistered, isUnregistered: true, message: `${shown} isn't in the data dictionary${near !== undefined ? `, which has ${near}` : ""}`, isNew: near === undefined || differing.has(plainName(name)) };
   };
 }
 
@@ -130,7 +133,7 @@ export function statusIn(dictionary: Dictionary, mayDiffer?: MayDiffer): (value:
   const check = checker({ ...dictionary, unregistered: everywhere("error") }, mayDiffer);
   return (value) => {
     const found = check(value);
-    if (found?.isNew === true && isOff(value.in)) return "fine";
+    if (found?.isUnregistered === true && isOff(value.in)) return "fine";
     return found === undefined || found.isRegistered === true ? "fine" : found.isNew === true ? "new" : "reported";
   };
 }
