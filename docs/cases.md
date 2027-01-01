@@ -129,4 +129,5 @@ The mock has whatever it is asked for, so only the cases with an ID that doesn't
 - Read-only fields aren't sent. Long bodies only have what is required and the field that is tested.
 - Limits that belong together aren't tried together, such as the largest number of the largest items.
 - In `oneOf` and `anyOf`, only one variant is used.
+- An API with more than 1,000,000 operations has no cases.
 - GraphQL has no such cases.

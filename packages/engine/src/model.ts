@@ -219,3 +219,6 @@ export function positionAt(doc: Document, offset: number): Position {
   }
   return { line: lo + 1, column: offset - (starts[lo] ?? 0) + 1 };
 }
+
+/** Thrown by `mock`, `cases`, `traffic` and `docs` of a pack for an API that no computer could hold. The message is for people. */
+export class ApiTooLarge extends Error {}

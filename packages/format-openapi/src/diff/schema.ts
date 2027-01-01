@@ -38,6 +38,8 @@ const MAX_LAYERS = 2000;
 /** So many parts a schema may have on average, and so many more all schemas together: thousands can share a long chain. */
 const USUAL_LAYERS = 64;
 const SPARE_LAYERS = 2_000_000;
+/** So many calls of `hasChanges` inside each other are usual. */
+const USUAL_NESTING = 10;
 /** Pairs of schemas to look at. To match variants and `allOf` members, each can be compared with every other one.
  * More for a large description: Microsoft Graph (26 MB) needs 300,000. */
 const MIN_STEPS = 400_000;
@@ -225,8 +227,30 @@ function withoutNull(loc: Located): { readonly rest: Located; readonly value: Lo
   return { rest: { ...loc, node: rest }, value: value === undefined || list?.kind !== "array" ? undefined : child(loc, [keyword, value], list.items[value] as Node) };
 }
 
+/** A part of a schema, and those that it leads to. */
+interface Links {
+  readonly own: Located;
+  readonly next: readonly Located[];
+}
+
+function linksOf(graph: ApiGraph, loc: Located): Links {
+  const next: Located[] = [];
+  const orNull = withoutNull(loc);
+  if (orNull?.value !== undefined) next.push(orNull.value);
+  const own: Located = orNull?.rest ?? loc;
+  const ref = refOf(own.node);
+  const target = ref === undefined ? undefined : graph.resolve(own.doc, ref, own.node);
+  if (target !== undefined) next.push(target);
+  const dynamic = dynamicOf(graph, own);
+  if (dynamic?.several === false) next.push(...dynamic.targets);
+  const allOf = get(own.node, "allOf");
+  if (allOf?.kind === "array") allOf.items.forEach((item, i) => next.push(child(own, ["allOf", i], item)));
+  return { own, next };
+}
+
 /** The parts of a schema, in the order in which they are written. */
 function layersOf(graph: ApiGraph, start: Located): Located[] {
+  const { links } = stateOf(graph);
   const out: Located[] = [];
   const seen = new Set<Node>();
   const left = [start];
@@ -238,17 +262,10 @@ function layersOf(graph: ApiGraph, start: Located): Located[] {
     if (parts !== undefined) next.push(...parts);
     else {
       if (out.length === MAX_LAYERS) throw new DiffProblem(`the schema at ${start.doc.uri.split("/").pop()}#${encodePointer(start.pointer)} has more than ${MAX_LAYERS} parts (allOf and $ref), which is too many to compare`);
-      const orNull = withoutNull(loc);
-      if (orNull?.value !== undefined) next.push(orNull.value);
-      const own: Located = orNull?.rest ?? loc;
-      out.push(own);
-      const ref = refOf(own.node);
-      const target = ref === undefined ? undefined : graph.resolve(own.doc, ref, own.node);
-      if (target !== undefined) next.push(target);
-      const dynamic = dynamicOf(graph, own);
-      if (dynamic?.several === false) next.push(...dynamic.targets);
-      const allOf = get(own.node, "allOf");
-      if (allOf?.kind === "array") allOf.items.forEach((item, i) => next.push(child(own, ["allOf", i], item)));
+      let known = links.get(loc.node);
+      if (known === undefined) links.set(loc.node, (known = linksOf(graph, loc)));
+      out.push(known.own);
+      next.push(...known.next);
     }
     for (const n of next.reverse()) left.push(n);
   }
@@ -291,6 +308,10 @@ function hasInfinite(node: Node): boolean {
 interface State {
   readonly views: WeakMap<Node, View>;
   readonly nullable: WeakMap<Node, { readonly value: boolean | undefined }>;
+  /** Hundreds of schemas can have the same parts. */
+  readonly links: WeakMap<Node, Links>;
+  readonly nullParts: WeakMap<Node, NullParts>;
+  readonly lost: WeakMap<Node, NonNullable<View["lost"]> | null>;
   spareParts: number;
   /** The version it is compared with. */
   other?: ApiGraph;
@@ -301,7 +322,7 @@ const states = new WeakMap<ApiGraph, State>();
 
 function stateOf(graph: ApiGraph): State {
   let state = states.get(graph);
-  if (state === undefined) states.set(graph, (state = { views: new WeakMap(), nullable: new WeakMap(), spareParts: SPARE_LAYERS, dynamic: false }));
+  if (state === undefined) states.set(graph, (state = { views: new WeakMap(), links: new WeakMap(), nullParts: new WeakMap(), lost: new WeakMap(), nullable: new WeakMap(), spareParts: SPARE_LAYERS, dynamic: false }));
   return state;
 }
 
@@ -351,7 +372,12 @@ function makeView(graph: ApiGraph, loc: Located): View {
     if (req?.kind === "array") for (const r of req.items) if (r.kind === "scalar" && typeof r.value === "string") required.add(r.value);
   }
   let lost: View["lost"];
-  for (const l of layers) lost ??= lostRef(graph, l);
+  const { lost: lostOnes } = stateOf(graph);
+  for (const l of layers) {
+    let own = lostOnes.get(l.node);
+    if (own === undefined) lostOnes.set(l.node, (own = lostRef(graph, l) ?? null));
+    lost ??= own ?? undefined;
+  }
   return { layers, setting, properties, more, required, nullable: allowsNull(graph, loc) === true, lost };
 }
 
@@ -367,11 +393,13 @@ const saysNullable = (node: Node) => says(node, "nullable") || says(node, "x-nul
  * Otherwise all parts have to allow null.
  */
 function allowsNull(graph: ApiGraph, start: Located): boolean | undefined {
-  const known = stateOf(graph).nullable;
+  const { nullable: known, nullParts } = stateOf(graph);
   /** What this call found. In a circle it can depend on where the call started, so only the rest is kept for others. */
   const found = new Map<Node, boolean | undefined>();
   const open = new Set<Node>();
   const frames: NullFrame[] = [];
+  /** So many of the frames, from the first one, are in a circle. */
+  let circular = 0;
   const answer = (value: boolean | undefined) => frames.at(-1)?.answers.push(value);
   let result: boolean | undefined;
   const look = (loc: Located) => {
@@ -379,11 +407,13 @@ function allowsNull(graph: ApiGraph, start: Located): boolean | undefined {
     const earlier = known.get(node);
     if (earlier !== undefined) return void answer(earlier.value);
     if (found.has(node) || open.has(node)) {
-      for (const f of frames) f.circular = true;
+      circular = frames.length;
       return void answer(found.get(node));
     }
     open.add(node);
-    frames.push({ node, ...nullParts(graph, loc), answers: [], circular: false });
+    let parts = nullParts.get(node);
+    if (parts === undefined) nullParts.set(node, (parts = nullPartsOf(graph, loc)));
+    frames.push({ node, ...parts, answers: [] });
   };
   look(start);
   if (frames.length === 0) return known.get(start.node)?.value;
@@ -398,7 +428,8 @@ function allowsNull(graph: ApiGraph, start: Located): boolean | undefined {
     result = f.eitherOr ? f.answers[0] !== true : f.answers.includes(false) ? false : f.answers.includes(true) ? true : f.own;
     open.delete(f.node);
     found.set(f.node, result);
-    if (!f.circular) known.set(f.node, { value: result });
+    if (frames.length >= circular) known.set(f.node, { value: result });
+    else circular = frames.length;
     answer(result);
   }
   return result;
@@ -414,11 +445,10 @@ interface NullParts {
 interface NullFrame extends NullParts {
   readonly node: Node;
   readonly answers: (boolean | undefined)[];
-  circular: boolean;
 }
 
 /** What a schema says about null itself, and the parts that have a say as well. */
-function nullParts(graph: ApiGraph, loc: Located): NullParts {
+function nullPartsOf(graph: ApiGraph, loc: Located): NullParts {
   const { node } = loc;
   const only = (own: boolean | undefined): NullParts => ({ own, parts: [] });
   if (node.kind !== "object") return only(undefined);
@@ -944,8 +974,95 @@ export class SchemaDiffer {
     return family.get(parent.node) ?? [];
   }
 
+  private readonly alike = new PairMemo<boolean>();
+  /** Nodes to read for it. Without it, comparing takes longer or is refused. */
+  private spareAlike = 2_000_000;
+  /** How many calls of `hasChanges` are waiting for the answer of another one. */
+  private asked = 0;
+
+  /**
+   * Whether two schemas are written the same way, with everything that they lead to. Then nothing below them changed,
+   * and that is known without comparing what each of them means. False if it isn't sure.
+   */
+  private isAlike(b0: Located, a0: Located): boolean {
+    const passed: (readonly [Node, Node])[] = [];
+    const seen = new PairGuard();
+    const left: (readonly [Located, Located])[] = [[b0, a0]];
+    const differs = () => {
+      this.alike.set(b0.node, a0.node, "", false);
+      return false;
+    };
+    for (let next = left.pop(); next !== undefined; next = left.pop()) {
+      const [b, a] = next;
+      const known = this.alike.get(b.node, a.node);
+      if (known === true || !seen.enter(b.node, a.node, "")) continue;
+      if (known === false || digest(b.node) !== digest(a.node) || !this.isSameText(b.node, a.node)) return differs();
+      const [from, to] = [this.targetsOf(this.before, b), this.targetsOf(this.after, a)];
+      if (from === undefined || to === undefined) return differs();
+      for (const [ref, x] of from) {
+        const y = to.get(ref);
+        if ((x === undefined) !== (y === undefined)) return differs();
+        if (x !== undefined && y !== undefined) left.push([x, y]);
+      }
+      passed.push([b.node, a.node]);
+    }
+    for (const [b, a] of passed) this.alike.set(b, a, "", true);
+    return true;
+  }
+
+  /** Two schemas can be made to have the same digest. With keys in another order the answer is no, as it isn't needed for those. */
+  private isSameText(b0: Node, a0: Node): boolean {
+    const left: [Node, Node][] = [[b0, a0]];
+    for (let next = left.pop(); next !== undefined; next = left.pop()) {
+      const [b, a] = next;
+      if (--this.spareAlike < 0) return false;
+      if (b.kind === "scalar" || a.kind === "scalar") {
+        if (b.kind !== a.kind || toValue(b) !== toValue(a)) return false;
+      } else if (b.kind === "array" && a.kind === "array") {
+        if (b.items.length !== a.items.length) return false;
+        for (const [i, item] of b.items.entries()) left.push([item, a.items[i] as Node]);
+      } else if (b.kind === "object" && a.kind === "object") {
+        if (b.entries.length !== a.entries.length) return false;
+        for (const [i, e] of b.entries.entries()) {
+          const other = a.entries[i];
+          if (other?.key !== e.key) return false;
+          left.push([e.value, other.value]);
+        }
+      } else return false;
+    }
+    return true;
+  }
+
+  /** What the references in a schema lead to, by their text. Undefined if that isn't all that counts, or takes too long. */
+  private targetsOf(graph: ApiGraph, start: Located): ReadonlyMap<string, Located | undefined> | undefined {
+    if (combined.has(start.node)) return undefined;
+    const out = new Map<string, Located | undefined>();
+    const left: Node[] = [start.node];
+    for (let node = left.pop(); node !== undefined; node = left.pop()) {
+      if (--this.spareAlike < 0) return undefined;
+      if (node.kind === "array") for (const item of node.items) left.push(item);
+      if (node.kind !== "object") continue;
+      const ref = refOf(node);
+      if (ref !== undefined && !out.has(ref)) out.set(ref, graph.resolve(start.doc, ref, node));
+      for (const e of node.entries) {
+        if (MEANS_MORE.has(e.key)) return undefined;
+        left.push(e.value);
+      }
+    }
+    return out;
+  }
+
   /** True if anything below this pair changed. */
   hasChanges(b0: Located, a0: Located, dir: Dir, ignore?: ReadonlySet<string>): boolean {
+    // It costs a little, and is only needed where one question leads to the next
+    if (this.asked >= USUAL_NESTING && this.isAlike(b0, a0)) return false;
+    this.asked++;
+    const changed = this.findsChanges(b0, a0, dir, ignore);
+    this.asked--;
+    return changed;
+  }
+
+  private findsChanges(b0: Located, a0: Located, dir: Dir, ignore: ReadonlySet<string> | undefined): boolean {
     const items: Item[] = [{ b: b0, a: a0, from: undefined, everywhere: ignore }];
     const same: { readonly r: PairResult; readonly known: Verdicts }[] = [];
     const seen = new PairGuard();
@@ -1756,6 +1873,9 @@ export class SchemaDiffer {
     }
   }
 }
+
+/** With one of these, the same text can mean something else. */
+const MEANS_MORE: ReadonlySet<string> = new Set(["$dynamicRef", "$id", "id", "discriminator"]);
 
 const digests = new WeakMap<Node, string>();
 

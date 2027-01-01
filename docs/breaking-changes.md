@@ -231,3 +231,11 @@ Or compare two files with `npx apiward diff old.yaml new.yaml`. Links and submod
 ## Very large schemas
 
 A schema can have up to 2,000 parts: its `allOf` members and what they refer to, all together. When there are more, or when very many schemas share such parts or have to be compared each with each other, `diff` doesn't report changes for that API. It says which limit was reached and ends with exit code 3, so that a change is never missed without a word. If you get there, split the schema up, or replace long `allOf` lists with `properties`.
+
+The same goes for very large APIs, far beyond real ones:
+
+| Message | What to do |
+|---|---|
+| `the operations have too many … in common to compare them all` | Thousands of operations share an answer, body or path with very many headers, media types or parameters, and it changed. Make the shared part smaller, or split the API |
+| `there are more than 1,000,000 changes, …` | Compare versions that are closer to each other, or change shared parts one at a time |
+| `the schemas lead to each other in chains that are too long …` | Hundreds of schemas each define a property several times that leads to the next one. Define it once |

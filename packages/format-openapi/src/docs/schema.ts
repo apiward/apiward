@@ -5,6 +5,9 @@ import { isObj, pointerText, step, type Obj, type Place, type Places } from "../
 /** What is deeper comes when it is opened: schemas can contain themselves. */
 const DEPTH = 2;
 const MOST_SCHEMAS = 300;
+const HAS_INSIDE = ["properties", "patternProperties", "additionalProperties", "items", "prefixItems", "oneOf", "anyOf"];
+/** Properties in all schemas of an operation together. */
+const MOST_LISTED = 50_000;
 /** Of one schema, through `allOf` and `$ref`. */
 const MOST_PARTS = 200;
 const MOST_VALUES = 100;
@@ -24,19 +27,27 @@ export class SchemaDocs {
   private readonly places: Places;
   private readonly later = new Map<string, Place>();
   private readonly known = new WeakMap<object, Parts>();
+  private spare = MOST_LISTED;
   private left = 0;
 
   constructor(places: Places) {
     this.places = places;
   }
 
+  /** Before the schemas of an operation. Those of its many answers can all be large: when that is too much, the others open on their own. */
+  begin(): void {
+    this.spare = MOST_LISTED;
+  }
+
   show(schema: Place): DocsSchema {
+    if (this.spare <= 0) return { ...this.own(schema, 0), ...(this.partsOf(schema).parts.some((p) => HAS_INSIDE.some((key) => key in p.value)) ? this.key(schema) : {}) };
     this.left = MOST_SCHEMAS;
     return this.view(schema, 0);
   }
 
   byKey(key: string): DocsSchema | undefined {
     const place = this.later.get(key);
+    this.begin();
     return place && this.show(place);
   }
 
@@ -116,6 +127,7 @@ export class SchemaDocs {
   private listed(schema: Place, properties: ReadonlyMap<string, Place>, choices: readonly { readonly how: string; readonly list: readonly Place[] }[], required: ReadonlySet<unknown>, depth: number): Pick<DocsSchema, "properties" | "variants" | "more"> {
     const many = this.left < choices.reduce((n, c) => n + c.list.length, properties.size);
     if (depth >= DEPTH || (many && depth > 0)) return this.key(schema);
+    this.spare -= properties.size;
     // Very many of them: each is there, and opens on its own
     const show = (place: Place): DocsSchema => (many ? { type: this.typeOf(place, 0), facts: [], ...this.key(place) } : this.view(place, depth + 1));
     return {

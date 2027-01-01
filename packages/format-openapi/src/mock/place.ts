@@ -168,7 +168,7 @@ export function ownServers(places: Places): (operation: Place, items: readonly P
     return servers;
   };
   return (operation, items) => {
-    const own = serversOf(places, operation);
+    const own = ofPart(operation);
     if (own.length > 0) return own;
     if (!ofPaths.has(items)) ofPaths.set(items, items.map(ofPart).find((servers) => servers.length > 0));
     return ofPaths.get(items);

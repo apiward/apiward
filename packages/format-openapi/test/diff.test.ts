@@ -605,6 +605,25 @@ describe("schemas with many parts", () => {
     assert.deepEqual(await compare((last) => ({ S0: { allOf: Array.from({ length: 100 }, (_, i) => ({ type: "object", properties: { [`p${i}`]: { type: i === 99 ? last : "string" } } })) } })), ["type-changed"]);
   });
 
+  it("finds a change in one of several allOf members that define the same property alike", async () => {
+    const member = (type: string) => ({ properties: { a: { type } } });
+    assert.deepEqual(await compare((last) => ({ S0: { allOf: [member("string"), member(last), member("string")] } })), ["type-changed"]);
+    // Alike in both versions, and what they refer to is what changed
+    assert.deepEqual(await compare((last) => ({ S0: { allOf: [1, 1, 2].map((n) => ({ properties: { a: ref(n) } })) }, S1: { type: "string" }, S2: { type: last } })), ["type-changed"]);
+  });
+
+  it("allOf members in another order are no change, whatever their names or files are", async () => {
+    const names = (x: number, y: number) => ({ S0: { allOf: [1, 2].map((n) => ({ properties: { a: ref(n) } })) }, S1: { maxLength: x }, S2: { maxLength: y } });
+    assert.deepEqual(await compare((last) => (last === "string" ? names(5, 6) : names(6, 5))), []);
+    const file = (rule: object) => JSON.stringify({ X: { properties: { a: { $ref: "#/T" } } }, T: { type: "string", ...rule } });
+    const load = (order: string[]) => openapiPack.assemble("mem:///a.json", new MemoryHost({
+      "mem:///a.json": JSON.stringify({ openapi: "3.1.0", info: { title: "A", version: "1" }, paths: { "/a": { post: { requestBody: { content: { "application/json": { schema: { allOf: order.map((f) => ({ $ref: `${f}.json#/X` })) } } } }, responses: {} } } } }),
+      "mem:///b.json": file({ maxLength: 5 }), "mem:///c.json": file({ pattern: "^x" }),
+    }));
+    const { changes, toolErrors } = diffApis(await load(["b", "c"]), await load(["c", "b"]), openapiPack);
+    assert.deepEqual([toolErrors, changes], [[], []]);
+  });
+
   it("reads a schema that is shared by many paths once", async () => {
     assert.deepEqual(await compare(chain(60, (i) => ({ allOf: [ref(i), ref(i)] }))), ["type-changed"]);
   });

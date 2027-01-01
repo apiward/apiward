@@ -1,6 +1,6 @@
 /** What an OpenAPI description tells the readers of an API (ADR 0010). */
-import type { ApiDocs, ApiGraph, DocsEntry, DocsGroup, DocsMedia, DocsOperation, DocsOverview, DocsParameter } from "@apiward/engine";
-import { pathsIn } from "../mock/index.ts";
+import { ApiTooLarge, type ApiDocs, type ApiGraph, type DocsEntry, type DocsGroup, type DocsMedia, type DocsOperation, type DocsOverview, type DocsParameter } from "@apiward/engine";
+import { fewPathsIn } from "../mock/index.ts";
 import { flag, isObj, Places, serverUrl, step, text, written, type Place } from "../mock/place.ts";
 import { RequestCheck, strings } from "../mock/request.ts";
 import { requirementsOf, schemeOf } from "../mock/security.ts";
@@ -17,22 +17,27 @@ interface Found {
   readonly place: Place;
 }
 
+/** Places of operations in all groups together. */
+const MOST_LISTED = 2_000_000;
+
 class Docs implements ApiDocs {
   private readonly places: Places;
   private readonly family: Family;
   private readonly version: string;
   private readonly schemas: SchemaDocs;
   private readonly found: readonly Found[];
+  private readonly groups: readonly DocsGroup[];
 
   constructor(places: Places, family: Family, version: string) {
     this.places = places;
     this.family = family;
     this.version = version;
     this.schemas = new SchemaDocs(places);
-    const found = ({ path, items, operations }: ReturnType<typeof pathsIn>[number], webhook: boolean): Found[] =>
+    const found = ({ path, items, operations }: ReturnType<typeof fewPathsIn>[number], webhook: boolean): Found[] =>
       operations.map(([method, place]) => ({ entry: { method, path, ...optional("title", text(place, "summary")), deprecated: flag(place, "deprecated"), webhook }, items, place }));
-    const hooks = family === "2.0" || family === "3.0" ? [] : pathsIn(places, family, "webhooks");
-    this.found = [...pathsIn(places, family).flatMap((p) => found(p, false)), ...hooks.flatMap((p) => found(p, true))];
+    const hooks = family === "2.0" || family === "3.0" ? [] : fewPathsIn(places, family, "webhooks");
+    this.found = [...fewPathsIn(places, family).flatMap((p) => found(p, false)), ...hooks.flatMap((p) => found(p, true))];
+    this.groups = this.grouped();
   }
 
   overview(): DocsOverview {
@@ -50,7 +55,7 @@ class Docs implements ApiDocs {
       ...optional("about", text(info, "description")),
       servers: this.servers(),
       security: schemes.map(([name, scheme]) => ({ name, how: howOf(scheme), ...optional("about", text(scheme, "description")) })),
-      groups: this.groups(),
+      groups: this.groups,
       operations: this.found.map((f) => f.entry),
       ...(Object.keys(asked).length > 0 ? { contact: asked } : {}),
       ...(name !== undefined ? { license: { name, ...optional("url", text(license, "url")) } } : {}),
@@ -76,7 +81,7 @@ class Docs implements ApiDocs {
   }
 
   /** By their tags, first the ones that the description lists. */
-  private groups(): DocsGroup[] {
+  private grouped(): DocsGroup[] {
     const groups = new Map<string, { name: string; about?: string; operations: number[] }>();
     for (const tag of this.places.list(this.places.root, "tags")) {
       const name = text(tag, "name");
@@ -84,8 +89,10 @@ class Docs implements ApiDocs {
     }
     const others: number[] = [];
     const hooks: number[] = [];
+    let listed = 0;
     this.found.forEach(({ entry, place }, i) => {
       const tags = new Set(strings(place, "tags") ?? []);
+      if ((listed += tags.size) > MOST_LISTED) throw new ApiTooLarge("the operations have too many tags to list them all");
       if (entry.webhook) hooks.push(i);
       else if (tags.size === 0) others.push(i);
       else for (const name of tags) {
@@ -102,6 +109,7 @@ class Docs implements ApiDocs {
     if (found === undefined) return undefined;
     const { places, family } = this;
     const { entry, items, place } = found;
+    this.schemas.begin();
     const check = new RequestCheck(places, family, items, place);
     const link = places.at(place, "externalDocs");
     const url = text(link, "url");

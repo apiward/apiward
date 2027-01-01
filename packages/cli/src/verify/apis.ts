@@ -1,5 +1,5 @@
 /** The APIs that traffic is compared with, and which request is for which of them. */
-import { HostError, TrafficCheck, type ApiGraph, type ApiSpec, type ApiTraffic, type Compared, type Exchange, type FormatPack, type Host, type TrafficSite, type Unmatched } from "@apiward/engine";
+import { ApiTooLarge, HostError, TrafficCheck, type ApiGraph, type ApiSpec, type ApiTraffic, type Compared, type Exchange, type FormatPack, type Host, type TrafficSite, type Unmatched } from "@apiward/engine";
 import { packOf, packs } from "../runner.ts";
 
 export interface TrafficApi {
@@ -38,7 +38,12 @@ export async function loadTrafficApi({ id, entry: main, files, format, endpoint 
   const version = pack.version(graph);
   if (wrong !== undefined) return { failed: `${wrong.message}; apiward check shows where` };
   if (version === undefined || !pack.supports(version)) return { failed: "not a version that Apiward can read; apiward check says more" };
-  return { id, version, pack, graph, check: new TrafficCheck(graph, pack.traffic(graph, version, endpoint === undefined ? {} : { endpoint })) };
+  try {
+    return { id, version, pack, graph, check: new TrafficCheck(graph, pack.traffic(graph, version, endpoint === undefined ? {} : { endpoint })) };
+  } catch (err) {
+    if (err instanceof ApiTooLarge) return { failed: err.message };
+    throw err;
+  }
 }
 
 /** A GraphQL API of the project that isn't compared, and still has requests of its own. */

@@ -1,5 +1,5 @@
 /** Answers requests as an OpenAPI description says (ADR 0008). */
-import { Effort, type Like, type MockIssue, type Schemas, type ApiGraph, type ApiMock, type MockAnswer, type MockForm, type MockListing, type MockOperation, type MockOptions, type MockRequest } from "@apiward/engine";
+import { ApiTooLarge, Effort, type Like, type MockIssue, type Schemas, type ApiGraph, type ApiMock, type MockAnswer, type MockForm, type MockListing, type MockOperation, type MockOptions, type MockRequest } from "@apiward/engine";
 import type { Family } from "../types.ts";
 import { HTTP_METHODS } from "../types.ts";
 import { FormOf } from "./form.ts";
@@ -11,15 +11,15 @@ import { decoded, match, template } from "./route.ts";
 import { listed } from "./listed.ts";
 import { Memory, type Situation } from "./memory.ts";
 import { rolesOf, type Role, type Stateful } from "./state.ts";
-import { missingCredentials, unknownSchemes } from "./security.ts";
+import { missingCredentials, unknownIn } from "./security.ts";
 
 export function mockOpenApi(graph: ApiGraph, family: Family, options: MockOptions): ApiMock {
   const places = new Places(graph, family);
-  const unknown = new Set(unknownSchemes(places, places.root));
-  const paths = pathsIn(places, family).flatMap(({ path, items, operations: found }) => {
+  const found = fewPathsIn(places, family);
+  const unknown = unknownIn(places, found);
+  const paths = found.flatMap(({ path, items, operations: own }) => {
     const operations = new Map<string, Operation>();
-    for (const [method, place] of found) {
-      for (const name of unknownSchemes(places, place)) unknown.add(name);
+    for (const [method, place] of own) {
       operations.set(method, new Operation(method, path, places, family, items, place, options));
     }
     return operations.size === 0 ? [] : [template(path, operations)];
@@ -31,7 +31,7 @@ export function mockOpenApi(graph: ApiGraph, family: Family, options: MockOption
     operations: all,
     ...(roles !== undefined ? { remembers: remembered(roles) } : {}),
     bases: basesOf(places, family),
-    problems: [...places.lost(), ...[...unknown].map((name) => ({ uri: places.root.uri, message: `there is no security scheme ${JSON.stringify(name)}, so the mock doesn't ask for it` }))],
+    problems: [...places.lost(), ...unknown.map((name) => ({ uri: places.root.uri, message: `there is no security scheme ${JSON.stringify(name)}, so the mock doesn't ask for it` }))],
     find(method, path, meant) {
       const found = match(paths, path);
       if (found.length === 0) return undefined;
@@ -119,6 +119,19 @@ export function pathsIn(places: Places, family: Family, key: "paths" | "webhooks
     return found === undefined ? [] : [{ path, ...found }];
   });
 }
+
+/** Far more than any real API has. Paths can share operations, so a short file can have endlessly many. */
+export const MOST_OPERATIONS = 1_000_000;
+
+/** The same, for those who keep something about each operation. */
+export function fewPathsIn(places: Places, family: Family, key: "paths" | "webhooks" = "paths"): ReturnType<typeof pathsIn> {
+  const found = pathsIn(places, family, key);
+  const count = found.reduce((n, p) => n + p.operations.length, 0);
+  if (count > MOST_OPERATIONS) throw new ApiTooLarge(tooMany(count));
+  return found;
+}
+
+export const tooMany = (count: number) => `the API has ${count.toLocaleString("en-US")} operations, and at most ${MOST_OPERATIONS.toLocaleString("en-US")} are possible here`;
 
 const MOST_STEPS = 32;
 

@@ -6,12 +6,12 @@ import { Effort, FORMATS, type ApiCases, type ApiGraph, type ContractCase, type 
 import { isJson } from "../rules/util.ts";
 import type { Family } from "../types.ts";
 import { FORM, FormOf } from "./form.ts";
-import { pathsIn, pathsOfServers } from "./index.ts";
+import { fewPathsIn, pathsOfServers } from "./index.ts";
 import { isObj, ownServers, type Place, Places, pointerText, serversOf, step, text } from "./place.ts";
 import { mediaType, RequestCheck, strings, type Parameter } from "./request.ts";
 import { match, template, type Template } from "./route.ts";
 import { pairsOf } from "./read.ts";
-import { missingCredentials, unknownSchemes } from "./security.ts";
+import { missingCredentials, unknownIn } from "./security.ts";
 import { originOf } from "./traffic.ts";
 
 /** For one operation. Large bodies have thousands of values. */
@@ -80,25 +80,30 @@ interface Inside {
 export function casesOpenApi(graph: ApiGraph, family: Family, seed: number): ApiCases {
   const places = new Places(graph, family);
   const effort = new Effort(STEPS);
-  const paths = pathsIn(places, family);
+  const paths = fewPathsIn(places, family);
   const shared: Shared = { left: MOST_TEXT, samples: new Map() };
   const servers = family === "2.0" ? [text(places.root, "basePath") ?? ""] : serversOf(places, places.root);
-  const unknown = new Set(unknownSchemes(places, places.root));
+  const origins = new Set(servers.map(originOf));
+  /** By the list of an operation's servers, which thousands of paths can share. */
+  const known = new Map<readonly string[], { readonly base: string; readonly origin: string | undefined }>();
+  const placeOf = (list: readonly string[]) => {
+    const found = known.get(list) ?? { base: pathsOfServers(list)[0] ?? "", origin: list[0] === undefined ? undefined : originOf(list[0]) };
+    known.set(list, found);
+    return found;
+  };
   /** With the same method and number of segments: only those can take a request of another. */
   const routes = new Map<string, Route[]>();
   const serversOfOperation = ownServers(places);
   const operations = paths.flatMap(({ path, items, operations }) =>
     operations.map(([method, place]) => {
-      for (const name of unknownSchemes(places, place)) unknown.add(name);
       const own = family === "2.0" ? undefined : serversOfOperation(place, items);
-      const base = pathsOfServers(own ?? servers)[0] ?? "";
+      const { base, origin } = placeOf(own ?? servers);
       const route = routeOf(path);
       const key = `${method} ${route.texts.length} ${base}`;
       const same = routes.get(key) ?? [];
       routes.set(key, same);
       same.push(route);
-      const origin = own?.[0] === undefined ? undefined : originOf(own[0]);
-      const elsewhere = origin !== undefined && !servers.some((s) => originOf(s) === origin) ? [`it goes to ${origin}`] : [];
+      const elsewhere = own !== undefined && origin !== undefined && !origins.has(origin) ? [`it goes to ${origin}`] : [];
       const id = text(place, "operationId");
       return { ...(id !== undefined ? { id } : {}), method, path, base, make: () => effort.part(OPERATION_STEPS, (steps) => places.schemas.together(() => new Maker(places, family, route, same, elsewhere, items, place, seed, shared).make(), steps)) };
     }),
@@ -107,7 +112,7 @@ export function casesOpenApi(graph: ApiGraph, family: Family, seed: number): Api
     operations,
     problems: [
       ...places.lost().map(({ uri, message }) => ({ uri, message: message.replace("the mock doesn't have what it stands for", "the cases leave out what it stands for").replace("the mock doesn't check it", "the cases don't check it") })),
-      ...[...unknown].map((name) => ({ uri: places.root.uri, message: `there is no security scheme ${JSON.stringify(name)}, so the cases have no credentials for it` })),
+      ...unknownIn(places, paths).map((name) => ({ uri: places.root.uri, message: `there is no security scheme ${JSON.stringify(name)}, so the cases have no credentials for it` })),
     ],
   };
 }

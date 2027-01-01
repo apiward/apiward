@@ -90,6 +90,10 @@ interface Servers {
 }
 /** Security requirements, servers and callbacks to look at for all operations together: each can have those that all others share. */
 const MOST_SHARED = 1_000_000;
+/** Parameters, media types and headers that are compared again, as operations share them. Large APIs have a few millions. */
+const MOST_REPEATED = 10_000_000;
+/** More don't fit into memory, and nobody could read them. */
+const MOST_CHANGES = 1_000_000;
 /** A callback's request counts as so many: its payload is compared too. */
 const PAYLOAD_COST = 10;
 
@@ -162,6 +166,8 @@ function templateParams(template: string): string[] {
   return [...template.matchAll(/\{([^}]*)\}/g)].map((m) => m[1] ?? "");
 }
 
+const sizeOfNode = (n: Node | undefined): number => (n?.kind === "object" ? n.entries.length : n?.kind === "array" ? n.items.length : 0);
+
 class OpenApiDiff {
   private readonly before: ApiGraph;
   private readonly after: ApiGraph;
@@ -192,6 +198,9 @@ class OpenApiDiff {
     }
     const operations = (graph: ApiGraph) => [...this.operations(graph, "paths"), ...(this.sends ? this.operations(graph, "webhooks") : [])];
     const [bOps, aOps] = [operations(this.before), operations(this.after)];
+    for (const ops of [bOps, aOps]) this.countShared(ops);
+    this.countUses(this.before, bOps);
+    this.countUses(this.after, aOps);
     const m = matchBy(bOps, aOps, (o) => `${o.method} ${o.key}`);
     const lostBefore = this.lostPaths(this.before);
     const lostAfter = this.lostPaths(this.after);
@@ -291,7 +300,12 @@ class OpenApiDiff {
     ];
   }
 
+  private room = MOST_CHANGES;
+
   private push(c: RawChange): void {
+    // Those of a shared schema become one, and need less room
+    this.room -= c.shared === undefined ? 1 : 0.5;
+    if (this.room < 0) throw new DiffProblem(`there are more than ${MOST_CHANGES.toLocaleString("en-US")} changes, which are too many to list`);
     this.out.push(c);
   }
 
@@ -894,7 +908,7 @@ class OpenApiDiff {
     const ar = isTrue(get(ab.node, "required"));
     if (!br && ar) this.push({ kind: "request-body-became-required", direction: "input", message: `The request body of ${group} became required`, subject, group, before: bb, after: ab });
     if (br && !ar) this.push({ kind: "request-body-became-optional", direction: "input", message: `The request body of ${group} became optional`, subject, group, before: bb, after: ab });
-    this.content(bb, ab, "input", "request body", group, subject);
+    this.once(bb, ab, () => this.content(bb, ab, "input", "request body", group, subject));
   }
 
   /** Without what the other version couldn't read, unless it has a field with the same name. */
@@ -1057,8 +1071,10 @@ class OpenApiDiff {
       const subject = `${opSubject} response ${y.key}`;
       if (this.lost(x.loc, y.loc, "output", `The ${y.label} response`, group, subject)) continue;
       this.texts?.part(x.use, y.use, { what: `the ${y.label} response of ${group}`, subject, group });
-      this.headers(x.loc, y.loc, y.label, group, subject);
-      this.content(x.loc, y.loc, "output", `${y.label} response`, group, subject);
+      this.once(x.loc, y.loc, () => {
+        this.headers(x.loc, y.loc, y.label, group, subject);
+        this.content(x.loc, y.loc, "output", `${y.label} response`, group, subject);
+      });
     }
   }
 
@@ -1193,6 +1209,56 @@ class OpenApiDiff {
   private count(more: number, what: string): void {
     this.counted += more;
     if (this.counted > MOST_SHARED) throw new DiffProblem(`the operations have too many ${what} to compare them all`);
+  }
+
+  /** How many operations have this body or answer. */
+  private readonly uses = new Map<Node, number>();
+
+  private countUses(graph: ApiGraph, operations: readonly Operation[]): void {
+    for (const { loc: at } of operations) {
+      const body = this.body(graph, at);
+      for (const { node } of [...(body !== undefined ? [body] : []), ...this.responsesOf(graph, at).map((r) => r.loc)]) this.uses.set(node, (this.uses.get(node) ?? 0) + 1);
+    }
+  }
+
+  /** Counts what operations have in common each time that it is compared again. Before anything is compared, as that takes long. */
+  private countShared(operations: readonly Operation[]): void {
+    const seen = new Map<Node, number>();
+    const again = (node: Node | undefined, what: string, measure: () => number) => {
+      if (node === undefined) return;
+      const known = seen.get(node);
+      if (known !== undefined) this.repeat(known, what);
+      else seen.set(node, measure());
+    };
+    for (const { loc: at, method, pathItems } of operations) {
+      for (const item of pathItems) again(get(item.node, "parameters"), "parameters", () => sizeOfNode(get(item.node, "parameters")));
+      // A long name costs something as well
+      again(at.node, "parameters, answers or callbacks", () => sizeOfNode(get(at.node, "parameters")) + sizeOfNode(get(at.node, "responses")) + (this.sends ? sizeOfNode(get(at.node, "callbacks")) : 0) + Math.floor(method.length / 100));
+    }
+  }
+
+  private readonly comparedParts = new PairMemo<"same" | "changed">();
+  private repeated = 0;
+
+  /** Compares a body or an answer. Operations can share it: if nothing in it changed, once is enough. */
+  private once(b: Located, a: Located, compare: () => void): void {
+    const known = this.comparedParts.get(b.node, a.node);
+    if (known === "same") return;
+    const before = this.out.length;
+    compare();
+    if (known !== undefined) return;
+    // Descriptions in it are told once anyway
+    const isSame = this.out.length === before;
+    this.comparedParts.set(b.node, a.node, "", isSame ? "same" : "changed");
+    if (isSame) return;
+    const size = [b, a].reduce((n, { node }) => n + sizeOfNode(get(node, "content")) + sizeOfNode(get(node, "headers")), 0);
+    // One that is written out in the other version is compared once with each of those
+    this.repeat(size * (Math.min(this.uses.get(b.node) ?? 1, this.uses.get(a.node) ?? 1) - 1), "media types or headers");
+  }
+
+  private repeat(more: number, what: string): void {
+    this.repeated += more;
+    if (this.repeated > MOST_REPEATED) throw new DiffProblem(`the operations have too many ${what} in common to compare them all`);
   }
 
   private schemesOf(graph: ApiGraph): { key: string; loc: Located }[] {

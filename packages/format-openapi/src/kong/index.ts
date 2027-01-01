@@ -1,7 +1,7 @@
 import { at as nodeAt, closest, decodePointer, get, isArray, isClearTypo, isObject, isString, type Fix, type Node, type Rule, type RuleContext } from "@apiward/engine";
 import { unseenParts } from "../path-item.ts";
 import { HTTP_METHODS, type Family } from "../types.ts";
-import { child, entries, follow, label, nearest, loginOf, plural, routeName, routeSource, rule, say, scopes, text, type Api, type Operation, type Place } from "./api.ts";
+import { child, entries, follow, label, nearest, loginOf, plural, routeName, routeSource, rule, say, scopes, text, tooLarge, type Api, type Operation, type Place } from "./api.ts";
 import { endlessCircles, type Circles } from "./circular.ts";
 import { DEFAULTS, FILE_PLUGIN_FIELDS, PLUGIN_FIELDS, PLUGINS, slug } from "./names.ts";
 import { deployed, fileLogins, fileRules, isFilledIn } from "./plugin-file.ts";
@@ -474,7 +474,7 @@ const parameterNames = rule(
 
 const withFiles = (rules: readonly Rule[]) => rules.map((r): Rule => ({ ...r, readsCompanions: true }));
 
-const RULES: readonly Rule[] = [pathsRequired, bundled, circular, circularUnchecked, server, oneServer, ...withFiles([security]), extensions, ...withFiles([settings, pluginName]), tags, stripPath, besideRef, routeNames, parameterNames, ...withFiles(fileRules)];
+const RULES: readonly Rule[] = [tooLarge, pathsRequired, bundled, circular, circularUnchecked, server, oneServer, ...withFiles([security]), extensions, ...withFiles([settings, pluginName]), tags, stripPath, besideRef, routeNames, parameterNames, ...withFiles(fileRules)];
 // It doesn't read them, but it says why no other rule does
 const SWAGGER_2 = withFiles([swagger2]);
 

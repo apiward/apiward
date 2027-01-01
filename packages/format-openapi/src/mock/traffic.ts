@@ -2,7 +2,7 @@
 import { decodePointer, parseJson, placeAt, type ApiGraph, type ApiTraffic, type Compared, type Deviation, type Exchange, type MockIssue, type MockRequest, type PointerSegment, type SchemaError, type TrafficOperation, type TrafficSite } from "@apiward/engine";
 import { isJson } from "../rules/util.ts";
 import type { Family } from "../types.ts";
-import { bestOf, pathsIn, pathsOfServers } from "./index.ts";
+import { bestOf, fewPathsIn, pathsOfServers } from "./index.ts";
 import { flag, isObj, ownServers, type Place, Places, pointerText, serversOf, step, text } from "./place.ts";
 import { scalar } from "./read.ts";
 import { fittingMedia, headerOf, isWrongJson, mediaType, RequestCheck, strings } from "./request.ts";
@@ -20,13 +20,19 @@ export function trafficOpenApi(graph: ApiGraph, family: Family): ApiTraffic {
   /** By the servers, each path with its operations there. */
   const groups = new Map<string, { readonly servers: readonly string[]; readonly paths: Map<string, Map<string, Operation>> }>();
   const all: Operation[] = [];
-  for (const { path, items, operations } of pathsIn(places, family)) {
+  /** Thousands of operations can share a long list. */
+  const keys = new Map<readonly string[], string>();
+  const answers = new Map<Place, Answers>();
+  for (const { path, items, operations } of fewPathsIn(places, family)) {
     for (const [method, place] of operations) {
       const servers = family === "2.0" ? shared : serversOfOperation(place, items) ?? shared;
-      const key = JSON.stringify(servers);
+      const key = keys.get(servers) ?? JSON.stringify(servers);
+      keys.set(servers, key);
+      const described = answers.get(place) ?? answersOf(places, place);
+      answers.set(place, described);
       const group = groups.get(key) ?? { servers, paths: new Map<string, Map<string, Operation>>() };
       groups.set(key, group);
-      const operation = new Operation(method, path, places, family, items, place);
+      const operation = new Operation(method, path, places, family, items, place, described);
       all.push(operation);
       group.paths.set(path, (group.paths.get(path) ?? new Map<string, Operation>()).set(method, operation));
     }
@@ -79,6 +85,23 @@ export function originOf(url: string): string | undefined {
   return `${scheme.toLowerCase()}://${name.endsWith(usual) ? name.slice(0, -usual.length) : name}`;
 }
 
+interface Answers {
+  readonly answers: TrafficOperation["answers"];
+  readonly all: ReadonlyMap<string, Place>;
+  readonly lost: ReadonlySet<string>;
+}
+
+function answersOf(places: Places, place: Place): Answers {
+  const all = new Map(places.entries(place, "responses").map(([k, v]) => [/^default$/i.test(k) ? "default" : k.toUpperCase(), v]));
+  // Where the operation names them, and not where shared ones are
+  const own = step(place, "responses") ?? place;
+  const listed = places.at(place, "responses")?.value;
+  // A reference that leads nowhere still says that there is such an answer
+  const lost = new Set((isObj(listed) ? Object.keys(listed) : []).map((k) => (/^default$/i.test(k) ? "default" : k.toUpperCase())).filter((k) => !all.has(k)));
+  const answers = [...all.keys(), ...lost].filter((k) => /^(?:[1-5](?:\d\d|XX)|default)$/.test(k)).map((name) => ({ name, place: { uri: own.uri, pointer: [...own.pointer, name] } }));
+  return { answers, all, lost };
+}
+
 class Operation implements TrafficOperation {
   readonly label: string;
   readonly path: string;
@@ -92,20 +115,16 @@ class Operation implements TrafficOperation {
   private readonly lost: ReadonlySet<string>;
   private made: RequestCheck | undefined;
 
-  constructor(method: string, path: string, places: Places, family: Family, items: readonly Place[], place: Place) {
+  constructor(method: string, path: string, places: Places, family: Family, items: readonly Place[], place: Place, { answers, all, lost }: Answers) {
     this.label = `${method} ${path}`;
     this.path = path;
     this.places = places;
     this.family = family;
     this.items = items;
     this.place = place;
-    this.all = new Map(places.entries(place, "responses").map(([k, v]) => [/^default$/i.test(k) ? "default" : k.toUpperCase(), v]));
-    // Where the operation names them, and not where shared ones are
-    const own = step(place, "responses") ?? place;
-    const listed = places.at(place, "responses")?.value;
-    // A reference that leads nowhere still says that there is such an answer
-    this.lost = new Set((isObj(listed) ? Object.keys(listed) : []).map((k) => (/^default$/i.test(k) ? "default" : k.toUpperCase())).filter((k) => !this.all.has(k)));
-    this.answers = [...this.all.keys(), ...this.lost].filter((k) => /^(?:[1-5](?:\d\d|XX)|default)$/.test(k)).map((name) => ({ name, place: { uri: own.uri, pointer: [...own.pointer, name] } }));
+    this.all = all;
+    this.lost = lost;
+    this.answers = answers;
   }
 
   get check(): RequestCheck {
