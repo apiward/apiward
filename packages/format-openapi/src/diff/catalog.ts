@@ -199,6 +199,8 @@ class OpenApiDiff {
     const operations = (graph: ApiGraph) => [...this.operations(graph, "paths"), ...(this.sends ? this.operations(graph, "webhooks") : [])];
     const [bOps, aOps] = [operations(this.before), operations(this.after)];
     for (const ops of [bOps, aOps]) this.countShared(ops);
+    this.countUses(this.before, bOps);
+    this.countUses(this.after, aOps);
     const m = matchBy(bOps, aOps, (o) => `${o.method} ${o.key}`);
     const lostBefore = this.lostPaths(this.before);
     const lostAfter = this.lostPaths(this.after);
@@ -233,7 +235,6 @@ class OpenApiDiff {
       const is = lostAfter.get(key);
       if (is !== undefined && !newlyLost.has(key)) this.unresolved(at.loc, is.at.loc, template);
     }
-    for (const [x, y] of m.matched) this.countUses(x.loc, y.loc);
     for (const [bo, ao] of m.matched) this.operation(...this.withUnread(bo, ao, lostBefore.get(bo.key)?.at, lostAfter.get(ao.key)?.at));
     for (const { dir, changes } of this.schemas.extensions()) this.schemaChanges(changes, dir, "", "", "", ""); // all about a named schema
     for (const c of this.texts?.changes() ?? []) this.push(c);
@@ -299,8 +300,12 @@ class OpenApiDiff {
     ];
   }
 
+  private room = MOST_CHANGES;
+
   private push(c: RawChange): void {
-    if (this.out.length >= MOST_CHANGES) throw new DiffProblem(`there are more than ${MOST_CHANGES.toLocaleString("en-US")} changes, which are too many to list`);
+    // Those of a shared schema become one, and need less room
+    this.room -= c.shared === undefined ? 1 : 0.5;
+    if (this.room < 0) throw new DiffProblem(`there are more than ${MOST_CHANGES.toLocaleString("en-US")} changes, which are too many to list`);
     this.out.push(c);
   }
 
@@ -1206,16 +1211,14 @@ class OpenApiDiff {
     if (this.counted > MOST_SHARED) throw new DiffProblem(`the operations have too many ${what} to compare them all`);
   }
 
-  /** How many operations have the same body or answer in both versions. */
-  private readonly uses = new PairMemo<number>();
+  /** How many operations have this body or answer. */
+  private readonly uses = new Map<Node, number>();
 
-  private countUses(b: Located, a: Located): void {
-    const use = (x: Located | undefined, y: Located | undefined) => {
-      if (x !== undefined && y !== undefined) this.uses.set(x.node, y.node, "", (this.uses.get(x.node, y.node) ?? 0) + 1);
-    };
-    use(this.body(this.before, b), this.body(this.after, a));
-    const after = new Map(this.responsesOf(this.after, a).map((r) => [r.key, r.loc]));
-    for (const { key, loc } of this.responsesOf(this.before, b)) use(loc, after.get(key));
+  private countUses(graph: ApiGraph, operations: readonly Operation[]): void {
+    for (const { loc: at } of operations) {
+      const body = this.body(graph, at);
+      for (const { node } of [...(body !== undefined ? [body] : []), ...this.responsesOf(graph, at).map((r) => r.loc)]) this.uses.set(node, (this.uses.get(node) ?? 0) + 1);
+    }
   }
 
   /** Counts what operations have in common each time that it is compared again. Before anything is compared, as that takes long. */
@@ -1230,7 +1233,7 @@ class OpenApiDiff {
     for (const { loc: at, method, pathItems } of operations) {
       for (const item of pathItems) again(get(item.node, "parameters"), "parameters", () => sizeOfNode(get(item.node, "parameters")));
       // A long name costs something as well
-      again(at.node, "parameters or callbacks", () => sizeOfNode(get(at.node, "parameters")) + (this.sends ? sizeOfNode(get(at.node, "callbacks")) : 0) + Math.floor(method.length / 100));
+      again(at.node, "parameters, answers or callbacks", () => sizeOfNode(get(at.node, "parameters")) + sizeOfNode(get(at.node, "responses")) + (this.sends ? sizeOfNode(get(at.node, "callbacks")) : 0) + Math.floor(method.length / 100));
     }
   }
 
@@ -1249,7 +1252,8 @@ class OpenApiDiff {
     this.comparedParts.set(b.node, a.node, "", isSame ? "same" : "changed");
     if (isSame) return;
     const size = [b, a].reduce((n, { node }) => n + sizeOfNode(get(node, "content")) + sizeOfNode(get(node, "headers")), 0);
-    this.repeat(size * ((this.uses.get(b.node, a.node) ?? 1) - 1), "media types or headers");
+    // One that is written out in the other version is compared once with each of those
+    this.repeat(size * (Math.min(this.uses.get(b.node) ?? 1, this.uses.get(a.node) ?? 1) - 1), "media types or headers");
   }
 
   private repeat(more: number, what: string): void {

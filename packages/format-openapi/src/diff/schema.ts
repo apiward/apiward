@@ -996,7 +996,7 @@ export class SchemaDiffer {
       const [b, a] = next;
       const known = this.alike.get(b.node, a.node);
       if (known === true || !seen.enter(b.node, a.node, "")) continue;
-      if (known === false || digest(b.node) !== digest(a.node)) return differs();
+      if (known === false || digest(b.node) !== digest(a.node) || !this.isSameText(b.node, a.node)) return differs();
       const [from, to] = [this.targetsOf(this.before, b), this.targetsOf(this.after, a)];
       if (from === undefined || to === undefined) return differs();
       for (const [ref, x] of from) {
@@ -1007,6 +1007,29 @@ export class SchemaDiffer {
       passed.push([b.node, a.node]);
     }
     for (const [b, a] of passed) this.alike.set(b, a, "", true);
+    return true;
+  }
+
+  /** Two schemas can be made to have the same digest. With keys in another order the answer is no, as it isn't needed for those. */
+  private isSameText(b0: Node, a0: Node): boolean {
+    const left: [Node, Node][] = [[b0, a0]];
+    for (let next = left.pop(); next !== undefined; next = left.pop()) {
+      const [b, a] = next;
+      if (--this.spareAlike < 0) return false;
+      if (b.kind === "scalar" || a.kind === "scalar") {
+        if (b.kind !== a.kind || toValue(b) !== toValue(a)) return false;
+      } else if (b.kind === "array" && a.kind === "array") {
+        if (b.items.length !== a.items.length) return false;
+        for (const [i, item] of b.items.entries()) left.push([item, a.items[i] as Node]);
+      } else if (b.kind === "object" && a.kind === "object") {
+        if (b.entries.length !== a.entries.length) return false;
+        for (const [i, e] of b.entries.entries()) {
+          const other = a.entries[i];
+          if (other?.key !== e.key) return false;
+          left.push([e.value, other.value]);
+        }
+      } else return false;
+    }
     return true;
   }
 
