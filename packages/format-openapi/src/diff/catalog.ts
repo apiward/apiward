@@ -90,8 +90,10 @@ interface Servers {
 }
 /** Security requirements, servers and callbacks to look at for all operations together: each can have those that all others share. */
 const MOST_SHARED = 1_000_000;
-/** Media types and headers of changed bodies and answers, for each operation that has them. */
-const MOST_REPEATED = 3_000_000;
+/** Parameters, media types and headers that are compared again, as operations share them. Large APIs have a few millions. */
+const MOST_REPEATED = 10_000_000;
+/** More don't fit into memory, and nobody could read them. */
+const MOST_CHANGES = 1_000_000;
 /** A callback's request counts as so many: its payload is compared too. */
 const PAYLOAD_COST = 10;
 
@@ -298,6 +300,7 @@ class OpenApiDiff {
   }
 
   private push(c: RawChange): void {
+    if (this.out.length >= MOST_CHANGES) throw new DiffProblem(`there are more than ${MOST_CHANGES.toLocaleString("en-US")} changes, which are too many to list`);
     this.out.push(c);
   }
 
@@ -1221,7 +1224,7 @@ class OpenApiDiff {
     const again = (node: Node | undefined, what: string, measure: () => number) => {
       if (node === undefined) return;
       const known = seen.get(node);
-      if (known !== undefined) this.count(known, what);
+      if (known !== undefined) this.repeat(known, what);
       else seen.set(node, measure());
     };
     for (const { loc: at, method, pathItems } of operations) {
@@ -1241,13 +1244,17 @@ class OpenApiDiff {
     const before = this.out.length;
     compare();
     if (known !== undefined) return;
-    // Descriptions are told for each operation
-    const isSame = this.out.length === before && this.texts === undefined;
+    // Descriptions in it are told once anyway
+    const isSame = this.out.length === before;
     this.comparedParts.set(b.node, a.node, "", isSame ? "same" : "changed");
     if (isSame) return;
     const size = [b, a].reduce((n, { node }) => n + sizeOfNode(get(node, "content")) + sizeOfNode(get(node, "headers")), 0);
-    this.repeated += size * ((this.uses.get(b.node, a.node) ?? 1) - 1);
-    if (this.repeated > MOST_REPEATED) throw new DiffProblem("the operations have too many media types or headers in common to compare them all");
+    this.repeat(size * ((this.uses.get(b.node, a.node) ?? 1) - 1), "media types or headers");
+  }
+
+  private repeat(more: number, what: string): void {
+    this.repeated += more;
+    if (this.repeated > MOST_REPEATED) throw new DiffProblem(`the operations have too many ${what} in common to compare them all`);
   }
 
   private schemesOf(graph: ApiGraph): { key: string; loc: Located }[] {
