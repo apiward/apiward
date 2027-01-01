@@ -14,7 +14,7 @@ export interface DocsSource {
 }
 
 /** A question about the documentation, as a message. */
-export type DocsWant = { readonly list: true } | { readonly operation: { readonly api: string; readonly index: number } } | { readonly schema: { readonly api: string; readonly key: string } } | { readonly collection: { readonly api: string; readonly kind: CollectionKind } } | { readonly find: { readonly api: string; readonly text: string } } | { readonly lineOf: { readonly api: string; readonly what: number | DocsFrom } } | { readonly at: { readonly path: string; readonly line: number } };
+export type DocsWant = { readonly list: true } | { readonly operation: { readonly api: string; readonly index: number } } | { readonly schema: { readonly api: string; readonly key: string } } | { readonly collection: { readonly api: string; readonly kind: CollectionKind } } | { readonly find: { readonly api: string; readonly text: string } } | { readonly lineOf: { readonly api: string; readonly what: string | DocsFrom } } | { readonly at: { readonly path: string; readonly line: number } };
 
 export function answerDocs(session: Session, want: DocsWant): readonly DocumentedApi[] | DocsOperation | DocsSchema | CollectionFile | Promise<DocsFound> | ReturnType<Session["at"]> | ReturnType<Session["lineOf"]> {
   if ("list" in want) return session.docs();

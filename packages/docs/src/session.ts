@@ -71,8 +71,8 @@ export interface Session {
   /** The operation that is written at a line, or the first one of the path there. */
   at(path: string, line: number): { readonly api: string; readonly operation: string } | undefined;
   form(api: string, operation: number): MockForm | undefined;
-  /** Where an operation or a definition is written, for an editor. */
-  lineOf(api: string, what: number | DocsFrom): { readonly path: string; readonly line: number; readonly column: number } | undefined;
+  /** Where an operation, such as "GET /pets", or a definition is written, for an editor. */
+  lineOf(api: string, what: string | DocsFrom): { readonly path: string; readonly line: number; readonly column: number } | undefined;
   /** Text inside the operations. */
   find(api: string, text: string): Promise<DocsFound>;
   /** The operations as a file for another tool. */
@@ -170,7 +170,9 @@ export function openSession(apis: readonly SessionApi[], pathOf: (uri: string) =
       return undefined;
     },
     lineOf(api, what) {
-      const place = typeof what === "number" ? docsOf(api)?.writtenAt(what)[0] : what;
+      const docs = docsOf(api);
+      const index = typeof what === "string" ? (docs?.overview().operations.findIndex((o) => `${o.method} ${o.path}` === what) ?? -1) : -1;
+      const place = typeof what === "string" ? docs?.writtenAt(index)[0] : what;
       const doc = place && graphs.get(api)?.documents.get(place.uri);
       if (place === undefined || doc === undefined) return undefined;
       const { line, column } = markOf(doc, place.pointer).start;

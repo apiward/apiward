@@ -25,7 +25,9 @@ if (arg("--url") === undefined && !existsSync(join(SITE, "index.html"))) throw n
 
 // ---- static server ----
 let broken = false; // leave out a file of the engine
-const { server, origin: here } = await serve((path) => (broken && path.endsWith("/engine/src/index.js") ? undefined : inFolder(SITE, path)));
+/** A long description by address, with the line ends of Windows. */
+const LONG = ["openapi: 3.1.0", 'info: { title: Long, version: "1" }', "paths:", "  /pets:", "    get:", "      responses:", '        "200":', "          description: OK", "          content: { application/json: { schema: { $ref: '#/components/schemas/Last' } } }", "components:", "  schemas:", ...Array.from({ length: 300 }, (_, i) => `    S${i}: { type: string }`), "    Last: { type: object }", ""].join("\r\n");
+const { server, origin: here } = await serve((path) => path === "/long.yaml" ? { text: LONG, type: "text/plain" } : (broken && path.endsWith("/engine/src/index.js") ? undefined : inFolder(SITE, path)));
 const site = (arg("--url") ?? here).replace(/\/$/, "");
 const origin = `${site}/playground`;
 const { page: s, evaluate, callWith, errors, close } = await openChrome(arg("--chrome"));
@@ -224,6 +226,21 @@ try {
   const typed = await evaluate<string>(`(() => { const b = ${D}.querySelector('.responses .type.link'); b.click(); return b.title; })()`);
   await waitFor("!document.getElementById('main').hidden", "the editor again");
   expect(typed === `Open ${(await evaluate<string>(lineNow)).replace(":", "")} in the editor`, "goes from a schema in the docs to its text", JSON.stringify([typed, await evaluate(lineNow)]));
+  // An edit that the docs don't have yet: the operation on the page counts, not its place in the list
+  await evaluate(`${toDocs}.click()`);
+  await shows("GET /pets");
+  await evaluate(`(() => {
+    document.getElementById('mode-check').click();
+    const t = document.getElementById('text');
+    t.value = t.value.replace('paths:\\n', 'paths:\\n  /owners:\\n    get: { responses: {} }\\n');
+    t.setSelectionRange(0, 0);
+    t.dispatchEvent(new Event('input'));
+    document.getElementById('mode-docs').click();
+    ${inEditor}.click();
+  })()`);
+  await waitFor(`document.getElementById('text').selectionStart > 0 && !document.getElementById('main').hidden`, "the editor after an edit");
+  const above = await evaluate<string>("(() => { const t = document.getElementById('text'); return t.value.slice(0, t.selectionStart).trimEnd().split('\\n').at(-1).trim(); })()");
+  expect(above === "/pets:", "goes to the operation on the page also after an edit", above);
   await sampleOf("petstore");
   // References: to the definition, back, and all uses
   const at = () => evaluate<string>("(() => { const t = document.getElementById('text'); const n = t.value.slice(0, t.selectionStart).split('\\n').length; return document.getElementById('editor-title').textContent + ': ' + t.value.split('\\n')[n - 1].trim(); })()");
@@ -630,6 +647,18 @@ paths:
   await evaluate("document.querySelector('#fixed button').click()");
   await waitFor(`document.getElementById('text').value === ${JSON.stringify(original)} && document.getElementById('fixed').hidden`, "undo");
   expect(true, "Fix all fixes them, and can be undone");
+
+  // A check of a description by address shows its text again, and must leave it where it is
+  if (arg("--url") === undefined) {
+    await s("Page.navigate", { url: `${origin}/?url=${encodeURIComponent(`${here}/long.yaml`)}&view=docs&op=GET+/pets` });
+    await waitFor(`${D}?.querySelector('.responses .type.link') != null`, "the docs of the long description");
+    await evaluate("document.getElementById('status').textContent = ''");
+    await evaluate(`${D}.querySelector('.responses .type.link').click()`);
+    await waitFor("document.getElementById('text').scrollTop > 1000", "the definition far down");
+    await waitFor(checked, "the check after that");
+    const top = await evaluate<number>("document.getElementById('text').scrollTop");
+    expect(top > 1000, "a check leaves the text where it is, also with the line ends of Windows", String(top));
+  }
 
   // 8. Optional: a real spec by URL (needs the network, so not in CI).
   if (process.argv.includes("--online")) {

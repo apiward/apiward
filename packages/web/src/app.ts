@@ -205,11 +205,13 @@ const docsView = new DocsView(el.docs.attachShadow({ mode: "open" }), docsSource
     return `npx apiward mock${entry === "" ? "" : ` ${/^[\w./-]+$/.test(entry) && !entry.startsWith("-") ? entry : "openapi.yaml"}`}`;
   },
   written(api, what) {
-    void docsAsk<Place | undefined>({ lineOf: { api, what } }).catch(() => undefined).then((place) => {
+    void (async () => {
+      await newest();
+      const place = await docsAsk<Place | undefined>({ lineOf: { api, what } }).catch(() => undefined);
       if (place === undefined || state.files[place.path] === undefined) return toast("It can't be shown in the editor");
       toEditor();
       goTo(place);
-    });
+    })();
   },
   extra: h("div", { class: "examples", role: "group", "aria-label": "Examples" }, h("span", { class: "small muted" }, "Examples:"), ...examples),
   nothing: "The docs show Swagger 2.0 and OpenAPI descriptions. Open one in Check, or choose an example.",
@@ -256,6 +258,13 @@ const currentInput = (): RunInput => ({
   rules: state.rules,
   today: new Date().toISOString().slice(0, 10),
 });
+
+/** Places are those in the text as it is now. */
+async function newest() {
+  if (!state.edited) return;
+  clearTimeout(timer);
+  await runCheck();
+}
 
 async function runCheck() {
   if (!ready) return;
@@ -556,9 +565,9 @@ function renderEditor(line?: number) {
   el.editorTitle.textContent = path === undefined ? "No file" : display(path);
   el.editorTitle.title = path ?? "";
   // After a check it is often the same one, and stays where it is
-  const isNew = el.text.value !== text || shown !== path;
+  const isNew = el.text.value !== text.replace(/\r\n?/g, "\n") || shown !== path;
   shown = path;
-  if (el.text.value !== text) el.text.value = text;
+  if (isNew) el.text.value = text;
   el.text.readOnly = path === undefined || /^https?:/.test(path);
   el.text.placeholder = path === undefined ? "Paste an OpenAPI document or GraphQL schema here, or drop files on the left" : "";
   renderGutter();
@@ -1125,11 +1134,7 @@ function cursorAt(): Place | undefined {
 }
 
 async function askLinks(what: LinksWant["what"]): Promise<{ readonly found: LinksFound; readonly here: Place } | undefined> {
-  // The place is one in the text as it is now
-  if (state.edited) {
-    clearTimeout(timer);
-    await runCheck();
-  }
+  await newest();
   const here = cursorAt();
   if (here === undefined) return undefined;
   const id = (lastAsked = nextId++);
@@ -1376,11 +1381,7 @@ function switchTo(mode: State["mode"]) {
 }
 /** The docs of the operation at the cursor. Elsewhere, the docs as they were. */
 el.toDocs.addEventListener("click", async () => {
-  // The line is one of the text as it is now
-  if (state.edited) {
-    clearTimeout(timer);
-    await runCheck();
-  }
+  await newest();
   const line = el.text.value.slice(0, el.text.selectionStart).split("\n").length;
   const found = state.selected === undefined ? undefined : await docsAsk<{ api: string; operation: string } | undefined>({ at: { path: state.selected, line } }).catch(() => undefined);
   if (found === undefined) return switchTo("docs");

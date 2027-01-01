@@ -26,8 +26,8 @@ export interface DocsPage extends Pick<Page, "show" | "fixes" | "command" | "rem
   readonly pages?: readonly OwnPage[];
   /** Descriptions to choose from, of which only one is loaded. */
   readonly choices?: { readonly names: readonly string[]; readonly chosen: string; choose(name: string): void };
-  /** Show in an editor where an operation, by its place in the overview, or a definition is written. */
-  written?(api: string, what: number | DocsFrom): void;
+  /** Show in an editor where an operation, such as "GET /pets", or a definition is written. */
+  written?(api: string, what: string | DocsFrom): void;
   /** Something next to the title. */
   readonly corner?: Node;
   /** Something of the page, below the search. */
@@ -410,7 +410,7 @@ export class DocsView {
       const operation = await this.source.operation(this.api, index);
       if (turn !== this.turn || operation === undefined) return;
       this.server = this.page.remote?.base ?? (operation.servers ?? overview.servers).map((s) => s.url.replace(/\/$/, "")).find((url) => /^https?:\/\//i.test(url));
-      this.article.replaceChildren(...this.operationPage(operation, index));
+      this.article.replaceChildren(...this.operationPage(operation));
     }
     this.sheet.classList.toggle("wide", !tryIt);
     this.aside.hidden = !tryIt;
@@ -714,7 +714,7 @@ export class DocsView {
     return [h("h1", { tabindex: "-1", ...(p.headed === true ? { "data-slug": slug([p.title]) } : {}) }, p.title), h("div", { class: "md own" }, ...p.blocks.map((b) => blockNode(b, { link, slug })))];
   }
 
-  private operationPage(o: DocsOperation, index: number): Node[] {
+  private operationPage(o: DocsOperation): Node[] {
     const by = (where: string) => o.parameters.filter((p) => p.in === where);
     const known = ["path", "query", "header", "cookie", "formData"];
     const names: Record<string, string> = { path: "In the path", query: "In the query", header: "Headers", cookie: "Cookies", formData: "Form", querystring: "Query" };
@@ -723,7 +723,7 @@ export class DocsView {
     return [
       h("h1", { tabindex: "-1" }, o.title ?? o.path),
       h("div", { class: "address" }, h("span", { class: `verb ${/^[A-Z]+$/.test(o.method) ? o.method : ""}` }, o.method), h("code", {}, o.path), o.deprecated && h("span", { class: "badge b-warn" }, "deprecated")),
-      this.allFields(index),
+      this.allFields(`${o.method} ${o.path}`),
       ...(o.webhook ? [h("p", { class: "small muted" }, "The API sends this request to you.")] : []),
       ...(o.lost !== undefined ? [h("p", { class: "problem err" }, `Something is missing here, as a $ref can't be followed: ${listOf(o.lost)}.`)] : []),
       ...(o.about !== undefined ? [markdown(o.about)] : []),
@@ -739,7 +739,7 @@ export class DocsView {
   }
 
   /** Opens everything inside of fields, level by level: schemas can lead to themselves. */
-  private allFields(index: number): HTMLElement {
+  private allFields(operation: string): HTMLElement {
     const open = h("button", { class: "btn small", type: "button", "data-fields": "open" }, "Open all fields");
     const close = h("button", { class: "btn small", type: "button", "data-fields": "close" }, "Close all fields");
     const said = h("span", { class: "muted small", role: "status" });
@@ -773,7 +773,7 @@ export class DocsView {
     });
     // What there is to open is known when the page is there
     queueMicrotask(() => this.sayFields());
-    return h("div", { class: "all" }, open, close, this.toText("Open in editor", "Show where this operation is written", "btn small", index), said);
+    return h("div", { class: "all" }, open, close, this.toText("Open in editor", "Show where this operation is written", "btn small", operation), said);
   }
 
   /** Shows the buttons that can do something, after other fields came. */
@@ -838,7 +838,7 @@ export class DocsView {
     return link === false ? h("span", { class: "type" }, type) : link;
   }
 
-  private toText(label: string, title: string, name: string, what: number | DocsFrom): HTMLElement | false {
+  private toText(label: string, title: string, name: string, what: string | DocsFrom): HTMLElement | false {
     const { page, api } = this;
     if (page.written === undefined) return false;
     const button = h("button", { class: name, type: "button", title }, label);
