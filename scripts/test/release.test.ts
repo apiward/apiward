@@ -40,7 +40,7 @@ describe("release script", () => {
   });
 
   it("releases nothing with an option that it doesn't know", () => {
-    checkOptions(["minor", "--dry-run", "--no-checks", "--trailer=Co-Authored-By: Someone"]);
+    checkOptions(["minor", "--dry-run", "--no-checks", "--allow-slower", "--trailer=Co-Authored-By: Someone"]);
     for (const option of ["--help", "-h", "--dryrun", "--dry-run=true", "--trailer"]) assert.throws(() => checkOptions(["patch", option]), /there is no option/);
   });
 });

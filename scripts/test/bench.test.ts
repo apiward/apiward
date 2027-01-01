@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { changed } from "../../bench/changed.ts";
+import { worse } from "../../bench/compare.ts";
 import { median, Stopwatch } from "../../bench/stopwatch.ts";
 import { diffApis, MemoryHost } from "../../packages/engine/src/index.ts";
 import { openapiPack } from "../../packages/format-openapi/src/index.ts";
@@ -25,6 +26,14 @@ it("takes the middle of the numbers, whatever their order", () => {
   assert.equal(median([10, 9, 100]), 10);
   assert.equal(median([4, 1, 3, 2]), 2.5);
   assert.equal(median([7]), 7);
+});
+
+it("calls a version worse only if it is by more than chance", () => {
+  const old = { ms: 500, mb: 300 };
+  assert.deepEqual(worse(old, { ms: 545, mb: 325 }), []);
+  assert.deepEqual(worse(old, { ms: 600, mb: 290 }), ["20% slower"]);
+  assert.deepEqual(worse(old, { ms: 400, mb: 375 }), ["25% more memory"]);
+  assert.deepEqual(worse({ ms: 40, mb: 60 }, { ms: 49, mb: 79 }), [], "a large share of little");
 });
 
 it("makes the same next version each time, with changes of each class", async () => {
