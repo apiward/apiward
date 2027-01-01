@@ -1,6 +1,6 @@
 import { LongKeys } from "../long-keys.ts";
 import type { ToolsChange } from "../tools.ts";
-import type { ApiGraph, Diagnostic, FormatPack } from "../format.ts";
+import type { ClientQueries, ApiGraph, Diagnostic, FormatPack } from "../format.ts";
 import { encodePointer, positionAt, type Document, type Position } from "../model.ts";
 import { Tracer, type Trace } from "../trace.ts";
 import { MOST_DETAILS, sizeOfDetails, type ChangeDetails } from "./details.ts";
@@ -46,6 +46,8 @@ export interface DiffOptions {
    * and that one didn't fulfil either is left out, and counted in `unmet`.
    */
   readonly known?: ApiGraph;
+  /** Only what matters to this client. Where that depends on what it sends, nothing fails. */
+  readonly client?: Pick<ClientQueries, "uses">;
 }
 
 export interface ChangeLocation {
@@ -159,6 +161,7 @@ export function diffApis(before: ApiGraph, after: ApiGraph, pack: FormatPack, op
   let unmet: number | undefined;
   try {
     raw = pack.diff.diff({ before, after, beforeVersion, afterVersion, ...(options.descriptions === true ? { descriptions: true } : {}) });
+    if (options.client !== undefined) raw = raw.filter((r) => options.client?.uses(r) !== "no");
     if (options.known !== undefined) {
       const earlier = pack.diff.diff({ before, after: options.known, beforeVersion, afterVersion: pack.version(options.known) ?? afterVersion });
       const known = new Set(earlier.map(expectationOf));
@@ -175,6 +178,7 @@ export function diffApis(before: ApiGraph, after: ApiGraph, pack: FormatPack, op
   const found = mergeShared(raw, options).map(({ usedBy, expired, ...r }) => {
     const change: Change = { ...toChange(r, kinds.get(r.kind) ?? UNKNOWN_KIND, lineage, options, expired), ...(usedBy !== undefined ? { usedBy } : {}) };
     rawOf.set(change, r);
+    if (options.client?.uses(r) === "maybe" && change.class !== "safe") return { ...change, class: "risky" as const, fails: false, message: `${change.message}; its queries don't show whether it sends this` };
     return change;
   });
   found.sort(compareChanges);

@@ -39,6 +39,23 @@ export function noteGiven(use: Use, budget: Budget, subjectOf: (name: string) =>
   }
 }
 
+/** All that a value of one of these types could have: for variables that nobody knows. */
+export function noteAll(schema: Schema, budget: Budget, types: Iterable<string>, uses: Set<string>): void {
+  const seen = new Set(types);
+  for (const name of seen) {
+    const type = schema.type(name);
+    budget.spend(1 + (type?.inputFields.size ?? 0) + (type?.values.size ?? 0));
+    if (type?.kind === "ENUM") for (const value of type.values.keys()) uses.add(`${name}.${value}`);
+    if (type?.kind !== "INPUT_OBJECT") continue;
+    uses.add(name);
+    for (const field of type.inputFields.values()) {
+      const subject = `${name}.${field.name}`;
+      for (const s of [subject, leftOut(subject), asNull(subject)]) uses.add(s);
+      seen.add(schema.named(field.type));
+    }
+  }
+}
+
 /** Undefined for none, as for a variable that isn't sent, and null for null. */
 function valueOf(given: Given, { sent }: Use, variables: ReadonlyMap<string, Variable>): true | null | undefined {
   if (given.kind === "json") return given.value === undefined ? undefined : given.value === null ? null : true;
@@ -105,9 +122,13 @@ export class GraphqlUsage implements ApiUsage {
       if (this.from === undefined || time < this.from) this.from = time;
       if (this.to === undefined || time > this.to) this.to = time;
     }
-    this.requests++;
     for (const o of result.operations) if (this.operations.has(o)) this.covered.add(o);
-    const uses = this.pending.get(exchange);
+    this.count(this.pending.get(exchange));
+  }
+
+  /** One request. Without what it uses if it can't be read. */
+  count(uses: ReadonlySet<string> | undefined): void {
+    this.requests++;
     if (uses === undefined) return void this.unread++;
     const key = [...uses].sort().join("\n");
     let alike = this.all.get(key);

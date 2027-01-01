@@ -93,4 +93,15 @@ describe("text made to be slow: what recorded traffic uses", () => {
     const { changes } = quick("say: queries", () => diffApis(before, after, graphqlPack, { usage }), 8000);
     assert.equal(changes.filter((c) => c.observed?.status === "seen").length, n);
   });
+
+  it("what the queries of a client use: thousands that share fragments and large input types", async () => {
+    const n = 2000;
+    const text = `type Query { ${list(n, (i) => `q${i}(a: I${i}): Int`).join(" ")} t: Query }\n${list(n, (i) => `input I${i} { a: I${(i + 1) % n} b: Int }`).join("\n")}\n`;
+    const graph = await graphqlPack.assemble("mem:///a.graphql", new MemoryHost({ "mem:///a.graphql": text }));
+    const queries = list(n, (i) => `query A${i}($v: I${i}) { q${i}(a: $v) ...f${i} } fragment f${i} on Query { t { ...f${(i + 1) % n} } }`);
+    const files = queries.map((q, i) => ({ uri: `mem:///${i}.graphql`, text: q }));
+    // Each query has all fragments: that grows with the square, until the budget ends it
+    quick("queries in files", () => graphqlPack.queries!(graph, files), 15_000);
+    quick("queries in a manifest", () => graphqlPack.queries!(graph, [{ uri: "mem:///m.json", text: JSON.stringify(Object.fromEntries(queries.map((q, i) => [i, q]))) }]), 8000);
+  });
 });

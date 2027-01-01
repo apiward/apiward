@@ -55,7 +55,7 @@ export interface ApiConfig {
   readonly endpoint?: string;
   /** Absolute URIs of decK files with the plugins for this API, which `apiward:kong` and the rules for leaked credentials read too. */
   readonly kong?: readonly string[];
-  /** By the name of a client: the absolute URI of the file with what it uses. */
+  /** By the name of a client: the file with what it uses, or a glob for its queries. Relative to the config file. */
   readonly consumers?: Readonly<Record<string, string>>;
   readonly status: ApiStatus;
   readonly sunset?: string;
@@ -184,7 +184,7 @@ export function loadConfig(text: string, uri: string, options: { readonly settin
       ...(a.files !== undefined ? { files: a.files } : {}),
       ...(a.endpoint !== undefined ? { endpoint: a.endpoint } : {}),
       ...(a.kong !== undefined ? { kong: a.kong.map((path) => resolveUri(root, path)) } : {}),
-      ...(a.consumers !== undefined ? { consumers: Object.fromEntries(Object.entries(a.consumers).map(([name, path]) => [name, resolveUri(root, path)])) } : {}),
+      ...(a.consumers !== undefined ? { consumers: a.consumers } : {}),
       status: a.status ?? "active",
       ...(a.sunset !== undefined ? { sunset: a.sunset } : {}),
       ...(a.supersedes !== undefined ? { supersedes: a.supersedes } : {}),

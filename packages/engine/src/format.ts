@@ -7,6 +7,7 @@ import type { Host } from "./host.ts";
 import type { ApiDocs, Meaning } from "./docs.ts";
 import type { ApiTools } from "./tools.ts";
 import type { ApiReferences } from "./trace.ts";
+import type { RawChange } from "./diff/types.ts";
 import type { ApiTraffic, TrafficOptions, TrafficRule } from "./traffic.ts";
 import type { ApiCases } from "./cases.ts";
 import type { ApiMock, MockOptions } from "./mock.ts";
@@ -127,6 +128,16 @@ export interface VersionProblem {
   readonly fixes: () => readonly Fix[];
 }
 
+/** What a client says in its own queries that it uses of an API. */
+export interface ClientQueries {
+  /** Why they can't be looked at, so that a change that matters could be missed. */
+  readonly problems: readonly { readonly uri: string; readonly message: string }[];
+  /** What the API doesn't have, though they ask for it. */
+  readonly mistakes: readonly { readonly uri: string; readonly message: string }[];
+  /** Whether a change of the API matters to them. "maybe": it depends on the values of variables. */
+  uses(change: RawChange): "yes" | "maybe" | "no";
+}
+
 export interface FormatPack {
   readonly id: string;
   /** Confidence 0–1 that this text is in this format. */
@@ -184,6 +195,8 @@ export interface FormatPack {
   attributes?(graph: ApiGraph, version: string, visit: (operation: OperationAttributes) => void, problem: (text: string, path?: string, source?: OperationSource) => void, sources: ReadonlySet<OperationSource>): void;
   /** Its properties and parameters with their types, to compare them with those of other APIs. */
   names?(graph: ApiGraph, version: string): ApiNames;
+  /** What the queries of a client use. Missing for a format whose clients have no such files. */
+  queries?(graph: ApiGraph, files: readonly { readonly uri: string; readonly text: string }[]): ClientQueries;
   /** Compares recorded requests and answers with the API (FR-MOCK-9). */
   traffic?(graph: ApiGraph, version: string, options?: TrafficOptions): ApiTraffic;
   /** The rules that `traffic` can break. */
