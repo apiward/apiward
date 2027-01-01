@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { diffApis, MemoryHost, TrafficCheck, type ApiGraph, type Exchange } from "@apiward/engine";
+import { graphqlPack } from "@apiward/format-graphql";
 import { openapiPack } from "@apiward/format-openapi";
 import { sortTraffic } from "../src/verify/apis.ts";
 import { quick } from "./slow-input.ts";
@@ -13,7 +14,7 @@ const exchange = (path: string, answerBody: string): Exchange => ({ at: "line 1"
 
 function observe(what: string, before: ApiGraph, after: ApiGraph, exchanges: readonly Exchange[]) {
   const traffic = openapiPack.traffic!(before, "3.1.0");
-  const usage = traffic.usage!();
+  const usage = traffic.usage();
   const check = new TrafficCheck(before, traffic);
   // What the comparison takes has limits of its own
   sortTraffic(exchanges.slice(0, 1), [{ id: "a", version: "3.1.0", pack: openapiPack, graph: before, check }], undefined);
@@ -40,7 +41,7 @@ describe("text made to be slow: what recorded traffic uses", () => {
     const graph = await openapiPack.assemble("mem:///a.json", new MemoryHost({ "mem:///a.json": JSON.stringify({ openapi: "3.2.0", info: { title: "A", version: "1" }, paths: Object.fromEntries(list(500, (i) => [`/p${i}`, { $ref: "#/components/pathItems/I0" }])), components: { pathItems: items, schemas: { S: { type: "string" } } } }) }));
     const traffic = openapiPack.traffic!(graph, "3.2.0");
     const check = new TrafficCheck(graph, traffic);
-    const usage = (check.usage = traffic.usage!());
+    const usage = (check.usage = traffic.usage());
     sortTraffic([{ ...exchange("/p1", ""), query: "p1=a" }], [{ id: "a", version: "3.2.0", pack: openapiPack, graph, check }], undefined);
     // Without diffApis, which has a limit for such paths
     const before = graph.resolve(graph.entry!, "#/components/schemas/S")!;
@@ -73,5 +74,23 @@ describe("text made to be slow: what recorded traffic uses", () => {
       ["Rest", `{${list(200_000, (i) => `"k${i}":{}`).join()}}`],
     ];
     for (const [name, body] of bodies) observe(`${name} with ${body.length} characters`, before, after, [exchange(`/${name}`, body)]);
+  });
+
+  it("what traffic uses: GraphQL types with many interfaces, and as many different queries", async () => {
+    const n = 2000;
+    const fields = list(n, (i) => `f${i}(a: Int): Int`).join(" ");
+    const schema = (more: string) => `${list(n, (i) => `interface I${i} { id: Int }`).join("\n")}\ntype T implements ${list(n, (i) => `I${i}`).join(" & ")} { id: Int ${more} }\ntype Query { t: T }\n`;
+    const load = (text: string) => graphqlPack.assemble("mem:///a.graphql", new MemoryHost({ "mem:///a.graphql": text }));
+    const [before, after] = [await load(schema(fields)), await load(schema(""))];
+    const traffic = graphqlPack.traffic!(before, "2025");
+    const usage = traffic.usage();
+    const check = new TrafficCheck(before, traffic);
+    check.usage = usage;
+    const circle = "fragment a on T { ...b id } fragment b on T { ...a id }";
+    const asks = list(n, (i) => ({ ...exchange("/graphql", '{"data":{"t":{"id":1}}}'), method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ query: `{ t { f${i} f${(i * 7) % n}(a: 1) ...a } } ${circle}` }) }));
+    quick("count: queries", () => sortTraffic(asks, [{ id: "a", version: "2025", pack: graphqlPack, graph: before, check }], undefined), 5000);
+    assert.equal(usage.summary()?.requests, n);
+    const { changes } = quick("say: queries", () => diffApis(before, after, graphqlPack, { usage }), 8000);
+    assert.equal(changes.filter((c) => c.observed?.status === "seen").length, n);
   });
 });

@@ -1,10 +1,11 @@
 /** What a GraphQL request asks for, and what is wrong with it. */
 import type { Deviation, Exchange, TrafficPlace } from "@apiward/engine";
 import { isNonNull, type TypeDef } from "../model.ts";
-import { parseQuery, TooDeep, type Operation, type QueryDocument, type Selections, type Variable } from "../syntax/query.ts";
+import { parseQuery, TooDeep, type Directive, type Operation, type QueryDocument, type Selections, type Variable } from "../syntax/query.ts";
 import type { Budget } from "./budget.ts";
 import { clipped } from "./names.ts";
 import type { Schema } from "./schema.ts";
+import { answered, noteGiven, type Use } from "./usage.ts";
 import { checkInput, inputWhere, type Json, type Wrong } from "./values.ts";
 
 export type Record_ = Readonly<Record<string, unknown>>;
@@ -126,7 +127,7 @@ const ACCEPTS = "The API accepts a wrong request: ";
 export const accepted = (message: string, place: TrafficPlace): Deviation => ({ rule: "wrong-request-refused", place, message: `${ACCEPTS}${message}` });
 
 /** What the schema doesn't allow: fields, arguments, their values, and variables. Each fragment is looked at once. */
-export function checkRequest(schema: Schema, budget: Budget, { document, operation, variables: given }: Extract<Asked, { document: unknown }>): Checked {
+export function checkRequest(schema: Schema, budget: Budget, { document, operation, variables: given }: Extract<Asked, { document: unknown }>, use?: Use): Checked {
   const root = schema.root(operation.type);
   if (root === undefined) return { deviations: [{ rule: "operation-documented", place: schema.home, message: `The API has a ${operation.type}, and the contract has none` }], foreign: true, known: false };
   const out: Deviation[] = [];
@@ -139,8 +140,25 @@ export function checkRequest(schema: Schema, budget: Budget, { document, operati
     budget.spend(1);
     if (variables.has(v.name)) wrong(`the variable "$${clipped(v.name)}" is there twice`, schema.home);
     variables.set(v.name, v);
-    checkVariable(schema, budget, v, given, wrong);
+    checkVariable(schema, budget, v, given, wrong, use);
   }
+  use?.add(`schema.${operation.type}`);
+  const directives = (all: readonly Directive[]) => {
+    if (use === undefined) return;
+    for (const d of all) {
+      budget.spend(1);
+      const def = schema.model.directives.get(d.name);
+      if (def === undefined) continue;
+      use.add(`@${d.name}`);
+      noteGiven(use, budget, (name) => `@${d.name}(${name})`, def.args, d.args, variables);
+      for (const [name, value] of d.args) {
+        const arg = def.args.get(name);
+        // Only for what is used: mistakes can be for a tool between the client and the API
+        if (arg !== undefined) checkInput(schema, budget, schema.ref(arg.type), value, inputWhere(schema, name, arg), variables, () => {}, use);
+      }
+    }
+  };
+  for (const { directives: own } of [operation, ...operation.variables]) directives(own);
   const undeclared = new Set<string>();
   /** Which fragments one has in it; "" is the operation. */
   const spreads = new Map<string, Set<string>>();
@@ -155,7 +173,7 @@ export function checkRequest(schema: Schema, budget: Budget, { document, operati
     for (const [name, value] of named) {
       const arg = has.get(name);
       if (arg === undefined) wrong(`${label} has no argument "${clipped(name)}"`, place);
-      else checkInput(schema, budget, schema.ref(arg.type), value, inputWhere(schema, `${label}(${name})`, arg), variables, wrong);
+      else checkInput(schema, budget, schema.ref(arg.type), value, inputWhere(schema, `${label}(${name})`, arg), variables, wrong, use);
       uses(value);
     }
   };
@@ -172,6 +190,7 @@ export function checkRequest(schema: Schema, budget: Budget, { document, operati
     const { selections, type, inside } = next;
     for (const s of selections) {
       budget.spend(1);
+      directives(s.directives);
       for (const d of s.directives) {
         // Others can be for a tool between the client and the API, and schema files often leave them out
         const def = d.name === "skip" || d.name === "include" ? schema.model.directives.get(d.name) : undefined;
@@ -179,6 +198,9 @@ export function checkRequest(schema: Schema, budget: Budget, { document, operati
       }
       if (s.kind === "inline" || s.kind === "spread") {
         const fragment = s.kind === "spread" ? document.fragments.get(s.name) : undefined;
+        const on = s.kind === "spread" ? fragment?.on : s.on;
+        // Each time: a fragment can be in several unions
+        if (on !== undefined && type?.kind === "UNION" && schema.type(on) !== undefined) use?.add(`${type.name}|${on}`);
         if (s.kind === "spread") {
           if (fragment === undefined) {
             wrong(`the fragment "${clipped(s.name)}" isn't in its query`, schema.home);
@@ -188,10 +210,11 @@ export function checkRequest(schema: Schema, budget: Budget, { document, operati
           spreads.set(inside, has.add(s.name));
           if (spreads.has(s.name)) continue;
           spreads.set(s.name, new Set());
+          directives(fragment.directives);
         }
-        const on = fragment?.on ?? (s.kind === "inline" ? s.on : undefined);
         const target = on === undefined ? type : schema.type(on);
         if (on !== undefined && (target === undefined || !["OBJECT", "INTERFACE", "UNION"].includes(target.kind))) wrong(`a fragment is for ${clipped(on)}, which ${target === undefined ? "the contract doesn't have" : "has no fields"}`, schema.home);
+        if (target !== undefined) use?.add(target.name);
         // But not every one has the same entities
         if (type?.name === "_Entity" && on !== undefined && on !== type.name) target === undefined ? unknown++ : known++;
         work.push({ selections: fragment?.selections ?? (s.kind === "inline" ? s.selections : []), type: target, inside: fragment?.name ?? inside });
@@ -215,6 +238,12 @@ export function checkRequest(schema: Schema, budget: Budget, { document, operati
       }
       if (!type.name.startsWith("__")) args(label, field.args, s.args, schema.at(field.loc));
       const target = schema.type(schema.named(field.type));
+      if (use !== undefined) {
+        use.add(type.name);
+        use.add(label);
+        noteGiven(use, budget, (name) => `${label}(${name})`, field.args, s.args, variables);
+      }
+      if (target !== undefined) use?.add(target.kind === "ENUM" ? answered(target.name) : target.name);
       const leaf = target?.kind === "SCALAR" || target?.kind === "ENUM";
       if (target !== undefined && leaf !== (s.selections === undefined)) wrong(leaf ? `${label} is ${field.type}, which has no fields to ask for` : `${label} is ${field.type}, and the request doesn't say which fields it wants`, schema.typeOf(field.loc));
       if (s.selections !== undefined) work.push({ selections: s.selections, type: leaf ? undefined : target, inside });
@@ -224,14 +253,15 @@ export function checkRequest(schema: Schema, budget: Budget, { document, operati
   return { deviations: out, foreign: known === 0 && unknown > 0, known: known > 0 };
 }
 
-function checkVariable(schema: Schema, budget: Budget, v: Variable, given: Record_, wrong: Wrong): void {
+function checkVariable(schema: Schema, budget: Budget, v: Variable, given: Record_, wrong: Wrong, use: Use | undefined): void {
   const label = `the variable "$${clipped(v.name)}"`;
   const target = schema.type(schema.named(v.type));
   if (target === undefined || !["SCALAR", "ENUM", "INPUT_OBJECT"].includes(target.kind)) return wrong(`${label} is ${clipped(v.type)}, ${target === undefined ? "which the contract doesn't have" : "which can't be sent"}`, schema.home);
+  use?.add(target.name);
   const where = { label, place: schema.home, preset: false };
   const type = schema.ref(v.type);
-  if (v.default !== undefined) checkInput(schema, budget, type, v.default, where, new Map(), wrong);
-  if (Object.hasOwn(given, v.name)) checkInput(schema, budget, type, { kind: "json", value: given[v.name] } satisfies Json, where, new Map(), wrong);
+  if (v.default !== undefined) checkInput(schema, budget, type, v.default, where, new Map(), wrong, use && (Object.hasOwn(given, v.name) ? { ...use, lacks: () => {} } : use));
+  if (Object.hasOwn(given, v.name)) checkInput(schema, budget, type, { kind: "json", value: given[v.name] } satisfies Json, where, new Map(), wrong, use);
   else if (isNonNull(v.type) && v.default === undefined) wrong(`${label} is ${clipped(v.type)}, and it is missing`, schema.home);
 }
 

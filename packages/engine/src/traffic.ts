@@ -117,8 +117,8 @@ export interface ApiTraffic {
   readonly problems: readonly { readonly uri: string; readonly message: string }[];
   /** Nothing says where the API is called, so this is a guess. Two such APIs can't be told apart. */
   readonly guessed?: string;
-  /** Counts what the recorded requests and answers use. Missing for a format that can't tell. */
-  usage?(): ApiUsage;
+  /** Counts what the recorded requests and answers use. */
+  usage(): ApiUsage;
 }
 
 export interface TrafficOptions {

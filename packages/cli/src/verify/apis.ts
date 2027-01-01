@@ -107,7 +107,7 @@ const below = (e: Exchange, { base }: Place) => e.path.slice(base.length) || "/"
 const reaches = (e: Exchange, { base, hosts }: Place) => (e.origin === undefined || hosts.size === 0 || hosts.has(e.origin)) && (e.path === base || e.path.startsWith(`${base}/`));
 const hasHost = (e: Exchange, { own }: Place) => e.origin !== undefined && own.has(e.origin);
 
-/** Rule 2: the places of the GraphQL API that claims a request, or of several that aren't compared. */
+/** Rule 2: the places of the GraphQL API that claims a request, or of several. */
 function claimOf(e: Exchange, places: readonly Place[], server: Server | undefined): readonly Place[] {
   const claims = places.flatMap((p) => {
     const fit = p.site.takes?.(e, below(e, p), server !== undefined && isCompared(p)) ?? 0;
@@ -118,8 +118,6 @@ function claimOf(e: Exchange, places: readonly Place[], server: Server | undefin
   const left = told ? claims.filter(({ p }) => isCompared(p) || (p.api as Rival).unnamed !== true) : claims;
   const best = left.reduce((most, c) => Math.max(most, c.fit), 0);
   const chosen = left.filter((c) => c.fit === best).map((c) => c.p);
-  const apis = new Set(chosen.map((p) => p.api));
-  if (apis.size > 1 && chosen.some(isCompared)) throw new UnclearTraffic([...apis].map((api) => api.id));
   return chosen;
 }
 
@@ -142,8 +140,9 @@ function claimOf(e: Exchange, places: readonly Place[], server: Server | undefin
  *
  * `tell.either`: about each API that rule 4 could as well have given a request to, as they have the same address and the operation.
  * `tell.rival`: about a request that a rival claims.
+ * `tell.unclear`: about the GraphQL APIs that could all have a request, instead of an error. It is for none of them.
  */
-export function sortTraffic(exchanges: readonly Exchange[], apis: readonly TrafficApi[], server: Server | undefined, sure = false, rivals: readonly Rival[] = [], tell: { readonly either?: (e: Exchange, api: TrafficApi) => void; readonly rival?: () => void } = {}): number {
+export function sortTraffic(exchanges: readonly Exchange[], apis: readonly TrafficApi[], server: Server | undefined, sure = false, rivals: readonly Rival[] = [], tell: { readonly either?: (e: Exchange, api: TrafficApi) => void; readonly unclear?: (apis: ReadonlySet<TrafficApi>) => void; readonly rival?: () => void } = {}): number {
   const seen = new Set(exchanges.map((e) => e.origin));
   const places = [
     ...apis.flatMap((api) => placesOf(api, api.check.traffic.sites, seen, server)).sort((a, b) => b.base.length - a.base.length),
@@ -163,6 +162,12 @@ export function sortTraffic(exchanges: readonly Exchange[], apis: readonly Traff
     }
     const near = places.filter((p) => reaches(e, p));
     const claim = claimOf(e, near, server);
+    const claiming = new Set(claim.map((p) => p.api));
+    if (claiming.size > 1 && claim.some(isCompared)) {
+      if (tell.unclear === undefined) throw new UnclearTraffic([...claiming].map((api) => api.id));
+      tell.unclear(new Set(claim.filter(isCompared).map((p) => p.api)));
+      continue;
+    }
     if (claim.length > 0 && !claim.some(isCompared)) tell.rival?.();
     const others = near.filter(isCompared).filter((p) => p.site.takes === undefined && (claim.length === 0 || p.site.names?.(e, below(e, p)) === true));
     const candidates = [...claim.filter(isCompared), ...others.filter((p) => hasHost(e, p)), ...others.filter((p) => !hasHost(e, p))];

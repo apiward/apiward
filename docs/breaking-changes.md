@@ -214,7 +214,9 @@ The [same recordings](verify.md#recordings) work as for `apiward verify`: HAR fi
 
 Requests are counted, and not objects: a list with 100 orders is one answer. A shared schema is counted in all operations that use it, and requests and answers are counted apart. The output has numbers and names from the contract, and nothing that was sent.
 
-What can't be told, and is `unknown`: GraphQL, streams (`itemSchema`), bodies in a media type that the contract doesn't have, webhooks and callbacks, servers and security schemes, media types of Swagger 2.0, and parts of a schema that depend on a condition (`if`, `not`, `patternProperties`, `dependentSchemas` and similar).
+What can't be told, and is `unknown`: streams (`itemSchema`), bodies in a media type that the contract doesn't have, webhooks and callbacks, servers and security schemes, media types of Swagger 2.0, and parts of a schema that depend on a condition (`if`, `not`, `patternProperties`, `dependentSchemas` and similar).
+
+**GraphQL:** a request says itself what it uses, so the fields, arguments, input fields, enum values, fragments and directives of its query and variables are counted, and always as requests. A field that is asked for through an interface counts for the types that implement it, too. What is in the answers isn't looked at: for a new enum value, the report says how many requests get that enum. If some requests can't be read, such as those with only the ID of a persisted query, a field that wasn't seen is `unknown`. So are subscriptions, which recordings rarely have. For an argument that becomes required, or whose default changes, the report counts the requests that leave it out somewhere.
 
 <details><summary>The same for scripts, with --format json</summary>
 
@@ -231,7 +233,7 @@ Each change has `observed`:
 
 Things that were added to the API as a whole, such as an operation, have no `observed`.
 
-Each API has `traffic`, with the number of requests, the operations that they were for, and when the first and last one were sent if the recording says it. An API that can't be counted, such as GraphQL, has none.
+Each API has `traffic`, with the number of requests, the operations that they were for, and when the first and last one were sent if the recording says it. An API that can't be counted, such as one whose old description can't be read, has none.
 
 </details>
 
