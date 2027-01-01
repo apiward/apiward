@@ -72,6 +72,8 @@ The editor of the [playground](https://apiward.github.io/apiward/playground/) fo
 
 **Docs** leads to the text too: the name of a schema opens its definition in the editor, and **Open in editor** the operation. **Open in Docs** goes the other way.
 
+**Collapse all** leaves the paths, operations and schemas of a long description, each in one line. The arrow next to a line number opens or collapses one block, and so do Ctrl+Shift+`[` and `]` (on a Mac, Cmd+Option+`[` and `]`). The check, Copy, Download and Share always use the whole text.
+
 ## Other editors
 
 Without any setup, `npx apiward check --watch` in a terminal checks again each time you save.

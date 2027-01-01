@@ -663,7 +663,12 @@ paths:
   await evaluate("document.querySelector('.fixes button').click()");
   await waitFor(`document.getElementById('text').value !== ${JSON.stringify(original)} && ${checked} && ${fixes} < ${count}`, "the fix");
   expect(true, "a Fix button fixes the problem");
-  await evaluate("document.execCommand('undo')");
+  const key = async (code: string, keyName: string, modifiers = 0, keyCode = keyName.toUpperCase().charCodeAt(0)) => {
+    for (const type of ["rawKeyDown", "keyUp"]) await s("Input.dispatchKeyEvent", { type, code, key: keyName, modifiers, windowsVirtualKeyCode: keyCode });
+  };
+  const isMac = await evaluate<boolean>("/Mac/.test(navigator.platform)");
+  const undo = () => key("KeyZ", "z", isMac ? 4 : 2);
+  await undo();
   expect((await evaluate<string>("document.getElementById('text').value")) === original, "undo takes the fix back");
   await waitFor(`${checked} && ${fixes} === ${count}`, "the problems to come back");
   expect(await evaluate<boolean>("[...document.querySelectorAll('.issue:not(.suppressed)')].every(e => e.querySelector('.fixes button') || /How to fix:/.test(e.textContent))"), "every problem has a Fix button or says how to fix it");
@@ -674,6 +679,70 @@ paths:
   await evaluate("document.querySelector('#fixed button').click()");
   await waitFor(`document.getElementById('text').value === ${JSON.stringify(original)} && document.getElementById('fixed').hidden`, "undo");
   expect(true, "Fix all fixes them, and can be undone");
+
+  // Collapsed blocks. The check, a copy and a link always have the whole text
+  await evaluate("document.querySelector('[data-sample=coffee]').click()");
+  await waitFor(`${checked} && document.getElementById('editor-title').textContent.startsWith('coffee')`, "the sample to collapse");
+  const T = "document.getElementById('text')";
+  const whole = await evaluate<string>(`${T}.value`);
+  const rows = () => evaluate<string[]>(`${T}.value.split('\\n')`);
+  const foldAll = () => evaluate("document.getElementById('fold-all').click()");
+  const goTo = (text: string) => callWith("function (text) { const t = document.getElementById('text'); const at = t.value.indexOf(text); t.focus(); t.setSelectionRange(at, at); t.dispatchEvent(new Event('keyup')); }", text);
+  await foldAll();
+  const few = await rows();
+  expect(few.length < 60 && ["paths:", "  /drinks:", "  /orders:", "components:", "  schemas:", "    Order:"].every((l) => few.includes(l)) && !few.some((l) => l.includes("operationId")), "Collapse all leaves the paths and schemas", few.join("|"));
+  const numbers = await evaluate<string[]>("[...document.querySelectorAll('#gutter-lines .ln')].map((e) => e.textContent)");
+  const wholeRows = whole.split("\n");
+  expect(numbers.length > 10 && numbers.every((n, i) => wholeRows[Number(n) - 1] === few[i]), "the line numbers are those of the file", numbers.join());
+  await shot("9-collapsed");
+  await callWith("function (n) { [...document.querySelectorAll('#fold-labels button')].find((b) => b.getAttribute('aria-label') === 'Expand line ' + n).click(); }", String(wholeRows.indexOf("  /drinks:") + 1));
+  expect((await rows()).includes("    get:") && !(await rows()).some((l) => l.includes("operationId")), "a path opens with its operations collapsed");
+  await goTo("title: Coffee shop");
+  expect(!(await rows()).includes("  title: Coffee shop"), "info is collapsed");
+  await goTo("/orders:");
+  await s("Input.insertText", { text: "/x" });
+  await waitFor(checked, "the check of the edit");
+  const edited = whole.replace("  /orders:", "  /x/orders:");
+  await key("BracketRight", "]", isMac ? 5 : 10, 221);
+  await evaluate(`${T}.select()`);
+  const copied = await evaluate<string>(`(() => { const e = new ClipboardEvent('copy', { clipboardData: new DataTransfer(), cancelable: true }); ${T}.dispatchEvent(e); return e.clipboardData.getData('text/plain'); })()`);
+  expect(copied === edited, "a copy has what is collapsed, and an edit of a collapsed line keeps it");
+  // Over everything, and back
+  await s("Input.insertText", { text: "a" });
+  await undo();
+  await undo();
+  expect((await evaluate<string>(`document.getElementById('fold-all').textContent === 'Expand all' && document.getElementById('fold-all').click(), ${T}.value`)) === whole, "undo knows what was collapsed");
+  // Composed characters, as for Japanese, come in steps
+  await foldAll();
+  await goTo("tags:");
+  await evaluate(`${T}.setSelectionRange(${T}.selectionStart + 5, ${T}.selectionStart + 5)`);
+  for (const text of ["k", "か"]) await s("Input.imeSetComposition", { text, selectionStart: 1, selectionEnd: 1 });
+  await s("Input.insertText", { text: "か" });
+  expect((await evaluate<string>(`document.getElementById('fold-all').textContent === 'Expand all' && document.getElementById('fold-all').click(), ${T}.value`)) === whole.replace("\ntags:\n", "\ntags:か\n"), "a composed character leaves what is collapsed");
+  await undo();
+  expect((await evaluate<string>(`${T}.value`)) === whole, "and is taken back at once");
+  await foldAll();
+  await goTo("paths:");
+  await key("Backspace", "Backspace", 0, 8);
+  expect(await evaluate<boolean>(`${T}.value.includes('- name: Menu') && [...document.querySelectorAll('#gutter-lines .ln')].every((l, i) => i === 0 || l.textContent !== '45' || ${T}.value.split('\\n')[parseInt(l.style.top) / 20] === 'paths:')`), "Backspace after a collapsed block opens it, with the right line numbers");
+  await evaluate("document.getElementById('fold-all').click()");
+  expect((await evaluate<string>(`${T}.value`)) === whole, "and deletes nothing");
+  await foldAll();
+  await goTo("    Order:");
+  await key("BracketRight", "]", isMac ? 5 : 10, 221);
+  const opened = await rows();
+  await key("BracketLeft", "[", isMac ? 5 : 10, 219);
+  expect(opened.length > few.length && (await rows()).length === few.length, "the keyboard opens and collapses a block", `${few.length} ${opened.length}`);
+  // To a hidden definition
+  await evaluate("document.getElementById('fold-all').click()");
+  await goTo('$ref: "#/components/schemas/NewOrder"');
+  await foldAll();
+  await callWith("function (n) { [...document.querySelectorAll('#gutter-lines .fold.folded')].find((e) => e.style.top === [...document.querySelectorAll('#gutter-lines .ln')].find((l) => l.textContent === n).style.top).click(); }", String(wholeRows.indexOf("  /orders:") + 1));
+  expect((await rows()).includes("    post:"), "the arrow opens a block");
+  await evaluate("document.getElementById('fold-all').click()");
+  await goTo('$ref: "#/components/schemas/NewOrder"');
+  await evaluate(`${T}.dispatchEvent(new Event('keyup')), document.getElementById('ref-go').click()`);
+  await waitFor(`/^    NewOrder:/.test(${T}.value.split('\\n')[${T}.value.slice(0, ${T}.selectionStart).split('\\n').length - 1])`, "the definition");
 
   // A check of a description by address shows its text again, and must leave it where it is
   if (arg("--url") === undefined) {
