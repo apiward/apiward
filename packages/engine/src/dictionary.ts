@@ -1,5 +1,5 @@
 /** The data dictionary of a project, and the rule that it makes: names that aren't registered, that the team doesn't want, or that have another type. */
-import { PLACES, type NamedValue, type NamePlace } from "./api-names.ts";
+import { PLACES, styleOf, type NamedValue, type NamePlace } from "./api-names.ts";
 import type { FormatPack } from "./format.ts";
 import { guide } from "./guide.ts";
 import { fingerprint, type Severity } from "./issue.ts";
@@ -57,7 +57,8 @@ interface Finding {
   readonly isRegistered?: boolean;
 }
 
-type Check = (value: NamedValue) => Finding | undefined;
+type Use = Pick<NamedValue, "name" | "in" | "types">;
+type Check = (value: Use) => Finding | undefined;
 
 /** Says what is wrong with a name. What is registered is always fine, and each name has one problem at most. */
 function checker(dictionary: Dictionary, mayDiffer: MayDiffer = {}): Check {
@@ -84,7 +85,7 @@ function checkerFor(place: NamePlace, dictionary: Dictionary, differing: Readonl
   const [termsAnyCase, othersAnyCase] = [anyCase(terms), anyCase(others)];
   const found = (severity: Setting, message: string): Finding | undefined => (severity === "off" ? undefined : { severity, message });
   // A header is written in another way than a property with the same words, so only names that are meant for headers say how
-  const isOfOwnStyle = place === "header" || place === "cookie";
+  const isOfOwnStyle = (place === "header" || place === "cookie") && dictionary.in.some((other) => styleOf(other) !== place);
   const examples = [...terms.values()].filter((term) => !isOfOwnStyle || term.in !== undefined);
   const spelled = new Map(examples.map(({ name }) => [plainName(name), name]));
   const extendable = new Map(examples.filter((t) => t.extended !== "off").map((t) => [wordsOf(t.name).join(" "), t]));
@@ -127,7 +128,7 @@ function checkerFor(place: NamePlace, dictionary: Dictionary, differing: Readonl
 }
 
 /** What `dictionary write` has to know about a use of a name: it is still to be registered, it is registered or needn't be, or the check reports it and has to go on doing so. */
-export function statusIn(dictionary: Dictionary, mayDiffer?: MayDiffer): (value: NamedValue) => "new" | "fine" | "reported" {
+export function statusIn(dictionary: Dictionary, mayDiffer?: MayDiffer): (value: Use) => "new" | "fine" | "reported" {
   // Who turns it off for some places only wants the patterns and types there
   const isOff = dictionary.in.every((place) => dictionary.unregistered[place] === "off") ? () => false : (place: NamePlace) => dictionary.unregistered[place] === "off";
   const check = checker({ ...dictionary, unregistered: everywhere("error") }, mayDiffer);

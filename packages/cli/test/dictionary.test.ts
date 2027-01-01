@@ -123,6 +123,17 @@ flag:
     assert.deepEqual(await found("in: [property, header]\nunregistered: off\nterms: { retryAfter: { extended: error } }\n", extended), ["error oldRetryAfter adds to retryAfter, which is in the data dictionary; use that, or register the longer name"]);
   });
 
+  it("takes each term for a header if it is only for headers", async () => {
+    const two = api({}, [{ name: "X-Tenant-Id", in: "header", schema: text }, { name: "XTenant", in: "header", schema: text }]);
+    assert.deepEqual(await found("in: [header]\nunregistered: info\nterms: { X-Tenant: { extended: error } }\n", two), ["error X-Tenant-Id adds to X-Tenant, which is in the data dictionary; use that, or register the longer name", "info XTenant isn't in the data dictionary, which has X-Tenant"]);
+  });
+
+  it("still knows the types of properties if there are endlessly many of headers", async () => {
+    const headers = Object.fromEntries(Array.from({ length: 1400 }, (_, i) => [`X-${i}`, { schema: { allOf: Array.from({ length: 400 }, () => ({ type: "string" })) } }]));
+    const many = { ...api({ zed: { type: "integer" } }), paths: { "/t": { get: { responses: { 200: { description: "OK", headers } } } } } };
+    assert.deepEqual(await found("terms: { zed: { schema: { type: string } } }\n", many), ["error zed is integer here, and string in the data dictionary"]);
+  });
+
   it("reads headers and forms of Swagger 2.0", async () => {
     const old = { swagger: "2.0", info: { title: "A", version: "1" }, paths: { "/t": { post: { parameters: [{ name: "file", in: "formData", type: "file" }, { name: "X-A", in: "header", type: "string" }], responses: { 200: { description: "OK", headers: { "X-B": { type: "integer" } } } } } } } };
     assert.deepEqual(await found("in: [form, header]\nterms: { X-A: { schema: { type: integer } }, X-B: { schema: { type: string } } }\n", old), ["error file isn't in the data dictionary", "error X-A is string here, and integer in the data dictionary", "error X-B is integer here, and string in the data dictionary"]);

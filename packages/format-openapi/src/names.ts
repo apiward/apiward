@@ -115,6 +115,8 @@ export function namesOf(graph: ApiGraph, family: Family, version: string): ApiNa
 
   let lost: string | undefined;
   let remote = 0;
+  // Last, as most projects don't ask for them: reading their types must not leave too few steps for the others
+  const later: (() => void)[] = [];
   walkParts(graph, family, version, {
     refer: (start, step, path, ref, to) => {
       if (to !== undefined) return;
@@ -134,16 +136,19 @@ export function namesOf(graph: ApiGraph, family: Family, version: string): ApiNa
         for (const e of headers.entries) {
           if (family !== "2.0" && SAID_ELSEWHERE.answer.includes(e.key.toLowerCase())) continue;
           const header = referred(start.doc, e.value);
-          add(e.key, "header", start, { node: e.value, key: e.key, up }, schemaOf(header.node), header.node, header.doc);
+          later.push(() => add(e.key, "header", start, { node: e.value, key: e.key, up }, schemaOf(header.node), header.node, header.doc));
         }
       }
       if (type !== "Parameter") return;
       const [name, place] = [get(node, "name"), get(node, "in")];
       const where = isString(place) && Object.hasOwn(PARAMETERS, place.value) ? PARAMETERS[place.value] : undefined;
       if (!isString(name) || where === undefined || (where === "header" && family !== "2.0" && SAID_ELSEWHERE.request.includes(name.value.toLowerCase()))) return;
-      add(name.value, where, start, step, schemaOf(node), node);
+      const addIt = () => add(name.value, where, start, step, schemaOf(node), node);
+      if (where === "header" || where === "cookie") later.push(addIt);
+      else addIt();
     },
   });
+  for (const addIt of later) addIt();
   const names = [...out.values()].map(({ value, places }): NamedValue => ({
     ...value,
     count: places.length,

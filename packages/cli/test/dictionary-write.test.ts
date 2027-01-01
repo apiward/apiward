@@ -131,6 +131,11 @@ describe("apiward dictionary write", () => {
     from(["p", "q", "r"], "in: [query, path]\nflag: [{ pattern: _, in: [query], message: No }]\n");
     const all = terms(read("names.yaml"));
     assert.deepEqual([all["user_id"].in, all["userId"].in], [["path"], undefined]);
+    // Also if no API has it there
+    api("p.json", {}, [at("user_id", "path")]);
+    from(["p", "q", "r"], "in: [query, path]\nflag: [{ pattern: _, in: [query], message: No }]\n");
+    assert.deepEqual(Object.keys(terms(read("names.yaml"))), ["user_id", "userId"]);
+    api("p.json", {}, [at("user_id", "path"), at("user_id", "query")]);
     const off = "in: [property, query, path]\nunregistered: { query: off, path: off }\nterms:\n  userId: { in: [property] }\n  user_ID: {}\n";
     assert.match(from(["p", "r"], off).out, /^names\.yaml has all names already\n(?!·.*left out)/);
   });

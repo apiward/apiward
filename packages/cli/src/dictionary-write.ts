@@ -47,7 +47,7 @@ interface Entry {
 export function writeDictionary(all: readonly ApiWithNames[], mayDiffer: Readonly<Record<string, string>> = {}, before?: { readonly text: string; readonly uri: string; readonly dictionary: Dictionary }): Written {
   const differing = new Set(Object.keys(mayDiffer).map(plainName));
   const byName = new Map<string, { family: string; api: string; value: NamedValue }[]>();
-  const statusOf = before === undefined ? () => "new" as const : statusIn(before.dictionary, mayDiffer);
+  const statusOf: ReturnType<typeof statusIn> = before === undefined ? () => "new" : statusIn(before.dictionary, mayDiffer);
   const places = before?.dictionary.in ?? USUAL_PLACES;
   /** Where the check reports a name, which must go on. */
   const left = new Map<string, Set<NamePlace>>();
@@ -92,8 +92,8 @@ export function writeDictionary(all: readonly ApiWithNames[], mayDiffer: Readonl
     if (first === undefined || families.size === 1 || differing.has(plain)) continue;
     for (const other of others) {
       for (const place of has.get(other) ?? []) {
-        // The check can report the usual spelling here
-        if (styleOf(place) === style && left.get(first)?.has(place) !== true) instead.set(other, (instead.get(other) ?? new Map()).set(place, first));
+        // The file can forbid the usual spelling here
+        if (styleOf(place) === style && statusOf({ name: first, in: place }) !== "reported") instead.set(other, (instead.get(other) ?? new Map()).set(place, first));
       }
     }
   }
