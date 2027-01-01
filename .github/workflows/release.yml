@@ -147,8 +147,11 @@ jobs:
           npm publish "./apiward-$VERSION.tgz" --access public --tag "$tag" --ignore-scripts
       - name: Wait until npm serves it
         run: |
-          for _ in $(seq 1 60); do
-            if curl -sf -o /dev/null "https://registry.npmjs.org/apiward/$VERSION"; then exit 0; fi
+          # npm can list a version before it has the file, and its cache keeps a 404 for 5 minutes.
+          # So each try has an address of its own, and the usual one is only asked for when the file is there.
+          for i in $(seq 1 60); do
+            if curl -sf -o /dev/null "https://registry.npmjs.org/apiward/$VERSION" &&
+              curl -sf -o /dev/null "https://registry.npmjs.org/apiward/-/apiward-$VERSION.tgz?try=$GITHUB_RUN_ID-$i"; then exit 0; fi
             sleep 10
           done
           echo "::error::npm accepted apiward@$VERSION but doesn't serve it after 10 minutes. If it was staged, approve it on npmjs.com. Then tag the commit by hand."
