@@ -9,7 +9,7 @@ import { packs } from "../src/runner.ts";
 
 /** Git on Windows checks files out with CRLF. Every result must be where it is with LF. */
 
-const ROOTS = ["../../web/samples", "../../format-openapi/test/fixtures"].map((p) => fileURLToPath(new URL(p, import.meta.url)));
+const ROOTS = ["../../../examples", "../../web/samples", "../../format-openapi/test/fixtures"].map((p) => fileURLToPath(new URL(p, import.meta.url)));
 const files = (dir: string): string[] =>
   readdirSync(dir).flatMap((name) => {
     const path = join(dir, name);

@@ -2,13 +2,14 @@ import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
-import { fileURLToPath } from "node:url";
 import { MemoryHost, type ApiCases, type ContractCase } from "@apiward/engine";
 import { openapiPack } from "@apiward/format-openapi";
 import { readRecording } from "../src/verify/recorded.ts";
 import { folder } from "./folder.ts";
+import { filesOfSample } from "../../../scripts/samples.ts";
 
-const SAMPLES = fileURLToPath(new URL("../../web/samples/", import.meta.url));
+/** The text of a sample that is one file. */
+const sample = (name: string): string => Object.values(filesOfSample(name))[0]!;
 const { dir, run } = folder();
 
 const load = async (text: string) => {
@@ -218,14 +219,14 @@ describe("cases of a contract", () => {
   });
 
   it("are the same for the same seed", async () => {
-    const text = readFileSync(join(SAMPLES, "coffee-3.1.yaml"), "utf8");
+    const text = sample("coffee");
     const all = async (seed: number) => JSON.stringify((await casesOf(text, seed)).operations.map((o) => o.make()));
     assert.equal(await all(7), await all(7));
   });
 
-  for (const sample of ["coffee-3.1.yaml", "trains-3.0.yaml", "cinema-3.2.yaml", "parcels-2.0.yaml", "petstore-3.0.yaml"]) {
-    it(`get the expected answers from the mock: ${sample}`, async () => {
-      const { graph, version } = await load(readFileSync(join(SAMPLES, sample), "utf8"));
+  for (const name of ["coffee", "trains", "cinema", "swagger", "petstore"]) {
+    it(`get the expected answers from the mock: ${name}`, async () => {
+      const { graph, version } = await load(sample(name));
       const mock = openapiPack.mock!(graph, version, { seed: 1, invalidStatus: 422 });
       const { operations } = openapiPack.cases!(graph, version, 1);
       let n = 0;

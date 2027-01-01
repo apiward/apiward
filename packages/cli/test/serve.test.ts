@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, readFileSync } from "node:fs";
+import { chmodSync } from "node:fs";
 import { request as httpRequest } from "node:http";
 import { join } from "node:path";
 import { before, describe, it } from "node:test";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { pathToFileURL } from "node:url";
 import { compileSchema, parseJson } from "@apiward/engine";
 import { mostText, precheckBatch, type BatchItem } from "../src/serve/batch.ts";
 import { describeService } from "../src/serve/description.ts";
@@ -13,8 +13,10 @@ import { serviceOf } from "../src/serve/rules.ts";
 import { sandboxUnsupported } from "../src/sandbox/index.ts";
 import { contractOf } from "./contract.ts";
 import { folder, launch, MAIN } from "./folder.ts";
+import { filesOfSample } from "../../../scripts/samples.ts";
 
-const SAMPLES = fileURLToPath(new URL("../../web/samples/", import.meta.url));
+/** The text of a sample that is one file. */
+const sample = (name: string): string => Object.values(filesOfSample(name))[0]!;
 
 type Json = any;
 const contract = contractOf(describeService("x", true));
@@ -82,8 +84,8 @@ describe("apiward serve: without a config", () => {
   };
 
   it("checks the playground's samples, sent as they are", async () => {
-    for (const [file, version] of [["parcels-2.0.yaml", "2.0"], ["petstore-3.0.yaml", "3.0.3"]] as const) {
-      const r = await s.call("/v1/check?api=shop", readFileSync(join(SAMPLES, file), "utf8"));
+    for (const [name, version] of [["swagger", "2.0"], ["petstore", "3.0.3"]] as const) {
+      const r = await s.call("/v1/check?api=shop", sample(name));
       assert.deepEqual([r.status, r.body.pass, r.body.api], [200, false, { name: "shop", format: "openapi", version }]);
       assert.ok(r.body.issues.length > 5 && r.body.issues.every((i: Json) => i.file === "openapi.yaml" && i.line > 0));
       follows("CheckResult", r.body);
@@ -91,7 +93,7 @@ describe("apiward serve: without a config", () => {
   });
 
   it("gives SARIF when asked", async () => {
-    const r = await s.call("/v1/check", readFileSync(join(SAMPLES, "petstore-3.0.yaml"), "utf8"), { accept: "application/sarif+json" });
+    const r = await s.call("/v1/check", sample("petstore"), { accept: "application/sarif+json" });
     assert.equal(r.type, "application/sarif+json");
     assert.equal(r.body.version, "2.1.0");
     assert.equal(r.body.runs[0].results[0].locations[0].physicalLocation.artifactLocation.uri, "openapi.yaml");
@@ -118,7 +120,7 @@ describe("apiward serve: without a config", () => {
     assert.deepEqual([d.body.pass, d.body.summary.failing, d.body.changes[0].kind], [false, 1, "constraint-tightened"]);
     assert.equal(d.body.changes[0].details.field, "maximum");
     follows("DiffResult", d.body);
-    const u = await s.call("/v1/upgrade", { spec: readFileSync(join(SAMPLES, "parcels-2.0.yaml"), "utf8"), to: "3.1" });
+    const u = await s.call("/v1/upgrade", { spec: sample("swagger"), to: "3.1" });
     assert.deepEqual([u.body.from, u.body.to, Object.keys(u.body.files), u.body.changesForClients], ["2.0", "3.1.0", ["openapi.yaml"], []]);
     follows("UpgradeResult", u.body);
     assert.equal((await s.call("/v1/upgrade?to=3.2", spec())).body.to, "3.2.0");

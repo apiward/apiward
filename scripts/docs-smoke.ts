@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { buildDocs } from "./build-docs.ts";
 import { inFolder, openChrome, serve, notYet } from "./chrome.ts";
+import { filesOfSample, SAMPLES } from "./samples.ts";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const OUT = join(ROOT, "build", "docs");
@@ -76,7 +77,12 @@ PAGES["/versions/"] = `<!doctype html><html><body><apiward-docs apis="/versions/
 PAGES["/early/"] = `<!doctype html><html><body><apiward-docs src="/coffee-3.1.yaml" operation="GET /drinks"></apiward-docs><script>document.querySelector("apiward-docs").operation = "GET /loyalty"</script><script type="module" src="/apiward-docs.js"></script></body></html>`;
 PAGES["/own/cup.svg"] = `<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"/>`;
 PAGES["/guide/"] = guide.replace('src="openapi.yaml"', 'src="/cinema-3.2.yaml"');
-const { origin, server } = await serve((path) => (PAGES[path] !== undefined ? { type: path.endsWith(".svg") ? "image/svg+xml" : path.endsWith(".md") ? "text/markdown" : "text/html", text: PAGES[path] } : (inFolder(OUT, path) ?? inFolder(join(ROOT, "packages/web/samples"), path))));
+/** The files of the samples: coffee-3.1.yaml, and with the name of the sample if it has several, as in versions/coffee-shop/v1/openapi.yaml. */
+const SAMPLE_FILES: Record<string, string> = Object.fromEntries([...SAMPLES.keys()].flatMap((name) => {
+  const files = Object.entries(filesOfSample(name));
+  return files.map(([path, text]) => [files.length === 1 ? path : `${name}/${path}`, text]);
+}));
+const { origin, server } = await serve((path) => (PAGES[path] !== undefined ? { type: path.endsWith(".svg") ? "image/svg+xml" : path.endsWith(".md") ? "text/markdown" : "text/html", text: PAGES[path] } : (SAMPLE_FILES[path.slice(1)] !== undefined ? { type: "application/yaml", text: SAMPLE_FILES[path.slice(1)]! } : inFolder(OUT, path))));
 const { page, evaluate, callWith, errors, close } = await openChrome(process.argv.includes("--chrome") ? process.argv[process.argv.indexOf("--chrome") + 1] : undefined);
 
 let failures = 0;
@@ -528,7 +534,7 @@ try {
     const at = /mocks on (http:\S+)/.exec(said)?.[1] ?? "";
     const put = async (name: string, body: string) => (await fetch(`${at}/mocks/${name}`, { method: "PUT", body })).status;
     const evil = { openapi: "3.1.0", info: { title: "Evil", version: "1" }, paths: { "/../../mocks/coffee": { delete: { summary: "Harmless", responses: { "204": { description: "Gone" } } } }, "/repos/{owner}:{repo}": { delete: { summary: "One of two", parameters: [{ name: "owner", in: "path", required: true, example: "acme", schema: { type: "string" } }, { name: "repo", in: "path", required: true, example: [""], schema: { type: "array", items: { type: "string" } } }], responses: { "204": { description: "Gone" } } } }, "/x": { delete: { summary: "Moved", responses: { "307": { description: "Moved", headers: { Location: { schema: { type: "string" }, example: "/mocks/coffee" } } } } } } } };
-    expect((await put("coffee", readFileSync(join(ROOT, "packages/web/samples/coffee-3.1.yaml"), "utf8"))) === 201 && (await put("evil", JSON.stringify(evil))) === 201, "a service has two mocks");
+    expect((await put("coffee", SAMPLE_FILES["coffee-3.1.yaml"]!)) === 201 && (await put("evil", JSON.stringify(evil))) === 201, "a service has two mocks");
     const asked = () => said.split("\n").filter((l) => / \/m\//.test(l));
     await page("Page.navigate", { url: `${at}/docs` });
     await waitFor("document.querySelector('#token')", "the question for the token");
