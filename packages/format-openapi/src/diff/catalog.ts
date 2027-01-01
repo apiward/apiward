@@ -90,6 +90,8 @@ interface Servers {
 }
 /** Security requirements, servers and callbacks to look at for all operations together: each can have those that all others share. */
 const MOST_SHARED = 1_000_000;
+/** Media types and headers of changed bodies and answers, for each operation that has them. */
+const MOST_REPEATED = 3_000_000;
 /** A callback's request counts as so many: its payload is compared too. */
 const PAYLOAD_COST = 10;
 
@@ -161,6 +163,8 @@ export function normalizeTemplate(template: string): string {
 function templateParams(template: string): string[] {
   return [...template.matchAll(/\{([^}]*)\}/g)].map((m) => m[1] ?? "");
 }
+
+const sizeOfNode = (n: Node | undefined): number => (n?.kind === "object" ? n.entries.length : n?.kind === "array" ? n.items.length : 0);
 
 class OpenApiDiff {
   private readonly before: ApiGraph;
@@ -895,7 +899,7 @@ class OpenApiDiff {
     const ar = isTrue(get(ab.node, "required"));
     if (!br && ar) this.push({ kind: "request-body-became-required", direction: "input", message: `The request body of ${group} became required`, subject, group, before: bb, after: ab });
     if (br && !ar) this.push({ kind: "request-body-became-optional", direction: "input", message: `The request body of ${group} became optional`, subject, group, before: bb, after: ab });
-    this.content(bb, ab, "input", "request body", group, subject);
+    this.once(bb, ab, () => this.content(bb, ab, "input", "request body", group, subject));
   }
 
   /** Without what the other version couldn't read, unless it has a field with the same name. */
@@ -1058,8 +1062,10 @@ class OpenApiDiff {
       const subject = `${opSubject} response ${y.key}`;
       if (this.lost(x.loc, y.loc, "output", `The ${y.label} response`, group, subject)) continue;
       this.texts?.part(x.use, y.use, { what: `the ${y.label} response of ${group}`, subject, group });
-      this.headers(x.loc, y.loc, y.label, group, subject);
-      this.content(x.loc, y.loc, "output", `${y.label} response`, group, subject);
+      this.once(x.loc, y.loc, () => {
+        this.headers(x.loc, y.loc, y.label, group, subject);
+        this.content(x.loc, y.loc, "output", `${y.label} response`, group, subject);
+      });
     }
   }
 
@@ -1196,32 +1202,45 @@ class OpenApiDiff {
     if (this.counted > MOST_SHARED) throw new DiffProblem(`the operations have too many ${what} to compare them all`);
   }
 
+  /** How many operations use the same body or answer of the old version. */
+  private readonly uses = new Map<Node, number>();
+
   /** Counts what operations have in common each time that it is compared again. Before anything is compared, as that takes long. */
   private countShared(graph: ApiGraph, operations: readonly Operation[]): void {
     const seen = new Map<Node, number>();
-    const size = (n: Node | undefined) => (n?.kind === "object" ? n.entries.length : n?.kind === "array" ? n.items.length : 0);
     const again = (node: Node | undefined, what: string, measure: () => number) => {
-      if (node === undefined) return 0;
+      if (node === undefined) return;
       const known = seen.get(node);
       if (known !== undefined) this.count(known, what);
-      const found = known ?? measure();
-      if (known === undefined) seen.set(node, found);
-      return found;
+      else seen.set(node, measure());
     };
-    const entriesOf = (at: Located, key: string) => {
-      const n = get(at.node, key);
-      return n?.kind === "object" ? n.entries.map((e) => derefPure(graph, loc(at, [key, e.key], e.value))) : [];
-    };
-    const payload = (at: Located) => again(at.node, "media types or headers", () => size(get(at.node, "content")) + size(get(at.node, "headers")));
     for (const { loc: at, method, pathItems } of operations) {
-      for (const item of pathItems) again(get(item.node, "parameters"), "parameters", () => size(get(item.node, "parameters")));
+      for (const item of pathItems) again(get(item.node, "parameters"), "parameters", () => sizeOfNode(get(item.node, "parameters")));
       // A long name costs something as well
-      again(at.node, "parameters, media types or callbacks", () => {
-        const body = this.body(graph, at);
-        const parts = [...(body !== undefined ? [body] : []), ...entriesOf(at, "responses")].reduce((n, part) => n + payload(part), 0);
-        return parts + size(get(at.node, "parameters")) + (this.sends ? size(get(at.node, "callbacks")) : 0) + Math.floor(method.length / 100);
-      });
+      again(at.node, "parameters or callbacks", () => sizeOfNode(get(at.node, "parameters")) + (this.sends ? sizeOfNode(get(at.node, "callbacks")) : 0) + Math.floor(method.length / 100));
+      if (graph !== this.before) continue;
+      const body = this.body(graph, at);
+      for (const { node } of [...(body !== undefined ? [body] : []), ...this.responsesOf(graph, at).map((r) => r.loc)]) this.uses.set(node, (this.uses.get(node) ?? 0) + 1);
     }
+  }
+
+  private readonly comparedParts = new PairMemo<"same" | "changed">();
+  private repeated = 0;
+
+  /** Compares a body or an answer. Operations can share it: if nothing in it changed, once is enough. */
+  private once(b: Located, a: Located, compare: () => void): void {
+    const known = this.comparedParts.get(b.node, a.node);
+    if (known === "same") return;
+    const before = this.out.length;
+    compare();
+    if (known !== undefined) return;
+    // Descriptions are told for each operation
+    const isSame = this.out.length === before && this.texts === undefined;
+    this.comparedParts.set(b.node, a.node, "", isSame ? "same" : "changed");
+    if (isSame) return;
+    const size = [b, a].reduce((n, { node }) => n + sizeOfNode(get(node, "content")) + sizeOfNode(get(node, "headers")), 0);
+    this.repeated += size * ((this.uses.get(b.node) ?? 1) - 1);
+    if (this.repeated > MOST_REPEATED) throw new DiffProblem("the operations have too many media types or headers in common to compare them all");
   }
 
   private schemesOf(graph: ApiGraph): { key: string; loc: Located }[] {

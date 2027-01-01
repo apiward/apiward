@@ -309,6 +309,7 @@ interface State {
   /** Hundreds of schemas can have the same parts. */
   readonly links: WeakMap<Node, Links>;
   readonly nullParts: WeakMap<Node, NullParts>;
+  readonly targets: WeakMap<Node, ReadonlyMap<string, Located | undefined> | null>;
   readonly lost: WeakMap<Node, NonNullable<View["lost"]> | null>;
   spareParts: number;
   /** The version it is compared with. */
@@ -320,7 +321,7 @@ const states = new WeakMap<ApiGraph, State>();
 
 function stateOf(graph: ApiGraph): State {
   let state = states.get(graph);
-  if (state === undefined) states.set(graph, (state = { views: new WeakMap(), links: new WeakMap(), nullParts: new WeakMap(), lost: new WeakMap(), nullable: new WeakMap(), spareParts: SPARE_LAYERS, dynamic: false }));
+  if (state === undefined) states.set(graph, (state = { views: new WeakMap(), links: new WeakMap(), nullParts: new WeakMap(), lost: new WeakMap(), targets: new WeakMap(), nullable: new WeakMap(), spareParts: SPARE_LAYERS, dynamic: false }));
   return state;
 }
 
@@ -582,28 +583,6 @@ function valueAt(loc: Located, key: string): unknown {
   return n === undefined ? null : toValue(n);
 }
 
-/** Pairs those with the same key, in order. Unlike with `matchBy`, several can have the same. */
-function pairBy<T>(b: readonly T[], a: readonly T[], key: (x: T) => string | undefined): { pairs: [T, T][]; removed: T[]; added: T[] } {
-  // In reverse, so that the next one is at the end
-  const there = new Map<string | undefined, T[]>();
-  for (const y of [...a].reverse()) {
-    const k = key(y);
-    const same = there.get(k);
-    if (same === undefined) there.set(k, [y]);
-    else same.push(y);
-  }
-  const pairs: [T, T][] = [];
-  const taken = new Set<T>();
-  const removed = b.filter((x) => {
-    const y = there.get(key(x))?.pop();
-    if (y === undefined) return true;
-    pairs.push([x, y]);
-    taken.add(y);
-    return false;
-  });
-  return { pairs, removed, added: a.filter((y) => !taken.has(y)) };
-}
-
 /**
  * Pairs what several `allOf` members say with the same keyword: equal ones first, as members can
  * be in another order; then ones of the same `group`, in order; then the rest, in order.
@@ -612,13 +591,28 @@ function pairUp<T>(b: readonly T[], a: readonly T[], key: (x: T) => string | und
   if (b.length === 0 || a.length === 0) return { pairs: [], removed: [...b], added: [...a] };
   if (b.length === 1 && a.length === 1) return { pairs: [[b[0] as T, a[0] as T]], removed: [], added: [] };
   const pairs: [T, T][] = [];
-  let [removed, added] = [b, a];
+  let removed = [...b];
+  let added = [...a];
   for (const sort of [key, group, () => ""]) {
-    const found = pairBy(removed, added, sort);
-    for (const pair of found.pairs) pairs.push(pair);
-    ({ removed, added } = found);
+    // In reverse, so that the next one is at the end
+    const there = new Map<string | undefined, T[]>();
+    for (const y of [...added].reverse()) {
+      const k = sort(y);
+      const same = there.get(k);
+      if (same === undefined) there.set(k, [y]);
+      else same.push(y);
+    }
+    const taken = new Set<T>();
+    removed = removed.filter((x) => {
+      const y = there.get(sort(x))?.pop();
+      if (y === undefined) return true;
+      pairs.push([x, y]);
+      taken.add(y);
+      return false;
+    });
+    added = added.filter((y) => !taken.has(y));
   }
-  return { pairs, removed: [...removed], added: [...added] };
+  return { pairs, removed, added };
 }
 
 /** The layer whose value for `key` the other version doesn't have; otherwise the first that sets it. */
@@ -979,8 +973,42 @@ export class SchemaDiffer {
     return family.get(parent.node) ?? [];
   }
 
+  private readonly alike = new PairMemo<boolean>();
+  private spareAlike = 1_000_000;
+
+  /**
+   * Whether two schemas are written the same way, with everything that they lead to. Then nothing below them changed,
+   * and that is known without comparing what each of them means. False if it isn't sure.
+   */
+  private isAlike(b0: Located, a0: Located): boolean {
+    const passed: (readonly [Node, Node])[] = [];
+    const seen = new PairGuard();
+    const left: (readonly [Located, Located])[] = [[b0, a0]];
+    const differs = () => {
+      this.alike.set(b0.node, a0.node, "", false);
+      return false;
+    };
+    for (let next = left.pop(); next !== undefined; next = left.pop()) {
+      const [b, a] = next;
+      const known = this.alike.get(b.node, a.node);
+      if (known === true || !seen.enter(b.node, a.node, "")) continue;
+      if (known === false || --this.spareAlike < 0) return differs();
+      const [from, to] = [targetsOf(this.before, b), targetsOf(this.after, a)];
+      if (from === undefined || to === undefined || digest(b.node) !== digest(a.node)) return differs();
+      for (const [ref, x] of from) {
+        const y = to.get(ref);
+        if ((x === undefined) !== (y === undefined)) return differs();
+        if (x !== undefined && y !== undefined) left.push([x, y]);
+      }
+      passed.push([b.node, a.node]);
+    }
+    for (const [b, a] of passed) this.alike.set(b, a, "", true);
+    return true;
+  }
+
   /** True if anything below this pair changed. */
   hasChanges(b0: Located, a0: Located, dir: Dir, ignore?: ReadonlySet<string>): boolean {
+    if (this.isAlike(b0, a0)) return false;
     const items: Item[] = [{ b: b0, a: a0, from: undefined, everywhere: ignore }];
     const same: { readonly r: PairResult; readonly known: Verdicts }[] = [];
     const seen = new PairGuard();
@@ -1337,12 +1365,10 @@ export class SchemaDiffer {
     // One more or less: compare what they mean together
     if (b.length !== a.length) return [{ prefix, b: b.length === 1 ? (b[0] as Located) : combine(b), a: a.length === 1 ? (a[0] as Located) : combine(a) }];
     // The members can be in another order
-    // Those with the same text belong together. What they refer to can have changed, which is compared later
-    const alike = pairBy(b, a, ({ node }) => digest(node));
-    const left = alike.added;
+    const left = [...a];
     const rest: Located[] = [];
-    const edges: Edge[] = alike.pairs.map(([x, y]) => ({ prefix, b: x, a: y }));
-    for (const x of alike.removed) {
+    const edges: Edge[] = [];
+    for (const x of b) {
       const same = left.findIndex((y) => !this.hasChanges(x, y, dir));
       if (same === -1) rest.push(x);
       // Still compared: in a recursive schema, a change may not have been found yet
@@ -1792,6 +1818,34 @@ export class SchemaDiffer {
       }
     }
   }
+}
+
+/** With one of these, the same text can mean something else. */
+const MEANS_MORE: ReadonlySet<string> = new Set(["$dynamicRef", "$id", "id", "discriminator"]);
+
+/** What the references in a schema lead to, by their text. Undefined if that isn't all that counts. */
+function targetsOf(graph: ApiGraph, start: Located): ReadonlyMap<string, Located | undefined> | undefined {
+  const { targets } = stateOf(graph);
+  let known = targets.get(start.node);
+  if (known === undefined) targets.set(start.node, (known = findTargets(graph, start) ?? null));
+  return known ?? undefined;
+}
+
+function findTargets(graph: ApiGraph, start: Located): ReadonlyMap<string, Located | undefined> | undefined {
+  if (combined.has(start.node)) return undefined;
+  const out = new Map<string, Located | undefined>();
+  const left: Node[] = [start.node];
+  for (let node = left.pop(); node !== undefined; node = left.pop()) {
+    if (node.kind === "array") for (const item of node.items) left.push(item);
+    if (node.kind !== "object") continue;
+    const ref = refOf(node);
+    if (ref !== undefined && !out.has(ref)) out.set(ref, graph.resolve(start.doc, ref, node));
+    for (const e of node.entries) {
+      if (MEANS_MORE.has(e.key)) return undefined;
+      left.push(e.value);
+    }
+  }
+  return out;
 }
 
 const digests = new WeakMap<Node, string>();
