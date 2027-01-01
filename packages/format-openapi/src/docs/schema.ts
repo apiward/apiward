@@ -5,6 +5,7 @@ import { isObj, pointerText, step, type Obj, type Place, type Places } from "../
 /** What is deeper comes when it is opened: schemas can contain themselves. */
 const DEPTH = 2;
 const MOST_SCHEMAS = 300;
+const HAS_INSIDE = ["properties", "patternProperties", "additionalProperties", "items", "prefixItems", "oneOf", "anyOf"];
 /** Properties in all schemas of an operation together. */
 const MOST_LISTED = 50_000;
 /** Of one schema, through `allOf` and `$ref`. */
@@ -39,7 +40,7 @@ export class SchemaDocs {
   }
 
   show(schema: Place): DocsSchema {
-    if (this.spare <= 0) return { type: this.typeOf(schema, 0), facts: [], ...this.key(schema) };
+    if (this.spare <= 0) return { ...this.own(schema, 0), ...(this.partsOf(schema).parts.some((p) => HAS_INSIDE.some((key) => key in p.value)) ? this.key(schema) : {}) };
     this.left = MOST_SCHEMAS;
     return this.view(schema, 0);
   }

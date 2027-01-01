@@ -24,6 +24,20 @@ const of = (schema: object, schemas: object = {}, openapi = "3.1.0") => docs({ o
 const shown = async (...args: Parameters<typeof of>) => (await of(...args)).operation(0)?.responses[0]?.media[0]?.schema;
 
 describe("documentation of an API", () => {
+  it("lists what is in a few large answers, and says everything about the others but that", async () => {
+    const large = { type: "object", description: "Many", properties: Object.fromEntries(Array.from({ length: 1000 }, (_, i) => [`p${i}`, { type: "string" }])) };
+    const content = Object.fromEntries(Array.from({ length: 5 }, (_, i) => [`application/v${i}+json`, { schema: { $ref: "#/components/schemas/Large" } }]));
+    const last = { description: "Down", headers: { "Retry-After": { schema: { type: "integer", minimum: 1, maximum: 60 } } }, content: { "text/plain": { schema: { type: "string", enum: ["down", "busy"] } }, "application/json": { schema: { $ref: "#/components/schemas/Large" } } } };
+    const responses = { ...Object.fromEntries(Array.from({ length: 11 }, (_, i) => [`${400 + i}`, { description: "x", content }])), 500: last };
+    const api = await docs({ openapi: "3.1.0", info, paths: { "/a": { get: { responses } } }, components: { schemas: { Large: large } } });
+    const all = api.operation(0)?.responses ?? [];
+    assert.equal(all[0]?.media[0]?.schema?.properties?.length, 1000);
+    const [text, body] = all.at(-1)?.media.map((m) => m.schema) ?? [];
+    assert.deepEqual([all.at(-1)?.headers[0]?.schema?.facts.length, text?.values, text?.more], [1, ['"down"', '"busy"'], undefined]);
+    assert.deepEqual([body?.about, body?.properties], ["Many", undefined]);
+    assert.equal(api.schema(body?.more ?? "")?.properties?.length, 1000);
+  });
+
   it("is the same for Swagger 2.0 and every version of OpenAPI", async () => {
     const three = (openapi: string) => ({
       openapi,
