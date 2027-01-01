@@ -28,6 +28,6 @@ console.log("✔ build/vscode");
 
 if (!process.argv.includes("--no-package")) {
   const vsix = join(ROOT, "build", "apiward-vscode.vsix");
-  execFileSync("npx", ["--yes", VSCE, "package", "--no-dependencies", "--out", vsix], { cwd: OUT, stdio: ["ignore", "ignore", "inherit"] });
+  execFileSync("npx", ["--yes", "--ignore-scripts", VSCE, "package", "--no-dependencies", "--out", vsix], { cwd: OUT, stdio: ["ignore", "ignore", "inherit"] });
   console.log(`✔ build/apiward-vscode.vsix: ${(statSync(vsix).size / 1024).toFixed(0)} KB`);
 }
