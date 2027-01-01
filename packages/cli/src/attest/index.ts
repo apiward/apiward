@@ -104,11 +104,12 @@ export async function attest(load: () => Promise<ProjectConfig>, options: { read
   const again = new Map<string, string | undefined>();
   const diffs = base && (await diffWithBase(config, base, { only, head: seen.hostFor(again), choices: { today: today() } }));
   seen.verify();
+  const nameOf = (d: { readonly api: string; readonly consumer?: string }) => (d.consumer === undefined ? d.api : `${d.api}, as ${d.consumer} uses it,`);
   for (const d of diffs ?? []) {
     const code = d.result !== undefined ? diffExitCode(d.result) : d.failed ? 3 : 0;
     exitCode = Math.max(exitCode, code);
-    if (code === 3) failures.push(`${d.api} can't be compared: ${d.note ?? d.result?.toolErrors.join("; ")}`);
-    else if (code === 2) failures.push(`${d.api} has ${d.result?.summary.failing} breaking change${d.result?.summary.failing === 1 ? "" : "s"}: apiward diff --base ${base?.rev} lists them`);
+    if (code === 3) failures.push(`${nameOf(d)} can't be compared: ${d.note ?? d.result?.toolErrors.join("; ")}`);
+    else if (code === 2) failures.push(`${nameOf(d)} has ${d.result?.summary.failing} breaking change${d.result?.summary.failing === 1 ? "" : "s"}: apiward diff --base ${base?.rev} lists them`);
   }
   if (base === undefined) {
     const needs = checked.filter((c) => gateFor(config, c.spec.id)?.requireBase === true).map((c) => c.spec.id);
@@ -148,7 +149,7 @@ export async function attest(load: () => Promise<ProjectConfig>, options: { read
       if (others.length > 0) throw new AttestProblem(`${spec.id}: its patterns fit files that weren't checked, such as ${others[0]}, so a manifest can't tell which are new`);
     }
     if (remote > 0) notes.push(`${spec.id} refers to other servers in ${remote} place${remote === 1 ? "" : "s"}, and nobody knows what is there; the manifest says so`);
-    const diff = diffs?.find((d) => d.api === spec.id);
+    const diff = diffs?.find((d) => d.api === spec.id && d.consumer === undefined);
     if (diff !== undefined && diff.result === undefined) notes.push(`${spec.id}: ${diff.note ?? "there is nothing to compare it with"}`);
     const open = result.issues.filter((i) => i.suppressed === undefined);
     const amount = (severity: string) => open.filter((i) => i.severity === severity).length;

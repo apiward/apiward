@@ -27,6 +27,7 @@ import {
   type ProjectConfig,
   type UsageSummary,
 } from "@apiward/engine";
+import { diffConsumers } from "./consumers.ts";
 import { GitFiles } from "./git-files.ts";
 import { noSuchApi, expandGlobs, skipsFor } from "./project.ts";
 
@@ -160,6 +161,9 @@ export interface ApiDiff {
   readonly api: string;
   /** Set when the API is compared with the API it supersedes. */
   readonly against?: string;
+  /** Set when this is only about one client of the API, and what it uses by its `file`. */
+  readonly consumer?: string;
+  readonly file?: string;
   readonly result?: DiffResult;
   /** Why there is nothing to compare (e.g. a new API). */
   readonly note?: string;
@@ -303,6 +307,8 @@ export async function diffProject(
     const seen = known && usage?.get(known);
     const result = diffApis(before, after, pack, { lineage, today, root: config.root, acknowledgements: acks, descriptions: descriptions(api.id), trace, ...(seen !== undefined ? { usage: seen } : {}) });
     out.push({ api: api.id, ...(lineage === "successor" ? { against: source.id } : {}), result, ...trafficOf(seen) });
+    // A new version may break them: they move to it when they are ready
+    if (lineage === "same-version" && result.toolErrors.length === 0) out.push(...(await diffConsumers(api, pack, head, before, after, { root: config.root, today, trace })));
   }
 
   const usageOf = (api: ApiConfig) => {
@@ -428,9 +434,10 @@ export function formatDiffText(diffs: readonly ApiDiff[], options: { showSafe: b
   const lines: string[] = [];
   let failing = 0;
   let unread = 0;
+  const clients = new Set<string>();
   const explained = new Set<string>(); // once per kind
   for (const d of diffs) {
-    const title = d.against ? `${d.api} (compared with ${d.against}, its predecessor: breaking changes allowed)` : d.api;
+    const title = titleOf(d, d.against && ` (compared with ${d.against}, its predecessor: breaking changes allowed)`);
     if (d.result === undefined) {
       if (d.failed) unread++;
       lines.push(`${d.failed ? "✖ " : ""}${title}: ${d.note ?? "nothing to compare"}`, "");
@@ -442,7 +449,8 @@ export function formatDiffText(diffs: readonly ApiDiff[], options: { showSafe: b
       lines.push(`✖ ${title}: ${r.toolErrors.join("; ")}`, "");
       continue;
     }
-    failing += r.summary.failing;
+    if (d.consumer === undefined) failing += r.summary.failing;
+    else if (r.summary.failing > 0) clients.add(d.consumer);
     lines.push(r.afterVersion === undefined ? title : `${title}  ${r.beforeVersion} → ${r.afterVersion}`);
     // The same change in several media types (JSON, XML, form…) or answers reads identically: show it once.
     const keys = new LongKeys();
@@ -475,21 +483,29 @@ export function formatDiffText(diffs: readonly ApiDiff[], options: { showSafe: b
         explained.add(c.kind);
         // What to add to the waivers file if the break is intentional (FR-BC-4).
         const subject = count > 1 ? `${c.subject.split(" ").slice(0, 2).join(" ")} *` : c.subject;
-        lines.push(`      to accept: - { change: ${c.kind}, api: ${d.api}, subject: ${JSON.stringify(subject)}, reason: "…" }`);
+        if (d.consumer === undefined) lines.push(`      to accept: - { change: ${c.kind}, api: ${d.api}, subject: ${JSON.stringify(subject)}, reason: "…" }`);
       }
     }
     const tools = r.tools && toolsChangeText(r.tools);
     if (tools !== undefined) lines.push(`  as tools for an AI agent: ${tools}`);
     const s = r.summary;
-    lines.push(`  ${s.breaking} breaking, ${s.risky} risky, ${s.safe} safe${options.showSafe || s.safe === 0 ? "" : " (--show-safe to list)"}`);
+    if (d.consumer === undefined) lines.push(`  ${s.breaking} breaking, ${s.risky} risky, ${s.safe} safe${options.showSafe || s.safe === 0 ? "" : " (--show-safe to list)"}`);
+    else {
+      lines.push(s.failing > 0 ? `  to accept: change ${d.file} once those who look after ${d.consumer} agree` : s.breaking + s.risky === 0 ? "  ✔ What it uses still fits" : `  ${s.breaking} breaking, ${s.risky} risky`);
+      if (r.unmet !== undefined && r.unmet > 0) lines.push(`  ${r.unmet} of its expectations didn't hold before either: apiward diff ${d.file} <the API's file> shows ${r.unmet === 1 ? "it" : "them"}`);
+    }
     if (d.traffic !== undefined) lines.push(`  ${usageText(d.traffic)}`);
     lines.push("");
   }
   if (failing > 0) lines.push(`✖ ${failing} breaking change${failing === 1 ? " fails" : "s fail"} this check`);
-  else if (unread === 0) lines.push("✔ No breaking changes that fail this check");
+  if (clients.size > 0) lines.push(`✖ What ${[...clients].join(", ")} need${clients.size === 1 ? "s" : ""} no longer fits`);
+  if (failing === 0 && clients.size === 0 && unread === 0) lines.push("✔ No breaking changes that fail this check");
   if (unread > 0) lines.push(`✖ ${unread} API${unread === 1 ? "" : "s"} could not be compared. Fix the errors above and try again`);
   return `${lines.join("\n")}\n`;
 }
+
+/** The API, or one of its clients. */
+const titleOf = (d: ApiDiff, more = ""): string => (d.consumer === undefined ? `${d.api}${more}` : `${d.api}, as ${d.consumer} uses it (${d.file})`);
 
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
@@ -500,7 +516,7 @@ export function formatDiffJunit(diffs: readonly ApiDiff[]): string {
     diffs.map((d) => {
       const errors = d.result?.toolErrors ?? (d.failed ? [d.note ?? "can't be read"] : []);
       return {
-        name: d.api,
+        name: titleOf(d),
         cases: [
           ...errors.map((message) => ({ name: "can be compared", outcome: "error" as const, type: "input", message })),
           ...(d.result === undefined && !d.failed ? [{ name: "can be compared", outcome: "skipped" as const, message: d.note ?? "nothing to compare" }] : []),
@@ -526,6 +542,6 @@ export function formatDiffJunit(diffs: readonly ApiDiff[]): string {
 
 export function formatDiffMarkdown(diffs: readonly ApiDiff[]): string {
   return diffs
-    .map((d) => (d.result ? `${renderChangelog(d.result, { title: d.against ? `${d.api} (from ${d.against})` : d.api })}${d.traffic ? `\n${usageText(d.traffic)}\n` : ""}` : `# ${d.api}\n\n${d.note ?? ""}\n`))
+    .map((d) => (d.result ? `${renderChangelog(d.result, { title: titleOf(d, d.against && ` (from ${d.against})`) })}${d.traffic ? `\n${usageText(d.traffic)}\n` : ""}` : `# ${titleOf(d)}\n\n${d.note ?? ""}\n`))
     .join("\n");
 }

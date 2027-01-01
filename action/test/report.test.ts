@@ -62,6 +62,19 @@ describe("action report", () => {
     assert.match(md, /1 issue in a baseline or waived/);
   });
 
+  it("names the clients that a change breaks, and doesn't count it twice", () => {
+    const own = { api: "a", consumer: "billing", file: "consumers/billing.yaml", result: { changes: [change(), change({ kind: "x", class: "risky", fails: false, message: "other" })], toolErrors: [] } };
+    const general = { api: "a", result: { changes: [change()], toolErrors: [] } };
+    const both = input([change()], [], { diff: { apis: [general, own] } });
+    assert.equal(totals(both).breaking, 1);
+    const report = renderReport(both);
+    assert.match(report, /### ❌ Apiward: 1 breaking change, 1 client affected\n/);
+    assert.match(report, /#### Clients that this breaks \(1\)\n\n- `billing`, by what it uses of `a` \(`consumers\/billing\.yaml`\): GET \/a was removed\n/);
+    // The change itself has a waiver
+    const waived = { ...general, result: { changes: [change({ fails: false })], toolErrors: [] } };
+    assert.match(renderReport(input([], [], { diff: { apis: [waived, own] }, exitCode: 2 })), /### ❌ Apiward: 1 client affected\n/);
+  });
+
   it("says what to do instead, once per kind", () => {
     const md = renderReport(input([change({ instead: "Keep it." }), change({ subject: "GET /b", message: "GET /b was removed", instead: "Keep it." })], []));
     assert.equal(md.split("**Instead:** Keep it.").length - 1, 1);

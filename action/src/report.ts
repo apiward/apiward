@@ -54,6 +54,9 @@ export interface DiffReport {
   readonly apis: readonly {
     readonly api: string;
     readonly against?: string;
+    /** Only about what this client of the API uses, by its `file` (CLI 0.77 and later). */
+    readonly consumer?: string;
+    readonly file?: string;
     readonly note?: string;
     /** The API could not be read; `note` says why (CLI 0.2.1 and later). */
     readonly failed?: true;
@@ -117,6 +120,7 @@ export function totals(input: Pick<ReportInput, "check" | "diff">): Totals {
 function changes(diff: DiffReport | undefined): Found[] {
   const out = new Map<string, Found>();
   for (const a of diff?.apis ?? []) {
+    if (a.consumer !== undefined) continue;
     for (const change of a.result?.changes ?? []) {
       const key = JSON.stringify([a.api, change.class, change.kind, change.message, change.fails, change.expired]);
       const seen = out.get(key);
@@ -124,6 +128,14 @@ function changes(diff: DiffReport | undefined): Found[] {
     }
   }
   return [...out.values()];
+}
+
+/** The clients that a change breaks, with what they use and no longer fits. */
+function brokenClients(diff: DiffReport | undefined): { readonly api: string; readonly consumer: string; readonly file: string; readonly messages: readonly string[] }[] {
+  return (diff?.apis ?? []).flatMap(({ api, consumer, file = "", result }) => {
+    const messages = [...new Set((result?.changes ?? []).filter((c) => c.fails).map((c) => c.message))];
+    return consumer === undefined || messages.length === 0 ? [] : [{ api, consumer, file, messages }];
+  });
 }
 
 /** Why the run could not finish, if it could not. */
@@ -166,6 +178,11 @@ export function renderReport(input: ReportInput): string {
   if (failing.length > 0) {
     out.push(`#### Breaking changes (${failing.length})`, "", ...limit(failing.map((c) => changeLine(c, input, true, explained))), "");
     out.push(...acknowledgeHelp(failing));
+  }
+
+  const clients = brokenClients(input.diff);
+  if (clients.length > 0) {
+    out.push(`#### Clients that this breaks (${clients.length})`, "", ...limit(clients.map((c) => `- ${code(c.consumer)}, by what it uses of ${code(c.api)} (${code(c.file)}): ${c.messages.slice(0, 5).map(escapeMarkdown).join("; ")}${c.messages.length > 5 ? `; and ${c.messages.length - 5} more` : ""}`)), "");
   }
 
   const errors = activeIssues(input.check, "error");
@@ -226,6 +243,8 @@ function shorten(body: string, foot: string): string {
 function headline(input: ReportInput, t: Totals): string {
   const parts: string[] = [];
   if (t.breaking > 0) parts.push(plural(t.breaking, "breaking change"));
+  const clients = brokenClients(input.diff).length;
+  if (clients > 0) parts.push(`${plural(clients, "client")} affected`);
   if (t.errors > 0) parts.push(plural(t.errors, "error"));
   const mistakes = input.configMistakes?.length ?? 0;
   if (mistakes > 0) parts.push(plural(mistakes, "mistake in the config", "mistakes in the config"));

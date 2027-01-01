@@ -98,17 +98,19 @@ const diff: Tool = {
     // Its addresses are relative to the config, or to the folder for two files
     const config = base === undefined ? undefined : findConfig(context.folder);
     const root = pathToFileURL(`${config === undefined ? context.folder : dirname(config)}${sep}`).href;
-    const all = diffs.flatMap((d) => (d.result?.changes ?? []).map((change) => ({ api: d.api, change })));
+    const all = diffs.flatMap((d) => (d.result?.changes ?? []).map((change) => ({ api: d.api, consumer: d.consumer, change })));
+    // What a client needs is a change of the API that counts already
+    const general = all.filter((c) => c.consumer === undefined);
     const wanted = all.filter(({ change }) => args["includeSafe"] === true || change.class !== "safe");
     const order = { breaking: 0, risky: 1, safe: 2 };
     const shown = wanted.toSorted((a, b) => Number(b.change.fails) - Number(a.change.fails) || order[a.change.class] - order[b.change.class] || Number(a.change.text !== undefined) - Number(b.change.text !== undefined)).slice(0, most(args));
-    const count = (name: string) => all.filter(({ change }) => change.class === name).length;
+    const count = (name: string) => general.filter(({ change }) => change.class === name).length;
     const problems = diffs.flatMap((d) => [...(d.result?.toolErrors ?? []), ...(d.failed ? [d.note ?? "can't be read"] : [])].map((e) => `${d.api}: ${e}`));
     return answer(run, problems, {
       pass: run.code === 0,
-      totals: { breaking: count("breaking"), risky: count("risky"), safe: count("safe"), failing: all.filter(({ change }) => change.fails).length },
-      apis: diffs.map((d) => ({ api: d.api, ...(d.against !== undefined ? { against: d.against } : {}), ...(d.note !== undefined ? { note: d.note } : {}) })),
-      changes: shown.map(({ api, change }) => changeFor(api, change, (uri) => shownPath(context.folder, /^[a-z][a-z0-9+.-]*:\/\//i.test(uri) ? uri : root + uri))),
+      totals: { breaking: count("breaking"), risky: count("risky"), safe: count("safe"), failing: general.filter(({ change }) => change.fails).length },
+      apis: diffs.map((d) => ({ api: d.api, ...(d.consumer !== undefined ? { consumer: d.consumer, uses: d.file } : {}), ...(d.against !== undefined ? { against: d.against } : {}), ...(d.note !== undefined ? { note: d.note } : {}) })),
+      changes: shown.map(({ api, consumer, change }) => ({ ...(consumer !== undefined ? { consumer } : {}), ...changeFor(api, change, (uri) => shownPath(context.folder, /^[a-z][a-z0-9+.-]*:\/\//i.test(uri) ? uri : root + uri)) })),
       ...omitted(wanted.length - shown.length),
     });
   },

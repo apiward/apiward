@@ -78,6 +78,7 @@ Each API has:
 | `ruleset` | The [rule set](#rule-sets) for this API, instead of the rules above |
 | `gate` | What is [mandatory](service.md#decide-what-is-mandatory) for this API, instead of the `gate` above |
 | `tools` | `{ maxCharacters: 40000 }`: `apiward check` and [`apiward tools`](agents.md#a-limit-for-ci) fail if the API is larger |
+| `consumers` | Clients of the API, each with a file that says [what it uses](breaking-changes.md#what-your-clients-use): `{ billing: consumers/billing.yaml }` |
 | `status` | `active` (default), `deprecated` or `retired`. A retired API [can be removed](breaking-changes.md#removing-an-api) |
 | `sunset` | The last day of a deprecated API, such as `2027-06-30`. Its [mock](mock.md) sends it |
 | `supersedes` | The API this one replaces: see [A new version of an API](breaking-changes.md#a-new-version-of-an-api) |

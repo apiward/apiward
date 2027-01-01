@@ -72,7 +72,8 @@ describe("apiward mcp", () => {
     const git = (...a: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...a], { cwd: join(folder, "project"), stdio: "ignore" });
     const write = (name: string, text: string) => writeFileSync(join(folder, name), text);
     write("outside.yaml", api(""));
-    write("project/.apiward.yaml", "apis:\n  a: { entry: a.yaml }\n");
+    write("project/.apiward.yaml", "apis:\n  a: { entry: a.yaml, consumers: { app: app.yaml } }\n");
+    write("project/app.yaml", api(", maximum: 100"));
     write("project/a.yaml", api(", maximum: 100"));
     write("project/old.yaml", api(", maximum: 100"));
     git("init", "-q");
@@ -122,6 +123,8 @@ describe("apiward mcp", () => {
       const { pass, totals, changes } = (await c.call("diff", args)).json();
       assert.deepEqual([pass, totals.failing, changes[0].kind, changes[0].file], [false, 1, "constraint-tightened", "a.yaml"]);
       assert.ok(changes[0].instead);
+      // A client is told apart, and its changes don't count twice
+      assert.deepEqual([totals.breaking, changes.map((x: Json) => x.consumer)], [1, "base" in args ? [undefined, "app"] : [undefined]]);
     }
   });
 
