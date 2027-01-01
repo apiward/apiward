@@ -1,10 +1,27 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { check, diffApis, MemoryHost } from "@apiward/engine";
+import { check, diffApis, MemoryHost, requireRule } from "@apiward/engine";
 import { openapiPack, upgradeOpenApi } from "@apiward/format-openapi";
 import { cpuTime, quick, within } from "./slow-input.ts";
 
 describe("text made to be slow: what thousands of operations share", () => {
+  it("what a project requires of operations that share all they have", async () => {
+    const count = 5000;
+    const name = (i: number) => `n${i}`;
+    const map = <T>(make: (i: number) => T) => Object.fromEntries(Array.from({ length: count }, (_, i) => [name(i), make(i)]));
+    const ref = (i: number) => ({ $ref: `#/components/schemas/${name(i % count)}` });
+    const schemas = map((i) => ({ allOf: [ref(i + 1), ref(i * 7), ref(i * 13)], oneOf: [ref(i + 2), ref(i + 3)] }));
+    const content = { "application/json": { schema: ref(0) } };
+    const answer = { description: "", headers: map(() => ({})), content };
+    const item = { parameters: Array.from({ length: count }, (_, i) => ({ name: name(i), in: "query" })), get: { tags: Array.from({ length: count }, (_, i) => name(i)), requestBody: { content }, responses: Object.fromEntries(Array.from({ length: 400 }, (_, i) => [String(200 + i), { $ref: "#/components/responses/A" }])) } };
+    const doc = { openapi: "3.1.0", info: { title: "A", version: "1" }, paths: Object.fromEntries(Array.from({ length: count }, (_, i) => [`/p${i}`, { $ref: "#/components/pathItems/X" }])), components: { schemas, responses: { A: answer }, pathItems: { X: item } } };
+    const rule = requireRule([{ name: "a", only: { tags: ["none", "n1"] }, query: ["x"], property: ["x"] }, { name: "b", responses: ["4XX"], property: ["x"], responseHeader: ["x"] }], openapiPack.attributes);
+    const start = cpuTime();
+    const { issues } = await check([{ id: "a", entry: "mem:///a.json" }], { host: new MemoryHost({ "mem:///a.json": JSON.stringify(doc) }), packs: [openapiPack], rules: [rule] });
+    within(cpuTime() - start, 15_000);
+    assert.ok(issues.filter((i) => i.ruleId === "apiward/required").length >= count);
+  });
+
   it("bodies of paths that thousands of operations get", async () => {
     const each = <T>(n: number, make: (i: number) => T) => Array.from({ length: n }, (_, i) => make(i));
     const responses = { 200: { description: "" } };

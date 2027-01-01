@@ -1,0 +1,131 @@
+/** `require`: what operations have to have, for which of them, and where it is found. */
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
+import { check, loadConfig, MemoryHost, requireRule } from "@apiward/engine";
+import { openapiPack } from "@apiward/format-openapi";
+
+const MAIN = fileURLToPath(new URL("../src/main.ts", import.meta.url));
+const dir = mkdtempSync(join(tmpdir(), "apiward-require-"));
+after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
+
+const text = { type: "string" };
+const responses = { 200: { description: "OK" } };
+const api = (paths: object, components: object = {}) => ({ openapi: "3.1.0", info: { title: "A", version: "1" }, paths, components });
+const header = (name: string) => ({ name, in: "header", schema: text });
+const json = (schema: object, more: object = {}) => ({ description: "x", content: { "application/json": { schema } }, ...more });
+const errors = (config: string) => loadConfig(config, "mem:///.apiward.yaml").errors.map((e) => e.message);
+
+async function issues(require: string, description: object, id = "shop") {
+  const { config, errors } = loadConfig(`extends: []\nrequire:\n${require}`, "mem:///.apiward.yaml");
+  assert.ok(config?.require !== undefined, errors.map((e) => e.message).join("\n"));
+  const host = new MemoryHost({ "mem:///a.json": JSON.stringify(description) });
+  const result = await check([{ id, entry: "mem:///a.json" }], { packs: [openapiPack], host, rules: [requireRule(config.require, openapiPack.attributes)] });
+  return result.issues.filter((i) => i.ruleId === "apiward/required");
+}
+const found = async (...args: Parameters<typeof issues>) => (await issues(...args)).map((i) => `${i.severity} ${i.message}`);
+
+describe("what every operation needs", () => {
+  it("can be a parameter, of the operation or its path, except for some", async () => {
+    const shop = api({
+      "/health": { get: { responses } },
+      "/own": { get: { parameters: [header("x-request-id")], responses } },
+      "/path": { parameters: [{ $ref: "#/components/parameters/Id" }], get: { responses }, post: { responses } },
+      "/none": { get: { parameters: [{ name: "X-Request-Id", in: "query", schema: text }], responses } },
+    }, { parameters: { Id: header("X-Request-Id") } });
+    const all = await issues("  tracing: { except: { paths: [/health] }, header: [X-Request-Id] }\n", shop);
+    assert.deepEqual(all.map((i) => [i.location.pointer, i.severity, i.message]), [["/paths/~1none/get", "error", "GET /none needs the header X-Request-Id, as require.tracing says"]]);
+    assert.deepEqual(await found("  q: { only: { paths: [/own, /none] }, query: [X-Request-Id, limit], message: We page }\n", shop), [
+      "error GET /own needs the query parameter X-Request-Id: We page", "error GET /own needs the query parameter limit: We page", "error GET /none needs the query parameter limit: We page",
+    ]);
+  });
+
+  it("is for the operations that fit the filters, and several entries can count", async () => {
+    const shop = api({ "/a": { get: { tags: ["list"], responses }, post: { tags: ["list"], responses } }, "/b": { get: { responses } } });
+    const entries = "  one: { only: { methods: [get], tags: [list, other] }, field: [x-owner], severity: warn }\n  two: { except: { methods: [GET] }, field: [x-owner] }\n  off: { field: [x-no], severity: off }\n";
+    assert.deepEqual(await found(entries, shop), ["warn GET /a needs the field x-owner, as require.one says", "error POST /a needs the field x-owner, as require.two says"]);
+    const named = "  one: { only: { apis: ['*-internal'] }, field: [x-owner] }\n";
+    assert.deepEqual([(await found(named, shop)).length, (await found(named, shop, "shop-internal")).length], [0, 3]);
+    // Both filters of `except` have to fit
+    assert.equal((await found("  one: { except: { methods: [GET], tags: [list] }, field: [x-owner] }\n", shop)).length, 2);
+  });
+
+  it("can be a field that isn't empty", async () => {
+    const shop = api({ "/a": { get: { summary: " ", tags: [], deprecated: false, "x-owner": { team: "a" }, responses } } });
+    assert.deepEqual(await found("  f: { field: [summary, tags, deprecated, x-owner, operationId] }\n", shop), ["operationId", "summary", "tags"].map((f) => `error GET /a needs the field ${f}, as require.f says`));
+  });
+
+  it("can be a property of the request, wherever the schema has it", async () => {
+    const schemas = {
+      Base: { properties: { code: text } },
+      All: { allOf: [{ $ref: "#/components/schemas/Base" }, { properties: { x: text } }] },
+      Half: { oneOf: [{ $ref: "#/components/schemas/Base" }, { properties: { x: text } }] },
+      Both: { anyOf: [{ $ref: "#/components/schemas/Base" }, { $ref: "#/components/schemas/All" }] },
+      Beside: { $ref: "#/components/schemas/Half", properties: { code: text } },
+      Loop: { allOf: [{ $ref: "#/components/schemas/Loop" }] },
+      List: { type: "array", items: { $ref: "#/components/schemas/All" } },
+    };
+    const post = (schema: object) => ({ post: { requestBody: json(schema), responses } });
+    const shop = api({
+      ...Object.fromEntries(Object.keys(schemas).map((name) => [`/${name}`, post({ $ref: `#/components/schemas/${name}` })])),
+      "/image": { post: { requestBody: { content: { "image/png": { schema: text } } }, responses } },
+      "/get": { get: { responses } },
+    }, { schemas });
+    assert.deepEqual((await issues("  e: { property: [code] }\n", shop)).map((i) => [i.location.pointer, i.message]), [["/paths/~1Half/post/requestBody", "The request of POST /Half needs the property code, as require.e says"], ["/paths/~1Loop/post/requestBody", "The request of POST /Loop needs the property code, as require.e says"]]);
+  });
+
+  it("can be a property or a header of some answers, once if operations share them", async () => {
+    const shared = { $ref: "#/components/responses/Error" };
+    const shop = api({
+      "/a": { get: { responses: { ...responses, 404: shared, "5XX": json({ properties: { code: text } }, { headers: { "x-id": { schema: text } } }) } } },
+      "/b": { get: { responses: { 400: shared, default: json({}) } } },
+      "/c": { get: { responses: { 204: { description: "None" } } } },
+    }, { responses: { Error: json({ properties: { message: text } }) } });
+    const all = await issues("  e: { responses: [4XX, 5xx], property: [code], responseHeader: [X-Id] }\n", shop);
+    assert.deepEqual(all.map((i) => [i.location.pointer, i.message]), [
+      ["/components/responses/Error", "The answer Error needs the header X-Id, as require.e says"], ["/components/responses/Error", "The answer Error needs the property code, as require.e says"],
+    ].sort((a, b) => ((all[0]?.message ?? "") === a[1] ? -1 : (all[0]?.message ?? "") === b[1] ? 1 : 0)));
+    assert.deepEqual(await found("  e: { responses: [default], property: [code] }\n", shop), ["error The answer default of GET /b needs the property code, as require.e says"]);
+    assert.deepEqual(await found("  e: { only: { paths: [/c] }, responseHeader: [X-Id] }\n", shop), ["error The answer 204 of GET /c needs the header X-Id, as require.e says"]);
+  });
+
+  it("reads Swagger 2.0", async () => {
+    const old = { swagger: "2.0", info: { title: "A", version: "1" }, paths: { "/a": { post: { parameters: [{ name: "b", in: "body", schema: { properties: { x: text } } }, { name: "X-Id", in: "header", type: "string" }], responses: { 400: { description: "No", schema: { properties: { code: text } }, headers: { "X-Id": { type: "string" } } } } } }, "/f": { post: { parameters: [{ name: "x", in: "formData", type: "string" }], responses: { 400: { description: "No", schema: { type: "file" } } } } } } };
+    assert.deepEqual(await found("  a: { header: [x-id], property: [x] }\n  b: { responses: [400], property: [code], responseHeader: [x-id] }\n", old), ["error POST /f needs the header x-id, as require.a says", "error The answer 400 of POST /f needs the header x-id, as require.b says"]);
+  });
+
+  it("reports a path if several share its operations, as each can need something else", async () => {
+    const shop = api({ "/a": { $ref: "#/components/pathItems/X" }, "/b": { $ref: "#/components/pathItems/X" } }, { pathItems: { X: { get: { responses } } } });
+    assert.deepEqual((await issues("  o: { except: { paths: [/a] }, field: [x-owner] }\n", shop)).map((i) => i.location.pointer), ["/paths/~1b"]);
+  });
+
+  it("says what is wrong with an entry", () => {
+    assert.match(errors("require: { a: { only: { paths: [/a] } } }\n")[0] ?? "", /^require\.a: it has to name something that operations need/);
+    assert.match(errors("require: { a: { header: [x-a, authorization] } }\n")[0] ?? "", /^require\.a\.header\.1: OpenAPI ignores .*access says/);
+    assert.match(errors("require: { a: { field: [x], responses: [404] } }\n")[0] ?? "", /^require\.a\.responses: this needs property or responseHeader/);
+    for (const wrong of ["{ a: { field: [] } }", "{ a: { field: [x], only: {} } }", "{ a: { property: [x], responses: ['40X'] } }", "{ a: { property: [x], responses: [99] } }", "{ a: { feild: [x] } }"]) assert.ok(errors(`require: ${wrong}\n`).length > 0, wrong);
+    const { config } = loadConfig("apis: { g: { files: [g.graphql] } }\nrequire: { a: { field: [x], except: { apis: [shpo] } } }\n", "mem:///.apiward.yaml");
+    assert.deepEqual(config?.unmatched, ["require: all APIs are GraphQL, and it only checks OpenAPI so far", 'require.a: no API is called "shpo"']);
+  });
+
+  it("is a rule like any other for check and the gate", () => {
+    const write = (name: string, content: string) => writeFileSync(join(dir, name), content);
+    const run = () => {
+      const r = spawnSync(process.execPath, [MAIN, "check"], { cwd: dir, encoding: "utf8", env: { ...process.env, NO_COLOR: "1" } });
+      return { status: r.status, out: r.stdout + r.stderr };
+    };
+    write("a.json", JSON.stringify(api({ "/a": { get: { responses } } })));
+    const config = (more: string) => write(".apiward.yaml", `extends: []\napis: { a: { entry: a.json } }\n${more}`);
+    config("require: { o: { field: [x-owner], message: Who answers questions } }\n");
+    assert.match(run().out, /error {2}GET \/a needs the field x-owner: Who answers questions {2}apiward\/required/);
+    assert.equal(run().status, 1);
+    config("require: { o: { field: [x-owner] } }\nrules: { apiward/required: off }\n");
+    assert.equal(run().status, 0);
+    config("gate: { mandatory: [apiward/required] }\n");
+    assert.match(run().out, /checks nothing without require in the config/);
+  });
+});

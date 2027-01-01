@@ -102,6 +102,7 @@ Also found, but not a reason to stop: 2 warnings, 5 info
 |---|---|
 | `breaking-changes` | They are mandatory, and the request has no `base` |
 | `traffic` | The gate names rules of [`apiward verify`](verify.md), such as `traffic/*`, and the service has no recorded requests |
+| `required` | The same for entries of [`require`](require.md) |
 | `access-policy` | The access policy has classes for certain APIs, and the config has no API with the name in `api`: another class may count than you think |
 | `kong` | The config has [plugin files](#kongs-plugins) for this API, and the request doesn't have all of them |
 

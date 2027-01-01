@@ -57,6 +57,7 @@ The line with `$schema` gives you completion and checking in editors that suppor
 | `context` | `dev` | Which severity applies when a rule has one per context. `--context ci` overrides it |
 | `gate` | none | What is [mandatory](service.md#decide-what-is-mandatory), for `serve` and for the exit codes of `check` and `diff`. An API can have its own |
 | `access` | none | [Which operations may be public](access.md#say-what-is-intended), and what the others have to ask for |
+| `require` | none | [What every operation needs](require.md), such as a header, a property or a field of your own |
 | `dictionary.file` | none | The [data dictionary](dictionary.md#register-the-names), with the names that your APIs may use |
 | `dictionary.mayDiffer` | none | [Names that may mean something else in another API](dictionary.md#names-that-may-differ), each with the reason |
 | `rulesets` | none | Other rules by name: see [Rule sets](#rule-sets) |

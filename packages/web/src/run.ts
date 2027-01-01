@@ -45,6 +45,8 @@ import {
   dictionaryRule,
   loadDictionary,
   accessPolicy,
+  REQUIRED,
+  requireRule,
   NEEDS_LIMIT,
   type ApiSpec,
   type Change,
@@ -397,6 +399,7 @@ export async function run(input: RunInput, packs: readonly FormatPack[], toolVer
           }
         });
         add(compileLayer(v.rules, [...viewPointer(v), "rules"]));
+        if (v.require !== undefined) rules.set(REQUIRED.id, requireRule(v.require, openapiPack.attributes));
         if (v.access !== undefined) rules.set(ACCESS_POLICY.id, accessPolicy(v.access, openapiPack.access));
         if (inDictionary !== undefined) rules.set(DICTIONARY.id, inDictionary);
         return { rules: [...rules.values()], overrides, recommended, optional, apis: [] };

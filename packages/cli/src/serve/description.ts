@@ -12,7 +12,7 @@ export const MOST_ITEMS = 50;
 /** In one answer, if a request says how many it wants. */
 export const MOST_RULES = 1000;
 
-const NOT_CHECKED = "What could not be checked: `breaking-changes` when they are mandatory and there is no `base`, and `traffic` when rules of `apiward verify` are mandatory, `access-policy` when the policy has classes for certain APIs and the config has no API with this name, and `kong` when the config names plugin files for the API and the request doesn't have all of them";
+const NOT_CHECKED = "What could not be checked: `breaking-changes` when they are mandatory and there is no `base`, and `traffic` when rules of `apiward verify` are mandatory, `access-policy` and `required` when `access` or `require` in the config has entries for certain APIs and the config has no API with this name, and `kong` when the config names plugin files for the API and the request doesn't have all of them";
 
 const schemas: Json = {
   PluginFiles: {

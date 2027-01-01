@@ -4,6 +4,12 @@ access:
   probes: { paths: [/health, /openapi.json], needs: nothing }
   local: { apis: [sessions], needs: nothing } # for tests on the same computer
   rest: { needs: [{ token: [] }] }
+require:
+  problems:
+    responses: [4XX, 5XX]
+    property: [title, status, detail, code]
+    message: All our services answer with the same problems, as RFC 9457 has them
+  operations: { field: [operationId, summary, tags] }
 dictionary:
   file: dictionary.yaml # every name has to be there; npm run contracts doesn't change it
   mayDiffer:

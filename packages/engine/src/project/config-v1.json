@@ -21,6 +21,13 @@
       "propertyNames": { "pattern": "^[A-Za-z][A-Za-z0-9._-]*$" },
       "additionalProperties": { "$ref": "#/$defs/accessClass" }
     },
+    "require": {
+      "type": "object",
+      "description": "What operations have to have, by a name you choose. An operation has to fulfil each entry that it fits",
+      "minProperties": 1,
+      "propertyNames": { "pattern": "^[A-Za-z][A-Za-z0-9._-]*$" },
+      "additionalProperties": { "$ref": "#/$defs/requirement" }
+    },
     "names": { "$ref": "#/properties/dictionary", "deprecated": true, "description": "The old name of `dictionary`" },
     "dictionary": {
       "type": "object",
@@ -94,6 +101,37 @@
             { "type": "array", "minItems": 1, "items": { "type": "object", "minProperties": 1, "additionalProperties": { "type": "array", "items": { "type": "string" } } } }
           ]
         }
+      }
+    },
+    "operationFilter": {
+      "type": "object",
+      "description": "Operations that fit all of the filters here",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "apis": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 }, "description": "Names of APIs, such as shop or *-internal" },
+        "paths": { "type": "array", "minItems": 1, "items": { "type": "string", "pattern": "^/" }, "description": "Such as /orders/{id} or /admin/**. * stands for one part of a path or for some of it, ** for any number of parts" },
+        "methods": { "type": "array", "minItems": 1, "items": { "type": "string", "pattern": "^[\\w!#$%&'+.^`|~-]+$" }, "description": "Such as GET. Left out: all" },
+        "tags": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 }, "description": "One of them is enough" }
+      }
+    },
+    "attributeNames": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
+    "requirement": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "only": { "$ref": "#/$defs/operationFilter", "description": "The operations that it is for. Left out: all" },
+        "except": { "$ref": "#/$defs/operationFilter", "description": "Operations that don't need it, such as { paths: [/health] }" },
+        "header": { "$ref": "#/$defs/attributeNames", "description": "Headers of the request" },
+        "query": { "$ref": "#/$defs/attributeNames", "description": "Query parameters" },
+        "path": { "$ref": "#/$defs/attributeNames", "description": "Parameters in the path" },
+        "cookie": { "$ref": "#/$defs/attributeNames", "description": "Cookies" },
+        "field": { "$ref": "#/$defs/attributeNames", "description": "Fields of the operation itself, such as summary or x-owner" },
+        "property": { "$ref": "#/$defs/attributeNames", "description": "Properties of the body: of the request, or of the answers in responses" },
+        "responses": { "type": "array", "minItems": 1, "items": { "type": ["string", "integer"], "pattern": "^([1-5]([0-9]{2}|XX|xx)|default)$", "minimum": 100, "maximum": 599 }, "description": "The answers that property and responseHeader are for, such as 200, 4XX or default" },
+        "responseHeader": { "$ref": "#/$defs/attributeNames", "description": "Headers of the answers: of all, or of those in responses" },
+        "message": { "type": "string", "minLength": 1, "description": "Why, for those who read the finding" },
+        "severity": { "enum": ["error", "warn", "info", "off"], "description": "Default: error" }
       }
     },
     "service": {

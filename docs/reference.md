@@ -15,6 +15,7 @@ Every rule that Apiward comes with: what it finds, why that matters and how to f
 - [Rules for leaked credentials](#rules-for-leaked-credentials)
 - [A limit of your own](#a-limit-of-your-own)
 - [Your access policy](#your-access-policy)
+- [What you require](#what-you-require)
 - [Your data dictionary](#your-data-dictionary)
 - [Traffic of a running API](#traffic-of-a-running-api)
 - [Specification rules for GraphQL](#specification-rules-for-graphql)
@@ -1014,6 +1015,22 @@ Error · security · [more about it](https://apiward.github.io/apiward/guides/ac
 An operation that asks for less than it should is open to people who shouldn't use it. In a review that is easy to miss, because it can come from the default of the whole API.
 
 **Fix:** Give the operation the security that its class needs. If what it has is intended, change access in .apiward.yaml, so that the decision is seen in a review.
+
+## What you require
+
+It runs for each OpenAPI description if `.apiward.yaml` has `require`. See [What every operation needs](require.md).
+
+| Rule | Severity | Category |
+|---|---|---|
+| [`apiward/required`](#apiwardrequired) | error | design |
+
+### `apiward/required`
+
+Error · design · [more about it](https://apiward.github.io/apiward/guides/require.html)
+
+What every operation should have is easily forgotten in a new one, and nobody misses it until it is needed.
+
+**Fix:** Add it to the operation. If this operation doesn't need it, add it to except of this entry of require in .apiward.yaml, so that the decision is seen in a review.
 
 ## Your data dictionary
 
