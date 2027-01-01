@@ -192,7 +192,7 @@ describe("a description that an agent checks", () => {
         git("add", ".");
         link(git, write, "project/link.yaml", "../shared/secret.yaml");
       });
-      assert.match(all, /link\.yaml is outside of the project/);
+      assert.match(all, /link\.yaml is outside of the project.*start apiward mcp in a folder that has both/);
     });
 
     it("nor through a link into a submodule", () => {

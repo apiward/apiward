@@ -29,7 +29,7 @@ import {
   type UsageSummary, } from "@apiward/engine";
 import { diffConsumers } from "./consumers.ts";
 import { GitFiles } from "./git-files.ts";
-import { noSuchApi, expandGlobs, skipsFor } from "./project.ts";
+import { displayPath, noSuchApi, expandGlobs, skipsFor } from "./project.ts";
 import { program } from "./programs.ts";
 import { canReadUri, inProject, isLimited, OutsideProject, staysInside } from "./only-in.ts";
 import { outside } from "./node-host.ts";
@@ -248,7 +248,7 @@ export async function loadAtBase(pack: FormatPack, base: GitRevisionHost, head: 
       }),
   };
   const graph = await loadGraph(pack, noting, entry, files);
-  const named = (uri: string) => (uri.startsWith(root) ? uri.slice(root.length) : fileURLToPath(uri));
+  const named = (uri: string) => displayPath(uri, fileURLToPath(root));
   // Not one that was only a guess, which the graph says nothing about
   const first = [...refused].find((uri) => graph.diagnostics.some((d) => d.uri === uri && isUnread(d)));
   if (first !== undefined) return { graph, lost: `${named(first)} ${NOT_OURS}` };
@@ -333,7 +333,8 @@ export async function diffProject(
     const before = known?.graph ?? (await loadBefore(pack, source.entry, files));
     const lost = incomplete.get(before);
     if (lost !== undefined) {
-      out.push({ api: api.id, note: `${lost}, so nobody can say what it had at ${base.rev}; make git have it, or compare two files with apiward diff <old> <new>`, failed: true });
+      const advice = lost.endsWith(NOT_OURS) ? "start apiward mcp in a folder that has both" : "make git have it, or compare two files with apiward diff <old> <new>";
+      out.push({ api: api.id, note: `${lost}, so nobody can say what it had at ${base.rev}; ${advice}`, failed: true });
       continue;
     }
     const after = await loadGraph(pack, head, api.entry, headFiles);
