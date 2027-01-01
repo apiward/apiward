@@ -105,6 +105,8 @@ export interface SchemaModel {
   readonly inputValues: readonly { readonly value: InputValue; readonly label: string; readonly kind: "argument" | "input field" }[];
   /** Every type reference with the position kind it appears in (for known-types and positions). */
   readonly typeRefs: readonly { readonly type: string; readonly loc: Loc; readonly position: "output" | "input"; readonly owner: string }[];
+  /** Every other place with the name of a type: interfaces, members of a union, root types and extensions. */
+  readonly named: readonly NamedRef[];
 }
 
 export const BUILTIN_SCALARS = ["Int", "Float", "String", "Boolean", "ID"];
@@ -172,7 +174,7 @@ function build(graph: ApiGraph, extended = false): SchemaModel {
   const types = new Map<string, TypeDef>();
   const directives = new Map<string, DirectiveDef>();
   const problems: MergeProblem[] = [];
-  const written: Written = { typeRefs: [], directiveUses: [], inputValues: [] };
+  const written: Written = { typeRefs: [], named: [], directiveUses: [], inputValues: [] };
   const schemaLocs: Loc[] = [];
   const schemaDirectives: DirectiveUse[] = [];
   const operations = new Map<string, NamedRef>();
@@ -261,6 +263,7 @@ function build(graph: ApiGraph, extended = false): SchemaModel {
     const pointer = ["typeExtensions", index];
     const nameNode = get(node, "name") as Node;
     const loc: Loc = { doc, pointer: [...pointer, "name"], node: nameNode };
+    written.named.push({ name, loc });
     if (extended && !types.has(name)) types.set(name, emptyType(name, kind, loc, false));
     const target = types.get(name);
     if (target === undefined || target.kind !== kind || target.builtin) applyBody(emptyType(name, kind, loc, false), doc, node, pointer, written, dup);
@@ -333,11 +336,15 @@ function emptyType(name: string, kind: TypeKind, loc: Loc | undefined, builtin: 
 /** What rules check wherever it is written. */
 interface Written {
   readonly typeRefs: SchemaModel["typeRefs"][number][];
+  readonly named: NamedRef[];
   readonly directiveUses: DirectiveUse[];
   readonly inputValues: SchemaModel["inputValues"][number][];
 }
 
 type Dup = (loc: Loc, message: string) => void;
+
+/** The names in a list of interfaces or members. A union can have thousands, and as many extensions. */
+const listed = new WeakMap<readonly NamedRef[], Set<string>>();
 
 const TYPE_LOCATION: Record<TypeKind, string> = {
   SCALAR: "SCALAR",
@@ -360,11 +367,17 @@ function applyBody(
   const refs = (key: "interfaces" | "members", into: NamedRef[], what: string) => {
     const list = get(node, key);
     if (!isArray(list)) return;
+    const known = listed.get(into) ?? new Set(into.map((r) => r.name));
+    listed.set(into, known);
     list.items.forEach((n, i) => {
       const name = str(n) ?? "";
       const loc: Loc = { doc, pointer: [...pointer, key, i], node: n };
-      if (into.some((r) => r.name === name)) dup(loc, `${t.name} lists ${what} "${name}" more than once`);
-      else into.push({ name, loc });
+      written.named.push({ name, loc });
+      if (known.has(name)) dup(loc, `${t.name} lists ${what} "${name}" more than once`);
+      else {
+        known.add(name);
+        into.push({ name, loc });
+      }
     });
   };
   refs("interfaces", t.interfaces, "interface");
@@ -480,6 +493,7 @@ function applySchema(
   if (!isObject(ops)) return;
   for (const e of ops.entries) {
     const loc: Loc = { doc, pointer: [...pointer, "operationTypes", e.key], node: e.value, key: e.key, parent: ops };
+    written.named.push({ name: str(e.value) ?? "", loc });
     if (operations.has(e.key)) {
       dup(loc, `The ${e.key} root type is defined more than once`);
       continue;

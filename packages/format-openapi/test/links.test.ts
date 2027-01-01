@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { at, encodePointer, get, getEntry, MemoryHost, positionAt, type Node } from "@apiward/engine";
-import { definitionAt, linkAt, linksOf, namedAt, nameOf, openapiPack, pointerOf, usesOf } from "../src/index.ts";
+import { at, definitionAt, encodePointer, get, getEntry, linkAt, MemoryHost, nameOf, pointerOf, positionAt, usesOf, type Node } from "@apiward/engine";
+import { linksOf, namedAt, openapiPack } from "../src/index.ts";
 
 const MAIN = `openapi: 3.1.0
 info: { title: A, version: "1" }

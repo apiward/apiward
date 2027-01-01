@@ -7,8 +7,8 @@ import { RULE_FUNCTIONS } from "@apiward/engine";
 import { graphqlPack } from "@apiward/format-graphql";
 import { openapiPack } from "@apiward/format-openapi";
 import { answerDocs, openSession, type DocsWant, type MockSend, type Session, type SessionApi } from "@apiward/docs";
-import { answerLinks, linksIn, type LinksWant } from "./links.ts";
-import { loadApis } from "./mock.ts";
+import { answerLinks, linksIn, type LinkedApi, type LinksWant } from "./links.ts";
+import { loadApis, loadOthers } from "./mock.ts";
 import { fixEdit, fixEverything, pathOf, prepareOld, run, upgradeEverything, type ApiSummary, type OldVersion, type PreparedOld, type RunInput, type RunOutput } from "./run.ts";
 
 interface Request {
@@ -58,11 +58,18 @@ let latestInput: RunInput | undefined;
 /** Made when they are first needed. */
 let loaded: Promise<SessionApi[]> | undefined;
 let session: Promise<Session> | undefined;
-let links: Promise<ReturnType<typeof linksIn>> | undefined;
+let linked: Promise<{ readonly apis: readonly LinkedApi[]; readonly links: ReturnType<typeof linksIn> }> | undefined;
 
 function loadedNow(): Promise<SessionApi[]> {
   if (latest === undefined || latestInput === undefined) throw new Error("Nothing was checked yet");
   return (loaded ??= loadApis(latestInput, latest, packs));
+}
+/** Also those without a mock. */
+function linkedNow(): NonNullable<typeof linked> {
+  return (linked ??= loadedNow().then(async (loaded) => {
+    const apis: LinkedApi[] = [...loaded, ...(await loadOthers(latestInput as RunInput, latest as RunOutput, packs))];
+    return { apis, links: linksIn(apis) };
+  }));
 }
 function sessionNow(): Promise<Session> {
   return (session ??= loadedNow().then((apis) => openSession(apis, pathOf)));
@@ -102,8 +109,8 @@ scope.onmessage = async (event) => {
   if ("links" in event.data) {
     const { id, links: want } = event.data;
     try {
-      const graphs = (await loadedNow()).map((a) => a.graph);
-      return scope.postMessage({ id, ok: true, links: answerLinks(graphs, await (links ??= Promise.resolve(graphs).then(linksIn)), want) });
+      const { apis, links } = await linkedNow();
+      return scope.postMessage({ id, ok: true, links: answerLinks(apis, links, want) });
     } catch (err) {
       return scope.postMessage({ id, ok: false, error: err instanceof Error ? err.message : String(err) });
     }
@@ -130,7 +137,7 @@ scope.onmessage = async (event) => {
     const output = await run(input, packs, version, prepared);
     latest = output;
     latestInput = input;
-    loaded = session = links = undefined;
+    loaded = session = linked = undefined;
     scope.postMessage({ id, ok: true, output, oldError });
   } catch (err) {
     scope.postMessage({ id, ok: false, error: err instanceof Error ? (err.stack ?? err.message) : String(err) });

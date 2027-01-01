@@ -19,9 +19,11 @@ const dir = realpathSync(mkdtempSync("/tmp/apiward-vscode-")); // short: VS Code
 try {
   const folder = join(dir, "project");
   mkdirSync(folder);
-  writeFileSync(join(folder, ".apiward.yaml"), "extends: []\napis:\n  shop: { entry: openapi.yaml }\n");
+  writeFileSync(join(folder, ".apiward.yaml"), "extends: []\napis:\n  shop: { entry: openapi.yaml }\n  graph: { files: ['*.graphql'] }\n");
   writeFileSync(join(folder, "openapi.yaml"), 'openapi: 3.1.0\ninfo: { title: Shop, version: 1.0.0 }\npaths:\n  /pets:\n    get:\n      responses:\n        "200":\n          description: OK\n          content:\n            application/json:\n              schema: { $ref: "schemas.yaml#/Pet" }\n');
   writeFileSync(join(folder, "schemas.yaml"), "# Shared\nPet:\n  type: object\n");
+  writeFileSync(join(folder, "a.graphql"), "type Query { pet: Pet }\n");
+  writeFileSync(join(folder, "b.graphql"), "type Pet { id: ID! }\n");
   for (const args of [["init", "-q", "-b", "main"], ["add", "-A"], ["-c", "user.name=T", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-qm", "first"]]) execFileSync("git", args, { cwd: folder });
   const env: NodeJS.ProcessEnv = { ...process.env };
   delete env["ELECTRON_RUN_AS_NODE"];

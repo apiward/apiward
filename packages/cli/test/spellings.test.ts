@@ -85,7 +85,7 @@ const MORE: Readonly<Record<string, (input: Input) => unknown>> = {
 };
 
 /** These read credentials, references or the description as a whole, and no properties. */
-const NO_PROPERTIES = ["access", "references", "compliance", "recommended", "detect", "parse", "assemble", "version", "supports", "misspelledVersion", "types", "refOf", "refBeside", "alsoNames", "resolveName"];
+const NO_PROPERTIES = ["access", "references", "links", "compliance", "recommended", "detect", "parse", "assemble", "version", "supports", "misspelledVersion", "types", "refOf", "refBeside", "alsoNames", "resolveName"];
 
 /** What a feature doesn't find, and why that is right. */
 const EXCEPT: Readonly<Record<string, readonly string[]>> = {

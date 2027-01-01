@@ -297,7 +297,8 @@ async function runCheck() {
   renderResults();
   renderTree();
   renderGutter();
-  el.toDocs.hidden = el.refUses.hidden = !hasDocs();
+  el.toDocs.hidden = !hasDocs();
+  el.refUses.hidden = !(state.output?.apis.some((a) => a.format !== undefined) ?? false);
   showCursor();
   docsOld = true;
   showDocs();
@@ -1113,7 +1114,8 @@ function showCursor() {
   el.cursor.textContent = `Ln ${line}, Col ${before.length - before.lastIndexOf("\n")}`;
   // Whether it leads somewhere is found out when somebody goes there. A line can be a whole file
   const around = el.text.value.slice(Math.max(before.lastIndexOf("\n") + 1, before.length - 300), before.length + 300).split("\n", 1)[0] ?? "";
-  el.refGo.hidden = el.refUses.hidden || !(/\$ref|\$dynamicRef|operationRef|mapping|security|["' ]#\//i.test(around) || /^\s*["']?(mapping|security)["']?\s*:/.test(lineAbove(before)));
+  const isGraphql = /\.(graphqls?|gql)$/i.test(state.selected ?? "");
+  el.refGo.hidden = el.refUses.hidden || !(isGraphql ? /[a-z]/i.test(around) : /\$ref|\$dynamicRef|operationRef|mapping|security|["' ]#\//i.test(around) || /^\s*["']?(mapping|security)["']?\s*:/.test(lineAbove(before)));
 }
 el.text.addEventListener("keyup", showCursor);
 el.text.addEventListener("click", showCursor);

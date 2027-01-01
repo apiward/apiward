@@ -6,7 +6,7 @@ import { graphqlPack } from "@apiward/format-graphql";
 import { openapiPack } from "@apiward/format-openapi";
 import { filesOfSample, SAMPLES, WITH_BUTTON } from "../../../scripts/samples.ts";
 import { answerLinks, linksIn } from "../src/links.ts";
-import { loadApis, prepareMocks } from "../src/mock.ts";
+import { loadApis, loadOthers, prepareMocks } from "../src/mock.ts";
 import { fixEdit, fixEverything, globRegex, prepareOld, run, upgradeEverything, type OldVersion, type RunInput } from "../src/run.ts";
 
 const packs = [openapiPack, graphqlPack];
@@ -603,8 +603,8 @@ describe("playground upgrade", () => {
 it("follows references across files and APIs, and says what leads nowhere", async () => {
   const api = (ref: string) => `openapi: 3.1.0\ninfo: { title: A, version: "1" }\npaths:\n  /a:\n    get:\n      responses:\n        "200": { $ref: "${ref}" }\n`;
   const input: RunInput = { files: { "my apis/one.yaml": api("shared.yaml#/Ok"), "my apis/two.yaml": api("shared.yaml#/Ok"), "my apis/three.yaml": api("gone.yaml#/Ok"), "my apis/shared.yaml": "No: { description: No }\nOk:\n  description: Fine\n" }, recommended: true, useConfig: true, today: "2027-01-01" };
-  const graphs = (await loadApis(input, await run(input, packs, "test"), packs)).map((a) => a.graph);
-  const ask = (what: "definition" | "uses", path: string, line: number, column: number) => answerLinks(graphs, linksIn(graphs), { what, path: `my apis/${path}`, line, column });
+  const apis = await loadApis(input, await run(input, packs, "test"), packs);
+  const ask = (what: "definition" | "uses", path: string, line: number, column: number) => answerLinks(apis, linksIn(apis), { what, path: `my apis/${path}`, line, column });
   assert.deepEqual(ask("definition", "one.yaml", 7, 30), { to: { path: "my apis/shared.yaml", line: 2, column: 1 }, name: "Ok" });
   assert.deepEqual(ask("definition", "three.yaml", 7, 30), { problem: '"gone.yaml#/Ok" leads nowhere, or to a file that isn\'t loaded' });
   assert.deepEqual(ask("definition", "one.yaml", 2, 10), {});
@@ -613,11 +613,38 @@ it("follows references across files and APIs, and says what leads nowhere", asyn
   assert.deepEqual(ask("uses", "shared.yaml", 1, 2), {});
 });
 
+it("follows the names of GraphQL types, next to an OpenAPI description", async () => {
+  const files = { "my api/a.graphql": "type Query { pet: Pet, n: Int }\nextend type Far { a: Far }\n", "my api/b.graphql": "type Pet { id: ID! }\n", "o.yaml": "openapi: 3.1.0\ninfo: { title: A, version: '1' }\npaths: {}\n" };
+  const input: RunInput = { files, recommended: true, useConfig: true, today: "2027-01-01" };
+  const output = await run(input, packs, "test");
+  const apis = [...(await loadApis(input, output, packs)), ...(await loadOthers(input, output, packs))];
+  const ask = (what: "definition" | "uses", path: string, line: number, column: number) => answerLinks(apis, linksIn(apis), { what, path: `my api/${path}`, line, column });
+  assert.deepEqual(ask("definition", "a.graphql", 1, 20), { to: { path: "my api/b.graphql", line: 1, column: 6 }, name: "Pet" });
+  assert.deepEqual(ask("definition", "a.graphql", 1, 28), { problem: '"Int" is a part of GraphQL itself' });
+  assert.deepEqual(ask("definition", "a.graphql", 2, 23), { to: { path: "my api/a.graphql", line: 2, column: 13 }, name: "Far" });
+  const uses = ask("uses", "b.graphql", 1, 7);
+  assert.deepEqual([uses.name, uses.uses], ["Pet", [{ path: "my api/a.graphql", line: 1, column: 19, where: "/types/Query/fields/pet/type" }]]);
+});
+
+it("follows them in a schema with one entry, and in one from the network", async () => {
+  const text = "type Query { pet: Pet }\ntype Pet { id: ID! }\n";
+  const url = "https://x.example/schema.graphql";
+  const settings = { recommended: true, useConfig: true, today: "2027-01-01" };
+  const inputs: [string, RunInput][] = [
+    ["s.graphql", { ...settings, files: { ".apiward.yaml": "apis: { g: { entry: s.graphql } }\n", "s.graphql": text } }],
+    [url, { ...settings, files: {}, url, fetch: async () => ({ ok: true, status: 200, text: async () => text }) }],
+  ];
+  for (const [path, input] of inputs) {
+    const apis = await loadOthers(input, await run(input, packs, "test"), packs);
+    assert.deepEqual(answerLinks(apis, linksIn(apis), { what: "definition", path, line: 1, column: 20 }), { to: { path, line: 2, column: 6 }, name: "Pet" });
+  }
+});
+
 it("lists the uses of one definition when APIs refer to different ones around the place", async () => {
   const api = (ref: string) => `openapi: 3.1.0\ninfo: { title: A, version: "1" }\npaths: {}\ncomponents:\n  schemas:\n    X: { $ref: "${ref}" }\n`;
   const input: RunInput = { files: { "one.yaml": api("shared.yaml#/Pet"), "two.yaml": api("shared.yaml#/Pet/properties/name"), "shared.yaml": "Pet:\n  properties:\n    name: { type: string }\n" }, recommended: true, useConfig: true, today: "2027-01-01" };
-  const graphs = (await loadApis(input, await run(input, packs, "test"), packs)).map((a) => a.graph);
-  const ask = (line: number, column: number) => answerLinks(graphs, linksIn(graphs), { what: "uses", path: "shared.yaml", line, column });
+  const apis = await loadApis(input, await run(input, packs, "test"), packs);
+  const ask = (line: number, column: number) => answerLinks(apis, linksIn(apis), { what: "uses", path: "shared.yaml", line, column });
   assert.deepEqual([ask(3, 6).name, ask(3, 6).uses?.map((u) => u.path)], ["name", ["two.yaml"]]);
   assert.deepEqual([ask(1, 2).name, ask(1, 2).uses?.map((u) => u.path)], ["Pet", ["one.yaml"]]);
 });

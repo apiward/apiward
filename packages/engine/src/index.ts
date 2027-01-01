@@ -1,4 +1,5 @@
 export * from "./model.ts";
+export { definitionAt, linkAt, nameOf, offsetAt, pathAt, pointerOf, usesOf, type Link, type Range as TextRange } from "./links.ts";
 export * from "./access.ts";
 export * from "./api-names.ts";
 export * from "./name-types.ts";

@@ -2,6 +2,7 @@ import { secretRules, withoutQuery, type FormatPack } from "@apiward/engine";
 import { assembleFiles } from "./assemble.ts";
 import { graphqlConcepts, graphqlResolveName } from "./concepts.ts";
 import { graphqlDiff } from "./diff/index.ts";
+import { linksOf } from "./links.ts";
 import { namesOf } from "./names.ts";
 import { complianceRules } from "./rules/index.ts";
 import { agentRules, recommendedRules } from "./rules/sets.ts";
@@ -102,6 +103,7 @@ export const graphqlPack: FormatPack = {
   recommended: () => recommendedRules,
   optional: { agents: () => agentRules, secrets: secretRules },
   diff: graphqlDiff,
+  links: linksOf,
   names: namesOf,
   traffic: (graph, _version, options) => trafficGraphql(graph, options),
   // It has no headers, and its status says little
