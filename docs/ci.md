@@ -33,7 +33,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: apiward/apiward/action@v0.68
+      - uses: apiward/apiward/action@v0.69
 ```
 
 The Action runs both commands, writes one comment, and marks the lines in the pull request. It fetches the commit to compare with itself. If your rules come from npm packages, add a step with `npm ci` before it. All settings are in [its description](../action/README.md).
@@ -42,7 +42,7 @@ The Action runs both commands, writes one comment, and marks the lines in the pu
 
 ```yaml
 include:
-  - remote: https://raw.githubusercontent.com/apiward/apiward/v0.68/gitlab/apiward.yml
+  - remote: https://raw.githubusercontent.com/apiward/apiward/v0.69/gitlab/apiward.yml
 ```
 
 This adds [a job](../gitlab/apiward.yml) to merge request pipelines. It runs both commands, and the merge request lists what fails under its test results. To change something, such as the image or the stage, add a job named `apiward` with only that to your `.gitlab-ci.yml`.
