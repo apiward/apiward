@@ -601,3 +601,12 @@ it("follows references across files and APIs, and says what leads nowhere", asyn
   assert.deepEqual([uses.name, uses.uses?.map((u) => `${u.path}:${u.line} ${u.where}`).sort()], ["Ok", ["my apis/one.yaml:7 /paths/~1a/get/responses/200/$ref", "my apis/two.yaml:7 /paths/~1a/get/responses/200/$ref"]]);
   assert.deepEqual(ask("uses", "shared.yaml", 1, 2), {});
 });
+
+it("lists the uses of one definition when APIs refer to different ones around the place", async () => {
+  const api = (ref: string) => `openapi: 3.1.0\ninfo: { title: A, version: "1" }\npaths: {}\ncomponents:\n  schemas:\n    X: { $ref: "${ref}" }\n`;
+  const input: RunInput = { files: { "one.yaml": api("shared.yaml#/Pet"), "two.yaml": api("shared.yaml#/Pet/properties/name"), "shared.yaml": "Pet:\n  properties:\n    name: { type: string }\n" }, recommended: true, useConfig: true, today: "2027-01-01" };
+  const graphs = (await loadApis(input, (await run(input, packs, "test")).apis, packs)).map((a) => a.graph);
+  const ask = (line: number, column: number) => answerLinks(graphs, linksIn(graphs), { what: "uses", path: "shared.yaml", line, column });
+  assert.deepEqual([ask(3, 6).name, ask(3, 6).uses?.map((u) => u.path)], ["name", ["two.yaml"]]);
+  assert.deepEqual([ask(1, 2).name, ask(1, 2).uses?.map((u) => u.path)], ["Pet", ["one.yaml"]]);
+});

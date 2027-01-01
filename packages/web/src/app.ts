@@ -848,6 +848,7 @@ function replaceFiles(files: Record<string, string>) {
   state.focus = undefined;
   delete state.fixed;
   delete state.upgraded?.undo;
+  el.uses.hidden = true;
   const top = el.text.scrollTop;
   renderEditor();
   el.text.scrollTop = top;
@@ -916,6 +917,7 @@ function restart() {
   state.focus = undefined;
   delete state.fixed;
   delete state.sample;
+  forgetSteps();
   history.replaceState(history.state, "", state.url ? address() : location.pathname);
   renderTree();
   renderEditor();
@@ -976,6 +978,7 @@ async function applyFix(issue: number, fix: number) {
     state.files[edit.path] = text.slice(0, edit.start) + edit.text + text.slice(edit.end);
     state.edited = true;
     delete state.upgraded?.undo;
+    el.uses.hidden = true;
     renderEditor(line);
     schedule(0);
   } else jumpTo(line);
@@ -1061,13 +1064,20 @@ el.text.addEventListener("scroll", () => {
   paintGutter();
   paintHighlight();
 });
+/** The line that what is at the end of the text belongs to, if it is near. */
+function lineAbove(before: string): string {
+  const all = before.slice(-5000).split("\n");
+  const depth = (line: string) => /^[\s-]*/.exec(line)?.[0].length ?? 0;
+  const own = depth(all.pop() ?? "");
+  return all.findLast((line) => line.trim() !== "" && depth(line) < own) ?? "";
+}
 const showCursor = () => {
   const before = el.text.value.slice(0, el.text.selectionStart);
   const line = lineCount(before);
   el.cursor.textContent = `Ln ${line}, Col ${before.length - before.lastIndexOf("\n")}`;
   // Whether it leads somewhere is found out when somebody goes there. A line can be a whole file
   const around = el.text.value.slice(Math.max(before.lastIndexOf("\n") + 1, before.length - 300), before.length + 300).split("\n", 1)[0] ?? "";
-  el.refGo.hidden = el.refUses.hidden || !/\$ref|\$dynamicRef|operationRef|["' ]#\//.test(around);
+  el.refGo.hidden = el.refUses.hidden || !(/\$ref|\$dynamicRef|operationRef|mapping|security|["' ]#\//i.test(around) || /^\s*["']?(mapping|security)["']?\s*:/.test(lineAbove(before)));
 };
 el.text.addEventListener("keyup", showCursor);
 el.text.addEventListener("click", showCursor);
@@ -1084,22 +1094,30 @@ new ResizeObserver(() => paintGutter()).observe(el.text);
 /** Where the cursor was before each step to a definition or a use. */
 let steps: Place[] = [];
 
+let lastAsked = 0;
+
+function cursorAt(): Place | undefined {
+  const before = el.text.value.slice(0, el.text.selectionStart);
+  return state.selected === undefined ? undefined : { path: state.selected, line: lineCount(before), column: before.length - before.lastIndexOf("\n") };
+}
+
 async function askLinks(what: LinksWant["what"]): Promise<{ readonly found: LinksFound; readonly here: Place } | undefined> {
   // The place is one in the text as it is now
   if (state.edited) {
     clearTimeout(timer);
     await runCheck();
   }
-  const before = el.text.value.slice(0, el.text.selectionStart);
-  if (state.selected === undefined) return undefined;
-  const here = { path: state.selected, line: lineCount(before), column: before.length - before.lastIndexOf("\n") };
-  const id = nextId++;
+  const here = cursorAt();
+  if (here === undefined) return undefined;
+  const id = (lastAsked = nextId++);
   const reply = await new Promise<Reply>((resolve) => {
     pending.set(id, resolve);
     worker.postMessage({ id, links: { what, ...here } });
   });
-  // Something else was opened or written in the meantime
-  if (state.edited || state.selected !== here.path) return undefined;
+  // Something else was opened, written or asked in the meantime
+  const { path, line, column } = cursorAt() ?? here;
+  if (state.edited || id !== lastAsked || path !== here.path || line !== here.line || column !== here.column) return undefined;
+  if (!reply.ok) return void toast(reply.error ?? "The references can't be found");
   return { found: reply.links ?? {}, here };
 }
 
@@ -1144,7 +1162,7 @@ async function findUses() {
   });
   const list = uses.map((u) => {
     const b = h("button", { class: "link mono", type: "button" }, `${display(u.path)}:${u.line}`);
-    b.addEventListener("click", () => step(here, u));
+    b.addEventListener("click", () => step(cursorAt() ?? here, u));
     return h("li", {}, b, " ", h("span", { class: "muted" }, u.where));
   });
   el.uses.replaceChildren(h("div", { class: "uses-h" }, h("strong", {}, `${plural(uses.length + (more ?? 0), "use")} of ${name}`), close), h("ul", {}, ...list), ...(more !== undefined ? [h("div", { class: "muted" }, `${more} more aren't listed.`)] : []));
@@ -1172,9 +1190,10 @@ el.text.addEventListener("keydown", (e) => {
   if (e.key === "F12" && !e.ctrlKey && !e.metaKey && !e.altKey && !el.refUses.hidden) {
     e.preventDefault();
     void (e.shiftKey ? findUses() : follow());
-  } else if (isBack && steps.length > 0) {
+  } else if (isBack) {
+    // Also without a step left: the browser would leave the page, and what was written is only here
     e.preventDefault();
-    back();
+    if (steps.length > 0) back();
   }
 });
 

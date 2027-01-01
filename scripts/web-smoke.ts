@@ -227,6 +227,16 @@ try {
   const once = await at();
   await evaluate("document.getElementById('ref-back').click()");
   expect(once === `petstore-3.0.yaml: ${named}:` && (await at()) === fromRef && (await evaluate<boolean>("document.getElementById('ref-back').hidden")), "goes back, step by step", JSON.stringify([once, await at()]));
+  // Two uses one after the other: back goes to the first one
+  await keyIn("F12", { shiftKey: true });
+  await waitFor("document.querySelectorAll('#uses li').length > 0 && !document.getElementById('uses').hidden", "the uses again");
+  const [one, two] = [await evaluate<string>("(document.querySelector('#uses li button').click(), document.getElementById('text').selectionStart + '')"), await evaluate<string>("([...document.querySelectorAll('#uses li button')].at(-1).click(), document.getElementById('ref-back').click(), document.getElementById('text').selectionStart + '')")];
+  expect(one === two, "goes back from one use to the one before", JSON.stringify([one, two]));
+  await evaluate("document.getElementById('ref-back').click()");
+  expect(await evaluate<boolean>("document.getElementById('ref-back').hidden && !document.getElementById('text').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', code: /Mac/.test(navigator.platform) ? 'Minus' : 'ArrowLeft', altKey: !/Mac/.test(navigator.platform), ctrlKey: /Mac/.test(navigator.platform), cancelable: true }))"), "the key for back never leaves the page");
+  await evaluate("document.getElementById('text').dispatchEvent(new Event('input'))");
+  expect(await evaluate<boolean>("document.getElementById('uses').hidden"), "the list goes away when the text changes");
+  await sampleOf("petstore");
   await cursor("title:");
   await keyIn("F12");
   await waitFor("document.getElementById('toast').textContent.includes('no reference')", "what it says elsewhere");
