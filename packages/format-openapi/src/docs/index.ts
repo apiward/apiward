@@ -33,7 +33,7 @@ class Docs implements ApiDocs {
     this.places = places;
     this.family = family;
     this.version = version;
-    this.schemas = new SchemaDocs(places);
+    this.schemas = new SchemaDocs(places, family === "2.0" || family === "3.0");
     const found = ({ path, items, operations }: ReturnType<typeof fewPathsIn>[number], webhook: boolean): Found[] =>
       operations.map(([method, place]) => ({ entry: { method, path, ...optional("title", text(place, "summary")), deprecated: flag(place, "deprecated"), webhook }, items, place }));
     this.maps = family === "2.0" || family === "3.0" ? ["paths"] : ["paths", "webhooks"];

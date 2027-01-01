@@ -165,8 +165,12 @@ export class DescriptionDiffer {
   private text(key: string, b: Located, a: Located, named: Named, path: readonly string[] = []): void {
     const own = (v: Version, l: Located) => this.leadsTo(v.graph, l) === undefined || (v.besideRef && isString(get(l.node, key)));
     if (!own(this.before, b) && !own(this.after, a)) return; // that of what it refers to is looked at there
-    const [was, is] = [this.textAt(this.before, b, key), this.textAt(this.after, a, key)];
-    if (this.stopped || was === null || is === null || (was === undefined && is === undefined)) return;
+    const [old, now] = [this.textAt(this.before, b, key), this.textAt(this.after, a, key)];
+    // Next to a `$dynamicRef`, a text is new or gone whatever the reference means
+    const beside = (l: Located) => get(l.node, "$dynamicRef") !== undefined && isString(get(l.node, key));
+    if (this.stopped || (old === null && !beside(a)) || (now === null && !beside(b))) return;
+    const [was, is] = [old ?? undefined, now ?? undefined];
+    if (was === undefined && is === undefined) return;
     // One that was added or removed is told once: what had none can be another part each time
     if (!this.isNew(this.told, (was ?? NONE).node, (is ?? NONE).node)) return;
     const [x, y] = [this.plain(was), this.plain(is)];
@@ -206,7 +210,7 @@ export class DescriptionDiffer {
         const described = getString(wrapper.node, "description") !== undefined;
         if (described) this.text("description", b, a, named, path);
         const [p, q] = bs.length === 0 ? [b, same] : [same, a];
-        const inside = described && (refOf(single.node) === undefined || refOf(same.node) === undefined); // the wrapper's description is the one that counts
+        const inside = described && (nameIn(single.node) === undefined || nameIn(same.node) === undefined); // the wrapper's description is the one that counts
         this.left.push({ b: p, a: q, named, path, ...(inside ? { inside } : {}) });
         this.inside(x, y, named, path, true);
         return;
@@ -300,7 +304,7 @@ export class DescriptionDiffer {
   private signature({ node }: Located): readonly string[] {
     let known = this.signatures.get(node);
     if (known === undefined) {
-      const ref = refOf(node) ?? getString(node, "$dynamicRef");
+      const ref = nameIn(node);
       const properties = get(node, "properties");
       const fields = isObject(properties) ? properties.entries.map((e) => [e.key, get(e.value, "const") ?? get(e.value, "enum")] as const).map(([name, value]) => [name, value === undefined ? null : toValue(value)]) : [];
       this.spend(fields.length);
@@ -313,6 +317,9 @@ export class DescriptionDiffer {
   }
 }
 
+/** What a schema refers to, as it is written. */
+const nameIn = (node: Node) => refOf(node) ?? getString(node, "$dynamicRef");
+
 const WAYS = 4;
 const NONE = { node: { kind: "scalar", value: null, range: { start: { line: 1, column: 1 }, end: { line: 1, column: 1 } } } as unknown as Node };
 
@@ -324,7 +331,7 @@ const place = ({ pointer }: Located) => (pointer.at(-2) === "allOf" ? "all" : "o
 
 /** The member that a schema became, or was: the one with the same `$ref`, or the only one except for null. */
 function memberFor(single: Located, wrapper: Located, all: readonly Located[]): Located | undefined {
-  const name = (l: Located) => { const ref = refOf(l.node); return ref?.slice(ref.lastIndexOf("/") + 1); };
+  const name = (l: Located) => { const ref = nameIn(l.node); return ref?.slice(ref.lastIndexOf("/") + 1); };
   const mine = name(single);
   const same = mine === undefined ? undefined : all.find((m) => name(m) === mine);
   if (same !== undefined) return same;

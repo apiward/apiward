@@ -76,6 +76,9 @@ describe("documentation of an API", () => {
     const gone = { $ref: "#/components/x/Gone" };
     const of = (openapi: string) => docs({ openapi, info, paths: { "x-a": gone, "/a": { get: { responses: { 200: { description: "OK" }, "x-internal": gone } } } }, webhooks: { "x-sold": gone } });
     const [three, later] = [await of("3.0.3"), await of("3.1.0")];
+    const schema = { type: "object", if: {}, then: { required: ["a"] }, dependentSchemas: { b: {} } };
+    const conditions = async (openapi: string) => (await docs({ openapi, info, paths: { "/a": { get: { responses: { 200: { description: "OK", content: { "application/json": { schema } } } } } } } })).operation(0)?.responses[0]?.media[0]?.schema?.variants?.length;
+    assert.deepEqual([await conditions("3.0.3"), await conditions("3.1.0")], [undefined, 2]);
     assert.deepEqual([three.overview().lost, three.operation(0)?.lost, later.overview().lost], [undefined, undefined, ["x-sold"]]);
   });
 

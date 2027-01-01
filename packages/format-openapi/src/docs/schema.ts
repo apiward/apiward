@@ -5,7 +5,9 @@ import { isObj, pointerText, step, type Obj, type Place, type Places } from "../
 /** What is deeper comes when it is opened: schemas can contain themselves. */
 const DEPTH = 2;
 const MOST_SCHEMAS = 300;
-const HAS_INSIDE = ["properties", "patternProperties", "additionalProperties", "items", "prefixItems", "oneOf", "anyOf", "if", "dependentSchemas", "$dynamicRef"];
+const HAS_INSIDE = ["properties", "patternProperties", "additionalProperties", "items", "prefixItems", "oneOf", "anyOf"];
+/** From OpenAPI 3.1. */
+const HAS_LATER = ["if", "dependentSchemas", "$dynamicRef"];
 /** Properties in all schemas of an operation together. */
 const MOST_LISTED = 50_000;
 /** Of one schema, through `allOf` and `$ref`. */
@@ -44,8 +46,12 @@ export class SchemaDocs {
   private spare = MOST_LISTED;
   private left = 0;
 
-  constructor(places: Places) {
+  private readonly old: boolean;
+
+  /** `old`: before OpenAPI 3.1, which brought the conditions. */
+  constructor(places: Places, old: boolean) {
     this.places = places;
+    this.old = old;
   }
 
   /** Before the schemas of an operation. Those of its many answers can all be large: when that is too much, the others open on their own. */
@@ -54,7 +60,7 @@ export class SchemaDocs {
   }
 
   show(schema: Place): DocsSchema {
-    if (this.spare <= 0) return { ...this.own(schema, 0), ...(this.partsOf(schema).parts.some((p) => HAS_INSIDE.some((key) => key in p.value)) ? this.key(schema) : {}) };
+    if (this.spare <= 0) return { ...this.own(schema, 0), ...(this.partsOf(schema).parts.some((p) => [...HAS_INSIDE, ...(this.old ? [] : HAS_LATER)].some((key) => key in p.value)) ? this.key(schema) : {}) };
     this.left = MOST_SCHEMAS;
     return this.view(schema, 0);
   }
@@ -137,7 +143,7 @@ export class SchemaDocs {
     }));
     for (const list of this.partsOf(schema).several) choices.push({ how: "Depending on where it is used, one of", list: [...list] });
     const conditions: typeof choices = [];
-    for (const p of parts) {
+    for (const p of this.old ? [] : parts) {
       const more = (how: string, from: Place | undefined) => {
         if (isObj(from?.value) || from?.value === false) conditions.push({ how, list: [from] });
       };

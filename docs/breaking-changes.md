@@ -122,7 +122,7 @@ Next to them is [how much text the API is as tools](agents.md#the-size-of-the-ap
 
 The texts of operations, parameters, request bodies, responses, headers and all parts of schemas are compared, also in the requests of webhooks and callbacks, but not in what receivers answer to those. A shared text is listed once. The message shows where the old and the new text differ; `--format json` has both under `text`, up to 10,000 characters each. Other line breaks and spaces don't count. This works for OpenAPI and Swagger 2.0, not for GraphQL, and editors don't show it.
 
-The parameters that all requests of a callback share aren't looked at. If more than 25,000 texts changed, `diff` says so in one line and lists none of them.
+Two things aren't looked at: the parameters that all requests of a callback share, and what is behind a `$dynamicRef` that can mean several schemas if only one of the versions has it. If more than 25,000 texts changed, `diff` says so in one line and lists none of them.
 
 ## What recorded traffic uses
 

@@ -258,6 +258,17 @@ describe("changed descriptions", () => {
     assert.deepEqual([...(await told(plain, dynamic)), ...(await told(dynamic, plain))].filter((text) => text.includes("description")), []);
   });
 
+  it("are told next to a $dynamicRef, and behind one that becomes one of several", async () => {
+    const one = (anchor: string, description: string) => ({ $dynamicAnchor: anchor, type: "object", description });
+    const of = (a: object, cat = "A cat") => api(answer({ type: "object", properties: { a } }), { schemas: { A: one("T", "x"), B: one("T", "y"), Cat: one("cat", cat) } });
+    const texts = async (before: object, after: object) => (await told(before, after)).filter((text) => text.includes("description")).map((text) => text.replace(/^.*?: /, ""));
+    const [plain, described] = [of({ $dynamicRef: "#T" }), of({ $dynamicRef: "#T", description: "The owner" })];
+    const what = 'The description of property "a" of the schema of the 200 response of GET /tasks/{id} was';
+    assert.deepEqual([await texts(plain, described), await texts(described, plain)], [[`${what} added: "The owner"`], [`${what} removed. It was "The owner"`]]);
+    const cat = { $dynamicRef: "#cat" };
+    assert.deepEqual(await texts(of(cat), of({ anyOf: [cat, { $ref: "#/components/schemas/B" }] }, "A dog")), ['The description of schema "Cat" changed from "A cat" to "A dog"']);
+  });
+
   it("are all found when thousands of $dynamicRefs lead to thousands of schemas", async () => {
     const of = (anchors: number, description: string) => api({ description, ...answer({ type: "object", properties: Object.fromEntries(Array.from({ length: 2000 }, (_, i) => [`p${i}`, { $dynamicRef: "#T" }])) }) }, { schemas: Object.fromEntries(Array.from({ length: 5000 }, (_, i) => [`S${i}`, i < anchors ? { $dynamicAnchor: "T", type: "object" } : { type: "object" }])) });
     assert.deepEqual((await told(of(1, "Old"), of(5000, "New"))).filter((text) => text.includes("description")), ['GET /tasks/{}: The description of GET /tasks/{id} changed from "Old" to "New"']);
