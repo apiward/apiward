@@ -8,10 +8,11 @@ export function schemeOf(places: Places, name: string): Place | undefined {
   return places.at(root, "components", "securitySchemes", name) ?? places.at(root, "securityDefinitions", name) ?? (name.includes("/") ? places.at(places.resolve(root.uri, name)) : undefined);
 }
 
-/** Names of security schemes that don't exist: nobody can tell what a request needs. */
-export function unknownSchemes(places: Places, owner: Place): string[] {
-  const list = isObj(owner.value) ? owner.value["security"] : undefined;
-  return (Array.isArray(list) ? list.filter(isObj) : []).flatMap((r) => Object.keys(r)).filter((name) => schemeOf(places, name) === undefined);
+/** Names of security schemes that don't exist: nobody can tell what a request needs. Each list is read once, as thousands of paths can share it. */
+export function unknownIn(places: Places, paths: readonly { readonly operations: readonly (readonly [string, Place])[] }[]): string[] {
+  const lists = new Set([places.root, ...paths.flatMap((p) => p.operations.map(([, place]) => place))].map(({ value }) => (isObj(value) ? value["security"] : undefined)));
+  const names = new Set([...lists].flatMap((list) => (Array.isArray(list) ? list.filter(isObj) : [])).flatMap((r) => Object.keys(r)));
+  return [...names].filter((name) => schemeOf(places, name) === undefined);
 }
 
 /** Credentials for the first way to have them. The mock takes any. */

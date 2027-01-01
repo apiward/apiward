@@ -8,7 +8,7 @@ import type { Family } from "./types.ts";
 const DEEPEST = 100;
 const MOST_FOR_ONE = 10_000;
 const MOST_STEPS = 500_000;
-/** Far more than any real API has. Paths can share operations, so a short file can have endlessly many. */
+/** Less than for a mock: each one is compared with every requirement. */
 const MOST_OPERATIONS = 50_000;
 const MOST_HOPS = 32;
 /** Other forms of a body, such as an image, have no names. */
@@ -282,7 +282,7 @@ export function attributesOf(graph: ApiGraph, family: Family, visit: (operation:
     return { uri: operation.uri, pointer: operation.pointer, property: (name) => isUnsure || all.some((p) => p.isUnsure || p.fields.has(name)) };
   };
 
-  const all = pathsIn(places, family);
+  const all = pathsIn(places, family, "paths", MOST_OPERATIONS);
   const unread = "the $ref of some paths can't be read";
   const partly = new Set<string>();
   const paths = places.at(places.root, "paths");
@@ -296,24 +296,14 @@ export function attributesOf(graph: ApiGraph, family: Family, visit: (operation:
   /** What several paths lead to. */
   const once = new Set<unknown>();
   const several = new Set<unknown>();
-  let seen = 0;
   for (const { operations } of all) {
     for (const [, { value }] of operations) {
-      if (seen++ >= MOST_OPERATIONS) break;
       (once.has(value) ? several : once).add(value);
     }
   }
-  let count = 0;
-  let more = 0;
   for (const { path, items, operations } of all) {
     const isUnsure = partly.has(path);
-    if (count >= MOST_OPERATIONS) {
-      more += operations.length;
-      continue;
-    }
     for (const [method, operation] of operations) {
-      if (count >= MOST_OPERATIONS) more++;
-      if (count++ >= MOST_OPERATIONS) continue;
       const { value } = operation;
       if (!isObj(value)) continue;
       visit({
@@ -340,7 +330,7 @@ export function attributesOf(graph: ApiGraph, family: Family, visit: (operation:
       });
     }
   }
-  if (more > 0) problem(`the API is too large, so ${more.toLocaleString("en-US")} of its operations aren't looked at`);
+  if (places.left > 0) problem(`the API is too large, so ${places.left.toLocaleString("en-US")} of its operations aren't looked at`);
 }
 
 const parameterKey = (where: string, name: string) => `${where} ${where === "header" ? name.toLowerCase() : name}`;

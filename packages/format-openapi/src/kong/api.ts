@@ -67,17 +67,29 @@ export function child(p: Place, ...keys: PointerSegment[]): Place | undefined {
   return node === undefined ? undefined : { doc: p.doc, pointer: [...p.pointer, ...keys], node };
 }
 
+/** Far more than any real API has. Paths can share operations, so a short file can have endlessly many. */
+const MOST_OPERATIONS = 50_000;
+
 function operations(ctx: RuleContext, root: Place): Operation[] {
   const paths = get(root.node, "paths");
   if (!isObject(paths)) return [];
-  return paths.entries
+  let room = MOST_OPERATIONS;
+  let left = 0;
+  const shared = new Map<Node, ReturnType<typeof operationsOf>>();
+  const found = paths.entries
     .filter((e) => e.key.startsWith("/"))
     .flatMap((e) => {
       const item = follow(ctx, { doc: root.doc, pointer: ["paths", e.key], node: e.value });
-      return operationsOf(item.node)
-        .filter((o) => isObject(o.node))
+      const all = shared.get(item.node) ?? operationsOf(item.node).filter((o) => isObject(o.node));
+      shared.set(item.node, all);
+      const own = all.slice(0, room);
+      room -= own.length;
+      left += all.length - own.length;
+      return own
         .map((o) => ({ doc: item.doc, pointer: [...item.pointer, ...o.path], node: o.node, method: o.method, path: e.key, item }));
     });
+  if (left > 0) say(ctx, root, `The API is too large, so ${left.toLocaleString("en-US")} of its operations aren't looked at`);
+  return found;
 }
 
 export const label = (o: Operation) => `${o.method} ${o.path}`;

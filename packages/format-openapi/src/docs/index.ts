@@ -17,6 +17,9 @@ interface Found {
   readonly place: Place;
 }
 
+/** Places of operations in all groups together. */
+const MOST_LISTED = 500_000;
+
 class Docs implements ApiDocs {
   private readonly places: Places;
   private readonly family: Family;
@@ -52,6 +55,7 @@ class Docs implements ApiDocs {
       security: schemes.map(([name, scheme]) => ({ name, how: howOf(scheme), ...optional("about", text(scheme, "description")) })),
       groups: this.groups(),
       operations: this.found.map((f) => f.entry),
+      ...(places.left > 0 ? { left: places.left } : {}),
       ...(Object.keys(asked).length > 0 ? { contact: asked } : {}),
       ...(name !== undefined ? { license: { name, ...optional("url", text(license, "url")) } } : {}),
       ...optional("terms", text(info, "termsOfService")),
@@ -84,8 +88,12 @@ class Docs implements ApiDocs {
     }
     const others: number[] = [];
     const hooks: number[] = [];
+    let listed = 0;
     this.found.forEach(({ entry, place }, i) => {
-      const tags = new Set(strings(place, "tags") ?? []);
+      const named = strings(place, "tags") ?? [];
+      // Thousands of operations can share thousands of tags: then only the first one counts
+      const tags = new Set(listed > MOST_LISTED ? named.slice(0, 1) : named);
+      listed += tags.size;
       if (entry.webhook) hooks.push(i);
       else if (tags.size === 0) others.push(i);
       else for (const name of tags) {
@@ -102,6 +110,7 @@ class Docs implements ApiDocs {
     if (found === undefined) return undefined;
     const { places, family } = this;
     const { entry, items, place } = found;
+    this.schemas.begin();
     const check = new RequestCheck(places, family, items, place);
     const link = places.at(place, "externalDocs");
     const url = text(link, "url");

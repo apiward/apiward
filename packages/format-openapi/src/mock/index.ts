@@ -11,15 +11,15 @@ import { decoded, match, template } from "./route.ts";
 import { listed } from "./listed.ts";
 import { Memory, type Situation } from "./memory.ts";
 import { rolesOf, type Role, type Stateful } from "./state.ts";
-import { missingCredentials, unknownSchemes } from "./security.ts";
+import { missingCredentials, unknownIn } from "./security.ts";
 
 export function mockOpenApi(graph: ApiGraph, family: Family, options: MockOptions): ApiMock {
   const places = new Places(graph, family);
-  const unknown = new Set(unknownSchemes(places, places.root));
-  const paths = pathsIn(places, family).flatMap(({ path, items, operations: found }) => {
+  const found = pathsIn(places, family);
+  const unknown = unknownIn(places, found);
+  const paths = found.flatMap(({ path, items, operations: own }) => {
     const operations = new Map<string, Operation>();
-    for (const [method, place] of found) {
-      for (const name of unknownSchemes(places, place)) unknown.add(name);
+    for (const [method, place] of own) {
       operations.set(method, new Operation(method, path, places, family, items, place, options));
     }
     return operations.size === 0 ? [] : [template(path, operations)];
@@ -31,7 +31,7 @@ export function mockOpenApi(graph: ApiGraph, family: Family, options: MockOption
     operations: all,
     ...(roles !== undefined ? { remembers: remembered(roles) } : {}),
     bases: basesOf(places, family),
-    problems: [...places.lost(), ...[...unknown].map((name) => ({ uri: places.root.uri, message: `there is no security scheme ${JSON.stringify(name)}, so the mock doesn't ask for it` }))],
+    problems: [...places.lost(), ...unknown.map((name) => ({ uri: places.root.uri, message: `there is no security scheme ${JSON.stringify(name)}, so the mock doesn't ask for it` }))],
     find(method, path, meant) {
       const found = match(paths, path);
       if (found.length === 0) return undefined;
@@ -108,15 +108,23 @@ interface PathItem {
   readonly operations: readonly (readonly [string, Place])[];
 }
 
-/** The operations that can be called. The documentation has them in the same order. */
-export function pathsIn(places: Places, family: Family, key: "paths" | "webhooks" = "paths"): (PathItem & { readonly path: string })[] {
+/** Far more than any real API has. Paths can share operations, so a short file can have endlessly many. */
+const MOST_OPERATIONS = 250_000;
+
+/** The operations that can be called. The documentation has them in the same order. `places.left` says how many there are beyond the limit. */
+export function pathsIn(places: Places, family: Family, key: "paths" | "webhooks" = "paths", most = MOST_OPERATIONS): (PathItem & { readonly path: string })[] {
   const map = places.at(places.root, key);
   if (!isObj(map?.value)) return [];
   const known = new Map<Place, PathItem>();
+  let room = most;
   return Object.keys(map.value).flatMap((path) => {
     const item = (key === "paths" ? path.startsWith("/") : true) ? step(map, path) : undefined;
     const found = item === undefined ? undefined : pathItemAt(places, item, family, known);
-    return found === undefined ? [] : [{ path, ...found }];
+    if (found === undefined) return [];
+    const operations = found.operations.length <= room ? found.operations : found.operations.slice(0, room);
+    room -= operations.length;
+    places.left += found.operations.length - operations.length;
+    return [{ path, items: found.items, operations }];
   });
 }
 
