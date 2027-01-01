@@ -14,6 +14,7 @@ import { diagram } from "../diagrams.ts";
 import { exampleNames, examplesOf, fileOfExample, filesOf } from "../examples.ts";
 import { guidePages, sourceOf } from "../guides.ts";
 import { manualPages } from "../manual.ts";
+import { program } from "../../packages/cli/src/programs.ts";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const pages = manualPages("../v-1/manual.css", "1.2.3");
@@ -98,7 +99,7 @@ it("each address that the tool shows leads to a page and a place in it", () => {
     ...Object.keys(COMMANDS).map((name) => [`${name} --help`, /^Guide: (.*)$/m.exec(helpFor(name))?.[1] ?? ""]),
   ] as [string, string][];
   // Those in messages, and in files that aren't made from code
-  for (const file of execFileSync("git", ["ls-files", "packages", "action", "gitlab", "docs", "README.md"], { cwd: ROOT, encoding: "utf8" }).split("\n")) {
+  for (const file of execFileSync(program("git"), ["ls-files", "packages", "action", "gitlab", "docs", "README.md"], { cwd: ROOT, encoding: "utf8" }).split("\n")) {
     if (!/\.(?:ts|md|json|yml)$/.test(file) || /\/(?:test|samples)\//.test(file) || !existsSync(join(ROOT, file))) continue;
     const text = readFileSync(join(ROOT, file), "utf8");
     if (/^packages\/.*\/src\/.*\.ts$/.test(file)) assert.doesNotMatch(text, /github\.com\/apiward\/apiward\/blob\//, `${file}: use guide() of the engine`);

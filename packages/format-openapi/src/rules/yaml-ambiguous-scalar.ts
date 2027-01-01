@@ -1,4 +1,4 @@
-import { guide } from "@apiward/engine";
+import { guide, withoutQuery } from "@apiward/engine";
 import { HOW_TO_FIX } from "./advice.ts";
 import type { Document, Node, PointerSegment, Rule } from "@apiward/engine";
 
@@ -24,7 +24,7 @@ export const yamlAmbiguousScalar: Rule = {
     visit: {
       Root: () => {
         for (const doc of ctx.graph.documents.values()) {
-          if (!/\.ya?ml$/i.test(doc.uri.replace(/[?#].*$/s, ""))) continue;
+          if (!/\.ya?ml$/i.test(withoutQuery(doc.uri))) continue;
           scan(doc, doc.root, [], (node, pointer, message) => {
             const source = doc.text.slice(node.range.start, node.range.end);
             ctx.reportAt(doc, pointer, node, message, undefined, () => [{ title: `Quote it: "${source}"`, doc, change: { set: source, at: pointer }, ...(node.kind === "scalar" && node.value === source ? { safe: true } : { decision: true }) }]);

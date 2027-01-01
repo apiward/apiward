@@ -5,6 +5,7 @@
 //   npm run deprecate                by hand, with your own login: npm asks for your second factor
 //   npm run deprecate -- --dry-run   show what would be marked; changes nothing
 import { execFileSync } from "node:child_process";
+import { npmCommand } from "../packages/cli/src/programs.ts";
 
 /** As SECURITY.md says: the newest minor release and the 4 before it have no warning. */
 const KEPT = 5;
@@ -37,7 +38,8 @@ async function main(args: readonly string[]): Promise<void> {
   console.log(`Too old: ${old.join(", ")}`);
   if (args.includes("--dry-run")) return;
   try {
-    execFileSync("npm", ["deprecate", `apiward@${old.join(" || ")}`, MESSAGE], { stdio: "inherit" });
+    const [npm, first] = npmCommand();
+    execFileSync(npm, [...first, "deprecate", `apiward@${old.join(" || ")}`, MESSAGE], { stdio: "inherit" });
   } catch {
     throw new Error("npm refused (see above). If the token of the workflow has expired, CONTRIBUTING.md says how to make a new one. Until then: npm run deprecate");
   }

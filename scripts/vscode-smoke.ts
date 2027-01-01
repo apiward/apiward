@@ -8,11 +8,12 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { program } from "../packages/cli/src/programs.ts";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const i = process.argv.indexOf("--vscode");
-const program = i !== -1 ? process.argv[i + 1] : (process.env["VSCODE_PATH"] ?? ["/Applications/Visual Studio Code.app/Contents/MacOS/Code", "/usr/share/code/code"].find((p) => existsSync(p)));
-if (program === undefined) throw new Error("no VS Code found: pass --vscode <path> or set VSCODE_PATH");
+const code = i !== -1 ? process.argv[i + 1] : (process.env["VSCODE_PATH"] ?? ["/Applications/Visual Studio Code.app/Contents/MacOS/Code", "/usr/share/code/code"].find((p) => existsSync(p)));
+if (code === undefined) throw new Error("no VS Code found: pass --vscode <path> or set VSCODE_PATH");
 if (!existsSync(join(ROOT, "build/vscode/package.json"))) throw new Error("build/vscode is missing: run npm run build:vscode");
 
 const dir = realpathSync(mkdtempSync("/tmp/apiward-vscode-")); // short: VS Code's socket path has a length limit
@@ -24,10 +25,10 @@ try {
   writeFileSync(join(folder, "schemas.yaml"), "# Shared\nPet:\n  type: object\n");
   writeFileSync(join(folder, "a.graphql"), "type Query { pet: Pet }\n");
   writeFileSync(join(folder, "b.graphql"), "type Pet { id: ID! }\n");
-  for (const args of [["init", "-q", "-b", "main"], ["add", "-A"], ["-c", "user.name=T", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-qm", "first"]]) execFileSync("git", args, { cwd: folder });
+  for (const args of [["init", "-q", "-b", "main"], ["add", "-A"], ["-c", "user.name=T", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-qm", "first"]]) execFileSync(program("git"), args, { cwd: folder });
   const env: NodeJS.ProcessEnv = { ...process.env };
   delete env["ELECTRON_RUN_AS_NODE"];
-  const r = spawnSync(program, [folder, `--extensionDevelopmentPath=${join(ROOT, "build/vscode")}`, `--extensionTestsPath=${join(ROOT, "packages/vscode/test/in-vscode.cjs")}`, `--user-data-dir=${join(dir, "user")}`, `--extensions-dir=${join(dir, "ext")}`, "--disable-workspace-trust", "--disable-updates", "--skip-welcome", "--skip-release-notes", "--disable-gpu", ...(process.platform === "linux" ? ["--no-sandbox"] : [])], { env, encoding: "utf8", timeout: 90_000 });
+  const r = spawnSync(code, [folder, `--extensionDevelopmentPath=${join(ROOT, "build/vscode")}`, `--extensionTestsPath=${join(ROOT, "packages/vscode/test/in-vscode.cjs")}`, `--user-data-dir=${join(dir, "user")}`, `--extensions-dir=${join(dir, "ext")}`, "--disable-workspace-trust", "--disable-updates", "--skip-welcome", "--skip-release-notes", "--disable-gpu", ...(process.platform === "linux" ? ["--no-sandbox"] : [])], { env, encoding: "utf8", timeout: 90_000 });
   if (r.status !== 0) {
     console.error(`✖ exit code ${r.status ?? r.signal}\n${(r.stdout + r.stderr).slice(-6000)}`);
     process.exitCode = 1;

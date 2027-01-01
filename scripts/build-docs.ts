@@ -8,9 +8,9 @@
  */
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { runInNewContext } from "node:vm";
 import { gzipSync } from "node:zlib";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -66,8 +66,9 @@ function require(id) {
 }
 `;
     // The typecheck sees the whole engine, so a name that isn't in this part of it would only be missing in the browser
-    const engine = names.get(join(made, ENTRIES["@apiward/engine"] as string)) as number;
-    const has = new Set(runInNewContext(`${loader}Object.keys(require(${engine}))`, { URL }) as string[]);
+    const engine = join(made, ENTRIES["@apiward/engine"] as string);
+    writeFileSync(join(made, "package.json"), '{ "type": "commonjs" }\n');
+    const has = new Set(Object.keys(createRequire(engine)(engine) as object));
     const lost = new Set(modules.flatMap((m) => [...m.matchAll(/\bengine_1\.(\w+)/g)].map((found) => found[1] as string)).filter((name) => !has.has(name)));
     if (lost.size > 0) throw new Error(`packages/engine/src/reading.ts doesn't export ${[...lost].join(", ")}`);
     const text = `/*! Apiward ${version} | Apache-2.0 | https://github.com/apiward/apiward */

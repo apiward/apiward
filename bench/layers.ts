@@ -14,6 +14,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { readMessages, writeMessage, type Message } from "../packages/cli/src/lsp/rpc.ts";
+import { program } from "../packages/cli/src/programs.ts";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const BIG = join(ROOT, "bench", "specs", "github.json");
@@ -38,7 +39,7 @@ const at = (list: readonly number[], part: number) => list.toSorted((a, b) => a 
 
 /** Memory in MB and processor time in ms, of a process and all that it started. */
 function used(p: ChildProcess): { readonly mb: number; readonly cpu: number } {
-  const all = execFileSync("ps", ["-A", "-o", "pid=,ppid=,rss=,time="], { encoding: "utf8" }).trim().split("\n").map((l) => l.trim().split(/\s+/));
+  const all = execFileSync(program("ps"), ["-A", "-o", "pid=,ppid=,rss=,time="], { encoding: "utf8" }).trim().split("\n").map((l) => l.trim().split(/\s+/));
   const of = new Set([String(p.pid)]);
   for (let before = 0; before !== of.size; ) {
     before = of.size;
