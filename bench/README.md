@@ -64,7 +64,7 @@ There are no budgets, for the same reasons as above. It needs `ps`, so it doesn'
 | Until the documentation is shown | 1000 ms | 3000 ms |
 | Opening an operation, with the mock's answer (95%) | 100 ms | 200 ms |
 | Each letter in the search (95%) | 50 ms | 100 ms |
-| The first search inside operations, which reads all texts | 1000 ms | 4000 ms |
+| The first search inside operations, which reads all texts | 1500 ms | 6000 ms |
 | Each later one, with the pause after the last letter | 300 ms | 600 ms |
 | Elements on the page | 6000 | 6000 |
 

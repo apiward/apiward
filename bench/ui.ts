@@ -15,10 +15,11 @@ const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const SPECS = join(ROOT, "bench", "specs");
 const OUT = join(ROOT, "build", "docs");
 
-/** In milliseconds. What people notice: 100 ms feels immediate, and a frame has 16. */
+/** In milliseconds. What people notice: 100 ms feels immediate, and a frame has 16.
+ * `first` happens once, and the page can be used meanwhile. GitHub's machines took 697 to 1075 ms for the same code, so it finds a search that takes twice as long. */
 const BUDGET = {
-  fast: { ready: 1000, open: 100, find: 50, first: 1000, inside: 300 },
-  slow: { ready: 3000, open: 200, find: 100, first: 4000, inside: 600 },
+  fast: { ready: 1000, open: 100, find: 50, first: 1500, inside: 300 },
+  slow: { ready: 3000, open: 200, find: 100, first: 6000, inside: 600 },
 };
 const MOST_NODES = 6000;
 const MOST_KB = 170;

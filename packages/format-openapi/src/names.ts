@@ -13,9 +13,11 @@ const MOST_FOR_ONE = 500;
 const MOST_STEPS = 500_000;
 const TYPES: ReadonlySet<string> = new Set(["string", "number", "integer", "boolean", "object", "array", "null"]);
 const LONGEST_FORMAT = 50;
+/** By the `in` of a parameter. */
+export const placeOf = (where: string): NamePlace | undefined => (Object.hasOwn(PARAMETERS, where) ? PARAMETERS[where] : undefined);
 const PARAMETERS: Readonly<Record<string, NamePlace>> = { query: "query", path: "path", formData: "form", header: "header", cookie: "cookie" };
 /** OpenAPI 3 ignores these: other fields say what they have. */
-const SAID_ELSEWHERE: Readonly<Record<"request" | "answer", readonly string[]>> = { request: ["accept", "content-type", "authorization"], answer: ["content-type"] };
+export const SAID_ELSEWHERE: Readonly<Record<"request" | "answer", readonly string[]>> = { request: ["accept", "content-type", "authorization"], answer: ["content-type"] };
 
 export function namesOf(graph: ApiGraph, family: Family, version: string): ApiNames {
   const known = new Map<Node, readonly string[] | undefined>();
@@ -141,7 +143,7 @@ export function namesOf(graph: ApiGraph, family: Family, version: string): ApiNa
       }
       if (type !== "Parameter") return;
       const [name, place] = [get(node, "name"), get(node, "in")];
-      const where = isString(place) && Object.hasOwn(PARAMETERS, place.value) ? PARAMETERS[place.value] : undefined;
+      const where = isString(place) ? placeOf(place.value) : undefined;
       if (!isString(name) || where === undefined || (where === "header" && family !== "2.0" && SAID_ELSEWHERE.request.includes(name.value.toLowerCase()))) return;
       const addIt = () => add(name.value, where, start, step, schemaOf(node), node);
       if (where === "header" || where === "cookie") later.push(addIt);

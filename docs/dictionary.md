@@ -92,7 +92,7 @@ flag:
 | `in` | [The places](#choose-the-places) that the dictionary is for |
 | `unregistered` | The severity for a name that is neither in `terms` nor fits `allow`: `error` (default), `warn`, `info` or `off`. Or one for each place |
 | `terms` | The registered names, written exactly as they have to be. All fields of a term can be left out |
-| `means` | For people. Nothing checks it |
+| `means` | For people. Nothing checks it. [Editors](editors.md) show it when you point at the name |
 | `schema` | Its `type`, or a list of them, and its `format`. Only types that contradict it are reported, [as between APIs](#what-counts) |
 | `insteadOf` | Other names for the same, which are reported with the right one |
 | `extended` | The severity for longer names with this one in them, such as `customerIDName`, `oldCustomerID` and `customerIDs`. It compares whole words, so `customerIdentity` is fine. Default: `off`, because for `id` it would report `orderId` too |

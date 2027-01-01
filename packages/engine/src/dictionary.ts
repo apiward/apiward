@@ -19,6 +19,7 @@ export interface Matcher {
 }
 export interface Term {
   readonly name: string;
+  readonly means?: string;
   readonly in?: readonly NamePlace[];
   readonly insteadOf: readonly string[];
   readonly types?: readonly string[];
@@ -30,7 +31,7 @@ export interface Dictionary {
   readonly unregistered: Readonly<Record<NamePlace, Setting>>;
   readonly terms: ReadonlyMap<string, Term>;
   readonly flag: readonly (Matcher & { readonly message: string; readonly severity: Setting })[];
-  readonly allow: readonly Matcher[];
+  readonly allow: readonly (Matcher & { readonly means?: string })[];
 }
 
 export const DICTIONARY: RuleMeta = {
@@ -125,6 +126,25 @@ function checkerFor(place: NamePlace, dictionary: Dictionary, differing: Readonl
     const near = spelled.get(plainName(name));
     return { severity: unregistered, isUnregistered: true, message: `${shown} isn't in the data dictionary${near !== undefined ? `, which has ${near}` : ""}`, isNew: near === undefined || differing.has(plainName(name)) };
   };
+}
+
+/** What a name stands for in this place. `name` is the right one, if it is registered under another. */
+export function meaningOf(dictionary: Dictionary, name: string, place: NamePlace): Pick<Term, "name" | "means" | "types"> | undefined {
+  if (!dictionary.in.includes(place)) return undefined;
+  const written = (text: string) => (place === "header" ? text.toLowerCase() : text);
+  const isHere = ({ in: places }: { readonly in?: readonly NamePlace[] }) => places === undefined || places.includes(place);
+  const here = [...dictionary.terms.values()].filter(isHere);
+  const own = here.find((term) => written(term.name) === written(name));
+  if (own !== undefined) return { ...own, name };
+  const other = here.find((term) => term.insteadOf.some((text) => written(text) === written(name)));
+  if (other !== undefined) return other;
+  const steps = new Effort(SELECT_STEPS);
+  try {
+    const means = dictionary.allow.find((a) => a.means !== undefined && isHere(a) && a.fits(name, steps))?.means;
+    return means === undefined ? undefined : { name, means };
+  } catch {
+    return undefined; // a pattern that takes too long, as the check says
+  }
 }
 
 /** What `dictionary write` has to know about a use of a name: it is still to be registered, it is registered or needn't be, or the check reports it and has to go on doing so. */

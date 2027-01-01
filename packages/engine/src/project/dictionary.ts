@@ -17,6 +17,9 @@ interface RawMatch {
   readonly except?: readonly string[];
   readonly in?: readonly RawPlace[];
 }
+interface RawAllow extends RawMatch {
+  readonly means?: string;
+}
 interface RawFlag extends RawMatch {
   readonly message: string;
   readonly severity?: Setting;
@@ -41,7 +44,7 @@ export function loadDictionary(text: string, uri: string): { readonly dictionary
   validator ??= compileSchema(dictionarySchema, { dialect: "2020-12", baseUri: dictionarySchema.$id });
   const { doc, errors } = readSettings(text, uri, validator, "dictionary");
   if (doc === undefined) return { errors };
-  const raw = toValue(doc.root) as { in?: readonly RawPlace[]; unregistered?: Setting | Partial<Record<RawPlace, Setting>>; terms?: Record<string, RawTerm>; flag?: readonly RawFlag[]; allow?: readonly RawMatch[] };
+  const raw = toValue(doc.root) as { in?: readonly RawPlace[]; unregistered?: Setting | Partial<Record<RawPlace, Setting>>; terms?: Record<string, RawTerm>; flag?: readonly RawFlag[]; allow?: readonly RawAllow[] };
   const say = (path: readonly (string | number)[], message: string) => void errors.push(errorAt(doc, path, `${path.join(".")}: ${message}`));
 
   const places = raw.in === undefined ? USUAL_PLACES : [...new Set(raw.in.flatMap(placesOf))];
@@ -63,9 +66,9 @@ export function loadDictionary(text: string, uri: string): { readonly dictionary
   }
 
   const terms = new Map<string, Term>();
-  for (const [name, { schema, insteadOf = [], extended = "off", in: list }] of Object.entries(raw.terms ?? {})) {
+  for (const [name, { means, schema, insteadOf = [], extended = "off", in: list }] of Object.entries(raw.terms ?? {})) {
     const types = schema === undefined ? undefined : [schema.type].flat().map((type) => (type === "string" && schema.format !== undefined ? `string (${schema.format})` : type));
-    terms.set(name, { name, ...placesIn(list, ["terms", name]), ...(types !== undefined ? { types } : {}), insteadOf, extended });
+    terms.set(name, { name, ...(means !== undefined ? { means } : {}), ...placesIn(list, ["terms", name]), ...(types !== undefined ? { types } : {}), insteadOf, extended });
   }
   // Each name can only mean one thing in each place, and the case of a header doesn't matter
   const taken = new Map<string, { readonly term: Term; readonly name: string }>();
@@ -107,7 +110,10 @@ export function loadDictionary(text: string, uri: string): { readonly dictionary
     const fits: Fits = (name, steps) => (ways[0] === "all" ? wanted.every((re) => surely(re, name, steps)) : wanted.some((re) => surely(re, name, steps))) && !except.some((re) => surely(re, name, steps));
     return { fits, ...placesIn(match.in, path) };
   };
-  const allow = (raw.allow ?? []).flatMap((a, i) => matcher(a, ["allow", i]) ?? []);
+  const allow = (raw.allow ?? []).flatMap((a, i) => {
+    const found = matcher(a, ["allow", i]);
+    return found === undefined ? [] : [{ ...found, ...(a.means !== undefined ? { means: a.means } : {}) }];
+  });
   const flag = (raw.flag ?? []).flatMap((f, i) => {
     const found = matcher(f, ["flag", i]);
     if (f.instead !== undefined && !terms.has(f.instead)) say(["flag", i, "instead"], `${JSON.stringify(f.instead)} isn't registered in terms`);
