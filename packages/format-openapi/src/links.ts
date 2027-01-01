@@ -118,22 +118,20 @@ export function nameOf({ doc, node, pointer }: Target): Range {
 export function definitionAt(links: readonly Link[], uri: string, offset: number): Target | undefined {
   const here = links.filter((l) => l.doc.uri === uri && has(l.range, offset));
   if (here.length > 0) return here.find((l) => l.to !== undefined)?.to;
-  let best: { readonly to: Target; readonly size: number } | undefined;
-  const seen = new Set<readonly Target[]>();
-  /** With an alias of YAML, a definition has several names. */
-  const names = new Map<Node, Set<PointerSegment | undefined>>();
-  const look = (to: Target) => {
-    if (to.doc.uri !== uri) return;
-    let known = names.get(to.node);
-    if (known === undefined) names.set(to.node, (known = new Set()));
-    if (known.has(to.pointer.at(-1))) return;
-    known.add(to.pointer.at(-1));
-    const name = nameOf(to);
-    const { start, end } = to.node.range;
-    // The name of an alias comes later
-    const size = has(name, offset) ? 0 : end - start;
-    if ((has(name, offset) || has({ start: Math.min(name.start, start), end }, offset)) && (best === undefined || size < best.size)) best = { to, size };
+  /** How deep each node around the place is. Each API has read the file for itself. */
+  const around = new Map<Document, Map<Node, number>>();
+  const depthOf = ({ doc, node }: Target) => {
+    if (doc.uri !== uri) return undefined;
+    let nodes = around.get(doc);
+    if (nodes === undefined) around.set(doc, (nodes = new Map([doc.root, ...pathAt(doc.root, offset).map((p) => p.node)].map((n, i) => [n, i]))));
+    return nodes.get(node);
   };
+  let best: { readonly to: Target; readonly depth: number } | undefined;
+  const look = (to: Target) => {
+    const depth = depthOf(to);
+    if (depth !== undefined && (best === undefined || depth > best.depth)) best = { to, depth };
+  };
+  const seen = new Set<readonly Target[]>();
   for (const { to, several } of links) {
     if (to !== undefined) look(to);
     if (several === undefined || seen.has(several)) continue;
@@ -141,6 +139,24 @@ export function definitionAt(links: readonly Link[], uri: string, offset: number
     several.forEach(look);
   }
   return best?.to;
+}
+
+/** What is around an offset, from the outside in, with the key of each. */
+export function pathAt(root: Node, offset: number): { readonly key: PointerSegment; readonly node: Node }[] {
+  const path: { readonly key: PointerSegment; readonly node: Node }[] = [];
+  for (let node: Node | undefined = root; node !== undefined && node.kind !== "scalar"; node = path.at(-1)?.node) {
+    if (node.kind === "array") {
+      const key = node.items.findIndex((item) => has(item.range, offset));
+      if (key === -1) break;
+      path.push({ key, node: node.items[key] as Node });
+    } else {
+      // What an alias of YAML stands for is somewhere else
+      const entry = node.entries.find((e) => has(e.keyRange, offset) || has({ start: e.keyRange.start, end: e.value.range.end }, offset));
+      if (entry === undefined) break;
+      path.push({ key: entry.key, node: entry.value });
+    }
+  }
+  return path;
 }
 
 /** Each API has read a shared file for itself, so the place counts. */

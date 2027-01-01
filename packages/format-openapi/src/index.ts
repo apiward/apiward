@@ -14,5 +14,5 @@ export { OPENAPI_CHANGE_KINDS } from "./diff/kinds.ts";
 export { upgradeOpenApi, upgradesFrom, type Upgrade, type UpgradedFile, type UpgradeRemark } from "./upgrade/index.ts";
 export { planUpgrade, type NoUpgrade, type UpgradePlan } from "./upgrade/plan.ts";
 export { convertRuleset, hasApiwardRules, isNamespace, namespaceOf, renderPack, RulesetError, useRuleset, type Conversion, type RulesetFiles, type RulesetInUse } from "./spectral/convert.ts";
-export { definitionAt, linkAt, linksOf, nameOf, offsetAt, pointerOf, refAt, usesOf, type Link } from "./links.ts";
+export { definitionAt, linkAt, linksOf, nameOf, offsetAt, pathAt, pointerOf, refAt, usesOf, type Link } from "./links.ts";
 export { compareWithGateway, findPrefixes, type GatewayComparison, type PlacedOperation } from "./compare.ts";

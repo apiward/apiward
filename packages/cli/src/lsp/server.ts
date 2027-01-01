@@ -1,8 +1,8 @@
 import { basename, dirname } from "node:path";
 import type { Readable, Writable } from "node:stream";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { guide, at, check, decodePointer, describeExpired, describeUses, editFor, fixesFor, getEntry, HostError, isString, positionAt, type ApiConfig, type ApiGraph, type ApiSpec, type Change, type CheckOptions, type Document, type Entry, type FormatPack, type Host, type Issue, type Node, type Place, type Position, type ProjectConfig, type RuleMeta, type Target } from "@apiward/engine";
-import { definitionAt, linkAt, linksOf, nameOf, offsetAt, openapiPack, refAt, usesOf, type Link } from "@apiward/format-openapi";
+import { guide, at, check, decodePointer, describeExpired, describeUses, editFor, fixesFor, getEntry, HostError, isString, positionAt, type ApiConfig, type ApiGraph, type ApiSpec, type Change, type CheckOptions, type Document, type FormatPack, type Host, type Issue, type Node, type Place, type Position, type ProjectConfig, type RuleMeta, type Target } from "@apiward/engine";
+import { definitionAt, linkAt, linksOf, nameOf, offsetAt, openapiPack, pathAt, refAt, usesOf, type Link } from "@apiward/format-openapi";
 import { ConfigProblem, findConfig, readConfig, type ProjectRun } from "../project.ts";
 import { builtInRules, host as disk, notesOf, packs, prepare, today, VERSION, withProjectRules, type View } from "../runner.ts";
 import { sandboxUnsupported } from "../sandbox/index.ts";
@@ -485,9 +485,9 @@ export class Server {
 
   /** The other kinds of references. Editors ask at each place under the pointer, so first whether there can be one. */
   private async linkTarget(doc: Document, offset: number): Promise<Followed | undefined> {
-    const keys = keysAt(doc.root, offset);
+    const keys = pathAt(doc.root, offset).map((p) => p.key).filter((key) => typeof key === "string");
     if (!/^(\$dynamicRef|operationRef|defaultMapping)$/.test(keys.at(-1) ?? "") && !/^(mapping|security)$/.test(keys.at(-2) ?? "")) return undefined;
-    const link = linkAt((await this.linksWith(doc)).filter((l) => l.to !== undefined), doc.uri, offset);
+    const link = linkAt(((await this.linksWith(doc)) ?? []).filter((l) => l.to !== undefined), doc.uri, offset);
     return link?.to === undefined ? undefined : { ref: link.ref, node: { range: link.text }, doc, target: link.to };
   }
 
@@ -499,6 +499,8 @@ export class Server {
     const found = new Map<string, { readonly doc: Document; readonly start: number; readonly end: number }>();
     const add = (at: Document, { start, end }: { readonly start: number; readonly end: number }) => void found.set(`${at.uri} ${start}`, { doc: at, start, end });
     const links = await this.linksWith(doc);
+    // A part of them would look like all
+    if (links === undefined) throw new Error("The references can't be found while the configuration of Apiward has a mistake");
     const target = definitionAt(links, doc.uri, offset);
     if (target === undefined) return [];
     if (withDefinition) add(target.doc, nameOf(target));
@@ -506,13 +508,16 @@ export class Server {
     return [...found.values()].map(({ doc: at, start, end }) => ({ uri: this.clientUri(at.uri), range: rangeOf(positionAt(at, start), positionAt(at, end)) }));
   }
 
-  /** The references of each API that reads this file. Without a project, the file is the API. None if it was edited while this was going on. */
-  private async linksWith({ uri, text }: Document): Promise<Link[]> {
+  /** The references of each API that reads this file. Without a project, the file is the API. None if it was edited while this was going on, and undefined if the project's configuration can't be used. */
+  private async linksWith({ uri, text }: Document): Promise<Link[] | undefined> {
     let unit = this.unitOf(uri);
     // The check finds out which API reads which file
-    while (!this.stopped && unit !== undefined && (this.running || this.dirty.has(unit.key))) await new Promise((resolve) => setTimeout(resolve, 20));
-    // With a changed configuration it is another one
-    unit = this.unitOf(uri);
+    while (!this.stopped && unit !== undefined && (this.running || this.dirty.has(unit.key))) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      // With a changed configuration it is another one
+      unit = this.unitOf(uri);
+    }
+    if (unit?.configPath !== undefined && unit.views === undefined) return undefined;
     const entries = new Set<string>();
     for (const { run } of unit?.views ?? []) for (const { id, entry } of run.apis) if (entry !== undefined && unit?.apis.get(id)?.reads.has(uri) === true) entries.add(entry);
     const all: Link[][] = [];
@@ -754,20 +759,6 @@ function normalize(uri: string): string | undefined {
   } catch {
     return undefined;
   }
-}
-
-/** The keys that lead to what is at this offset. */
-function keysAt(node: Node, offset: number): string[] {
-  const keys: string[] = [];
-  for (let inside: Node | undefined = node; inside !== undefined && inside.kind !== "scalar"; ) {
-    if (inside.kind === "array") inside = inside.items.find((item) => offset >= item.range.start && offset <= item.range.end);
-    else {
-      const entry: Entry | undefined = inside.entries.find((e) => offset >= e.keyRange.start && offset <= e.value.range.end);
-      if (entry !== undefined) keys.push(entry.key);
-      inside = entry?.value;
-    }
-  }
-  return keys;
 }
 
 /** Serve until the editor says `exit` or goes away. */
