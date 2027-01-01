@@ -406,6 +406,7 @@ components:
         custId: { type: string }
         other: { type: string }
         unclear: { type: string }
+        isPaid: { type: boolean }
       example: { properties: { orderID: 1 } }
 `;
   const dictionary = `in: [property, parameter, header]
@@ -414,21 +415,26 @@ terms:
   X-Tenant: { in: [header], means: Whose data it is }
   orderID: { means: The number on the invoice }
   unclear: {}
+allow:
+  - { pattern: "^is[A-Z]", means: A yes or no }
 `;
-  const dir = folder({ ".apiward.yaml": `${CONFIG}dictionary: { file: dictionary.yaml }\n`, "openapi.yaml": spec, "dictionary.yaml": dictionary });
+  const dir = folder({ ".apiward.yaml": `${CONFIG}dictionary: { file: dictionary.yaml }\n`, "openapi.yaml": spec, "dictionary.yaml": dictionary, "settings.yaml": spec });
   const e = new Editor();
   await e.start();
   const uri = url(dir, "openapi.yaml");
   e.open(uri, spec);
-  const hover = async (needle: string) => {
+  const hover = async (needle: string, file = uri) => {
     const line = spec.split("\n").findIndex((l) => l.includes(needle));
-    return (await e.request("textDocument/hover", { textDocument: { uri }, position: { line, character: spec.split("\n")[line]!.indexOf(needle) + 2 } }))?.contents.value;
+    return (await e.request("textDocument/hover", { textDocument: { uri: file }, position: { line, character: spec.split("\n")[line]!.indexOf(needle) + 2 } }))?.contents.value;
   };
   assert.equal(await hover("customerID, in"), "**customerID** in dictionary.yaml · string (uuid)\n\nThe customer in the \\*CRM\\*");
   assert.match(await hover("custId"), /^custId is called \*\*customerID\*\* in dictionary\.yaml/);
-  assert.equal(await hover("x-tenant"), "**X-Tenant** in dictionary.yaml\n\nWhose data it is", "the case of a header doesn't matter");
+  assert.equal(await hover("x-tenant"), "**x-tenant** in dictionary.yaml\n\nWhose data it is", "the case of a header doesn't matter");
   assert.equal(await hover("unclear"), "**unclear** in dictionary.yaml");
+  assert.equal(await hover("isPaid"), "**isPaid** in dictionary.yaml\n\nA yes or no");
   for (const nothing of ["other", "orderID", "Order:", "title"]) assert.equal(await hover(nothing), undefined, nothing);
+  e.open(url(dir, "settings.yaml"), spec);
+  assert.equal(await hover("custId", url(dir, "settings.yaml")), undefined, "no API reads this file");
   e.open(url(dir, "dictionary.yaml"), dictionary.replace("Whose data it is", "The area of a customer"));
   assert.match(await hover("x-tenant"), /The area of a customer$/, "as the dictionary is in the editor now");
   await e.stop();

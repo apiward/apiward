@@ -17,7 +17,7 @@ const LONGEST_FORMAT = 50;
 export const placeOf = (where: string): NamePlace | undefined => (Object.hasOwn(PARAMETERS, where) ? PARAMETERS[where] : undefined);
 const PARAMETERS: Readonly<Record<string, NamePlace>> = { query: "query", path: "path", formData: "form", header: "header", cookie: "cookie" };
 /** OpenAPI 3 ignores these: other fields say what they have. */
-const SAID_ELSEWHERE: Readonly<Record<"request" | "answer", readonly string[]>> = { request: ["accept", "content-type", "authorization"], answer: ["content-type"] };
+export const SAID_ELSEWHERE: Readonly<Record<"request" | "answer", readonly string[]>> = { request: ["accept", "content-type", "authorization"], answer: ["content-type"] };
 
 export function namesOf(graph: ApiGraph, family: Family, version: string): ApiNames {
   const known = new Map<Node, readonly string[] | undefined>();

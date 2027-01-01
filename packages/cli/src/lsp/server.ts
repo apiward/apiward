@@ -1,7 +1,7 @@
 import { basename, dirname } from "node:path";
 import type { Readable, Writable } from "node:stream";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { guide, at, check, decodePointer, describeExpired, describeUses, editFor, fixesFor, getEntry, HostError, isString, loadDictionary, positionAt, termFor, type ApiConfig, type ApiGraph, type ApiSpec, type Change, type CheckOptions, type Dictionary, type Document, type FormatPack, type Host, type Issue, type Node, type Place, type Position, type ProjectConfig, type RuleMeta, type Target } from "@apiward/engine";
+import { guide, at, check, decodePointer, describeExpired, describeUses, editFor, fixesFor, getEntry, HostError, isString, loadDictionary, meaningOf, positionAt,  type ApiConfig, type ApiGraph, type ApiSpec, type Change, type CheckOptions, type Dictionary, type Document, type FormatPack, type Host, type Issue, type Node, type Place, type Position, type ProjectConfig, type RuleMeta, type Target } from "@apiward/engine";
 import { definitionAt, linkAt, linksOf, namedAt, nameOf, offsetAt, openapiPack, pathAt, refAt, usesOf, type Link } from "@apiward/format-openapi";
 import { ConfigProblem, findConfig, readConfig, type ProjectRun } from "../project.ts";
 import { builtInRules, host as disk, notesOf, packs, prepare, today, VERSION, withProjectRules, type View } from "../runner.ts";
@@ -568,13 +568,16 @@ export class Server {
     const doc = this.parsed(clientUri);
     const named = doc && namedAt(doc.root, offsetAt(doc.text, position));
     if (doc === undefined || named === undefined) return null;
-    const uri = (await this.checkedUnit(doc.uri))?.config?.dictionary;
-    const dictionary = uri === undefined ? undefined : await this.dictionaryIn(uri);
-    const term = dictionary && termFor(dictionary, named.name, named.in);
-    if (uri === undefined || term === undefined) return null;
-    const isOther = term.name !== named.name && !(named.in === "header" && term.name.toLowerCase() === named.name.toLowerCase());
-    const title = isOther ? `${escapeMarkdown(named.name)} is called **${escapeMarkdown(term.name)}**` : `**${escapeMarkdown(term.name)}**`;
-    const value = [`${title} in ${escapeMarkdown(basename(fileURLToPath(uri)))}${term.types !== undefined ? ` · ${escapeMarkdown(term.types.join(" or "))}` : ""}`, ...(term.means !== undefined && term.means.trim() !== "" ? [escapeMarkdown(term.means.trim())] : [])].join("\n\n");
+    const unit = await this.checkedUnit(doc.uri);
+    const uri = unit?.config?.dictionary;
+    // Other files can have properties too, and the dictionary isn't for them
+    if (unit === undefined || uri === undefined || ![...unit.apis.values()].some(({ reads }) => reads.has(doc.uri))) return null;
+    const dictionary = await this.dictionaryIn(uri);
+    const found = dictionary && meaningOf(dictionary, named.name, named.in);
+    if (found === undefined) return null;
+    const title = found.name === named.name ? `**${escapeMarkdown(named.name)}**` : `${escapeMarkdown(named.name)} is called **${escapeMarkdown(found.name)}**`;
+    const means = found.means?.trim() ?? "";
+    const value = `${title} in ${escapeMarkdown(basename(fileURLToPath(uri)))}${found.types !== undefined ? ` · ${escapeMarkdown(found.types.join(" or "))}` : ""}${means !== "" ? `\n\n${escapeMarkdown(means)}` : ""}`;
     return { contents: { kind: "markdown", value }, range: rangeOf(positionAt(doc, named.range.start), positionAt(doc, named.range.end)) };
   }
 

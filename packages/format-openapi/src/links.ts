@@ -1,7 +1,7 @@
 /** From a reference to what it leads to, and from a definition to all that refer to it: for editors. */
 import { at, get, getEntry, isString, keysTo, type ApiGraph, type Document, type NamePlace, type Node, type PointerSegment, type Step, type Target } from "@apiward/engine";
 import { DATA, dynamicTargets, hasAnchors, mappingTarget, NAMES } from "./assemble.ts";
-import { placeOf } from "./names.ts";
+import { placeOf, SAID_ELSEWHERE } from "./names.ts";
 
 export interface Range {
   readonly start: number;
@@ -199,7 +199,8 @@ export function offsetAt(text: string, position: { readonly line: number; readon
   return offset + position.character;
 }
 
-/** The property, parameter or header whose name is at this offset. Also in a file that is only a part of an API. */
+/** The property, parameter or header whose name is at this offset. Also in a file that is only a part of an API.
+ * Headers that OpenAPI 3 ignores are left out for 2.0 too, as such a file doesn't say which version it is for. */
 export function namedAt(root: Node, offset: number): { readonly name: string; readonly in: NamePlace; readonly range: Range } | undefined {
   const path = pathAt(root, offset);
   const last = path.at(-1);
@@ -214,8 +215,9 @@ export function namedAt(root: Node, offset: number): { readonly name: string; re
     if (NAMES.has(key) && i < path.length - 1) map = key;
     if (i === path.length - 2 && map !== undefined) {
       const range = getEntry(path[i]?.node, last.key)?.keyRange;
-      // Those in `components` are for references
-      const place = map === "properties" ? "property" : map === "headers" && path[i - 1]?.key !== "components" ? "header" : undefined;
+      // Those in `components` are for references, and so are those at the top of a file that isn't an answer
+      const isUsed = i > 0 ? path[i - 1]?.key !== "components" : get(root, "description") !== undefined || get(root, "content") !== undefined;
+      const place = map === "properties" ? "property" : map === "headers" && isUsed && !SAID_ELSEWHERE.answer.includes(last.key.toLowerCase()) ? "header" : undefined;
       return place !== undefined && range !== undefined && has(range, offset) ? { name: last.key, in: place, range } : undefined;
     }
   }
@@ -224,5 +226,6 @@ export function namedAt(root: Node, offset: number): { readonly name: string; re
   // A security scheme with a key has a name and a place too
   if (last.key !== "name" || !isString(name) || !isString(where) || (isString(type) && type.value === "apiKey")) return undefined;
   const place = placeOf(where.value);
-  return place === undefined ? undefined : { name: name.value, in: place, range: name.range };
+  if (place === undefined || (place === "header" && SAID_ELSEWHERE.request.includes(name.value.toLowerCase()))) return undefined;
+  return { name: name.value, in: place, range: name.range };
 }

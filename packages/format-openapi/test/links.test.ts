@@ -143,11 +143,12 @@ paths:
       parameters:
         - $ref: "#/components/parameters/page"
         - { in: header, name: X-Tenant, schema: { type: string } }
+        - { in: header, name: Authorization, schema: { type: string } }
         - { in: cookie, name: session, schema: { type: string } }
       responses:
         "200":
           description: OK
-          headers: { X-Rate: { schema: { type: integer } } }
+          headers: { X-Rate: { schema: { type: integer } }, Content-Type: { schema: { type: string } } }
           content: { application/json: { schema: { type: array, items: { properties: { inside: { type: object, properties: { deep: {} } } } } } } }
 components:
   parameters:
@@ -178,6 +179,12 @@ definitions:
 securityDefinitions:
   key: { type: apiKey, in: query, name: token }
 `;
+
+  it("knows a file with reusable headers from one with an answer", () => {
+    const at = (text: string) => namedAt(openapiPack.parse(text, "mem:///part.yaml").doc?.root as Node, text.indexOf("tenant"))?.in;
+    assert.equal(at("headers: { tenant: { schema: {} } }\n"), undefined);
+    assert.equal(at("description: OK\nheaders: { tenant: { schema: {} } }\n"), "header");
+  });
 
   for (const [version, text] of [["3.1", THREE], ["2.0", TWO]] as const) {
     it(`is the same as the check has, and there are no others (${version})`, async () => {

@@ -2,7 +2,7 @@ export * from "./model.ts";
 export * from "./access.ts";
 export * from "./api-names.ts";
 export * from "./name-types.ts";
-export { DICTIONARY, dictionaryRule, statusIn, termFor, type Dictionary } from "./dictionary.ts";
+export { DICTIONARY, dictionaryRule, meaningOf, statusIn, type Dictionary } from "./dictionary.ts";
 export { loadDictionary } from "./project/dictionary.ts";
 export * from "./issue.ts";
 export * from "./host.ts";
