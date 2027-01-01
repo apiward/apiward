@@ -26,6 +26,8 @@ export interface Written {
   readonly contradicted: readonly string[];
   /** Left out, as most APIs write them in another way. */
   readonly respelled: readonly (readonly [name: string, instead: string])[];
+  /** Left out, as the check reports them with what the file says. */
+  readonly reported: readonly string[];
   /** How many names are too long for a dictionary. */
   readonly tooLong: number;
   /** Terms that no API has. */
@@ -90,6 +92,7 @@ export function writeDictionary(all: readonly ApiWithNames[], mayDiffer: Readonl
     withoutMeaning: entries.filter((e) => !e.hasMeaning).length,
     contradicted: entries.filter((e) => e.isContradicted).map((e) => e.name),
     respelled: [...instead].filter(([name]) => !kept.has(name)),
+    reported: [...left].filter((name) => before?.dictionary.terms.has(name) !== true),
     tooLong: tooLong.size,
     unused: before === undefined ? [] : [...before.dictionary.terms.keys()].filter((name) => !has.has(name)),
   };
@@ -182,13 +185,14 @@ function addTo({ text, uri }: { readonly text: string; readonly uri: string }, e
 }
 
 export function writtenText(written: Written, path: string, isThere: boolean): string {
-  const { added, withoutMeaning, contradicted, respelled, tooLong, unused } = written;
+  const { added, withoutMeaning, contradicted, respelled, reported, tooLong, unused } = written;
   const names = (n: number) => `${n.toLocaleString("en-US")} name${n === 1 ? "" : "s"}`;
   const lines = [
-    added.length === 0 && isThere ? `${path} has all names already` : `${isThere ? `Added ${names(added.length)} to` : `Wrote ${names(added.length)} to`} ${path}`,
+    added.length === 0 && isThere ? (reported.length + tooLong > 0 ? `Nothing to add to ${path}` : `${path} has all names already`) : `${isThere ? `Added ${names(added.length)} to` : `Wrote ${names(added.length)} to`} ${path}`,
     ...(withoutMeaning > 0 ? [`· ${names(withoutMeaning)} without a meaning, as no API describes ${withoutMeaning === 1 ? "it" : "them"}: fill in means`] : []),
     ...(contradicted.length > 0 ? [`· ${names(contradicted.length)} with another type in another API, where a comment has the others: ${some(contradicted)}`] : []),
     ...(respelled.length > 0 ? [`· ${names(respelled.length)} left out, as most APIs write ${respelled.length === 1 ? "it" : "them"} in another way: ${some(respelled.map(([name, instead]) => `${name} (${instead})`))}`] : []),
+    ...(reported.length > 0 ? [`· ${names(reported.length)} left out, as apiward check reports ${reported.length === 1 ? "it" : "them"}: ${some(reported)}`] : []),
     ...(tooLong > 0 ? [`· ${names(tooLong)} left out, with more than ${LONGEST_NAME} characters`] : []),
     ...(unused.length > 0 ? [`· ${names(unused.length)} in no API any more: ${some(unused)}`] : []),
   ];

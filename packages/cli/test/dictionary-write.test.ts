@@ -68,7 +68,7 @@ describe("apiward dictionary write", () => {
     const now = read();
     assert.ok(now.startsWith(`${before}    gone: {} # old\r\n    "a: b":\r\n      means: ""\r\n`) && now.endsWith(end), now);
     assert.deepEqual(Object.keys(terms()), ["id", "createdAt", "gone", "a: b", "on"]);
-    assert.match(run("dictionary", "write").out, /^dictionary\.yaml has all names already\n/);
+    assert.match(run("dictionary", "write").out, /^Nothing to add to dictionary\.yaml\n· 2 names left out, as apiward check reports them: both, created_at\n/);
     assert.equal(read(), now);
   });
 
@@ -95,7 +95,7 @@ describe("apiward dictionary write", () => {
 
   it("doesn't register what the file reports, also if that is only for properties", () => {
     api("p.json", { tmpId: text }, [{ name: "tmpId", in: "query", schema: text }]);
-    assert.match(from(["p"], "flag: [{ pattern: ^tmp, in: [property], message: No }]\n").out, /has all names already/);
+    assert.match(from(["p"], "flag: [{ pattern: ^tmp, in: [property], message: No }]\n").out, /^Nothing to add to names\.yaml\n· 1 name left out, as apiward check reports it: tmpId\n/);
   });
 
   it("leaves the comments of the last term with it, and starts from no names", () => {
@@ -142,7 +142,7 @@ describe("apiward dictionary write", () => {
   it("only calls a name unused if it has seen all APIs", () => {
     write("g.graphql", "type Query { b: String }\n");
     const old = "terms:\n  a: {}\n  b: {}\n";
-    assert.match(from(["p"], old).out, /in no API any more: b\n/);
+    assert.match(from(["p"], old).out, /^names\.yaml has all names already\n· 1 name in no API any more: b\n/);
     write(".apiward.yaml", "extends: []\napis:\n  p: { entry: p.json }\n  g: { entry: g.graphql }\n");
     assert.doesNotMatch(run("dictionary", "write", "--output", "names.yaml").out, /any more/);
   });
