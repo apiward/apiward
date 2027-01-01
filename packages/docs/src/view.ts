@@ -1,5 +1,5 @@
 /** Three panels: the operations, what one of them does, and a form to try it (ADR 0010). */
-import type { DocsEntry, DocsMedia, DocsOperation, DocsOverview, DocsParameter, DocsSchema } from "@apiward/engine";
+import type { DocsFrom, DocsEntry, DocsMedia, DocsOperation, DocsOverview, DocsParameter, DocsSchema } from "@apiward/engine";
 import { COLLECTIONS, type CollectionKind } from "./collection.ts";
 import { sameOperation } from "./apis.ts";
 import { h } from "./dom.ts";
@@ -26,6 +26,8 @@ export interface DocsPage extends Pick<Page, "show" | "fixes" | "command" | "rem
   readonly pages?: readonly OwnPage[];
   /** Descriptions to choose from, of which only one is loaded. */
   readonly choices?: { readonly names: readonly string[]; readonly chosen: string; choose(name: string): void };
+  /** Show in an editor where an operation, by its place in the overview, or a definition is written. */
+  written?(api: string, what: number | DocsFrom): void;
   /** Something next to the title. */
   readonly corner?: Node;
   /** Something of the page, below the search. */
@@ -408,7 +410,7 @@ export class DocsView {
       const operation = await this.source.operation(this.api, index);
       if (turn !== this.turn || operation === undefined) return;
       this.server = this.page.remote?.base ?? (operation.servers ?? overview.servers).map((s) => s.url.replace(/\/$/, "")).find((url) => /^https?:\/\//i.test(url));
-      this.article.replaceChildren(...this.operationPage(operation));
+      this.article.replaceChildren(...this.operationPage(operation, index));
     }
     this.sheet.classList.toggle("wide", !tryIt);
     this.aside.hidden = !tryIt;
@@ -712,7 +714,7 @@ export class DocsView {
     return [h("h1", { tabindex: "-1", ...(p.headed === true ? { "data-slug": slug([p.title]) } : {}) }, p.title), h("div", { class: "md own" }, ...p.blocks.map((b) => blockNode(b, { link, slug })))];
   }
 
-  private operationPage(o: DocsOperation): Node[] {
+  private operationPage(o: DocsOperation, index: number): Node[] {
     const by = (where: string) => o.parameters.filter((p) => p.in === where);
     const known = ["path", "query", "header", "cookie", "formData"];
     const names: Record<string, string> = { path: "In the path", query: "In the query", header: "Headers", cookie: "Cookies", formData: "Form", querystring: "Query" };
@@ -720,7 +722,7 @@ export class DocsView {
     const url = o.link && safeLink(o.link.url);
     return [
       h("h1", { tabindex: "-1" }, o.title ?? o.path),
-      h("div", { class: "address" }, h("span", { class: `verb ${/^[A-Z]+$/.test(o.method) ? o.method : ""}` }, o.method), h("code", {}, o.path), o.deprecated && h("span", { class: "badge b-warn" }, "deprecated")),
+      h("div", { class: "address" }, h("span", { class: `verb ${/^[A-Z]+$/.test(o.method) ? o.method : ""}` }, o.method), h("code", {}, o.path), o.deprecated && h("span", { class: "badge b-warn" }, "deprecated"), this.toText("Open in editor", "Show where this operation is written", "btn small", index)),
       this.allFields(),
       ...(o.webhook ? [h("p", { class: "small muted" }, "The API sends this request to you.")] : []),
       ...(o.lost !== undefined ? [h("p", { class: "problem err" }, `Something is missing here, as a $ref can't be followed: ${listOf(o.lost)}.`)] : []),
@@ -816,7 +818,7 @@ export class DocsView {
 
   private whole(schema: DocsSchema): HTMLElement {
     const inside = this.inside(schema);
-    return h("div", {}, h("div", { class: "rows" }, h("div", { class: "row" }, h("div", { class: "row-h" }, h("span", { class: "type" }, schema.type)), ...this.details(schema)), ...inside));
+    return h("div", {}, h("div", { class: "rows" }, h("div", { class: "row" }, h("div", { class: "row-h" }, this.typeOf(schema)), ...this.details(schema)), ...inside));
   }
 
   private row(name: string, required: boolean, schema: DocsSchema, at: string): HTMLElement {
@@ -824,10 +826,24 @@ export class DocsView {
     return h(
       "div",
       { class: "row", "data-at": at },
-      h("div", { class: "row-h" }, name !== "" && h("span", { class: "name" }, name), h("span", { class: "type" }, schema.type), required && h("span", { class: "req" }, "required"), schema.access !== undefined && h("span", { class: "badge b-mute" }, schema.access), schema.deprecated === true && h("span", { class: "badge b-warn" }, "deprecated")),
+      h("div", { class: "row-h" }, name !== "" && h("span", { class: "name" }, name), this.typeOf(schema), required && h("span", { class: "req" }, "required"), schema.access !== undefined && h("span", { class: "badge b-mute" }, schema.access), schema.deprecated === true && h("span", { class: "badge b-warn" }, "deprecated")),
       ...this.details(schema),
       inside && this.later(schema),
     );
+  }
+
+  /** With a way to the definition, where there is an editor. */
+  private typeOf({ type, from }: DocsSchema): HTMLElement {
+    const link = from === undefined ? false : this.toText(type, `Open ${from.name} in the editor`, "type link", from);
+    return link === false ? h("span", { class: "type" }, type) : link;
+  }
+
+  private toText(label: string, title: string, name: string, what: number | DocsFrom): HTMLElement | false {
+    const { page, api } = this;
+    if (page.written === undefined) return false;
+    const button = h("button", { class: name, type: "button", title }, label);
+    button.addEventListener("click", () => page.written?.(api, what));
+    return button;
   }
 
   private details(schema: DocsSchema): Node[] {

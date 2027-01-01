@@ -68,6 +68,8 @@ The editor of the [playground](https://apiward.github.io/apiward/playground/) fo
 | Back, step by step | **← Back** | <kbd>Alt+←</kbd> (<kbd>Ctrl+-</kbd> on a Mac) |
 | All that refers to the definition at the cursor | **Find uses** | <kbd>Shift+F12</kbd> |
 
+**Docs** leads to the text too: the name of a schema opens its definition in the editor, and **Open in editor** the operation. **Open in Docs** goes the other way.
+
 ## Other editors
 
 Without any setup, `npx apiward check --watch` in a terminal checks again each time you save.

@@ -206,6 +206,21 @@ try {
   await sampleOf("petstore");
   /** The cursor, at the first place with this text. */
   const cursor = (text: string) => callWith("function (text) { const t = document.getElementById('text'); const at = t.value.indexOf(text); t.setSelectionRange(at, at); }", text);
+  // From the docs to the text
+  await cursor("/pets/{petId}");
+  await evaluate(`${toDocs}.click()`);
+  await shows("GET /pets/{petId}");
+  await evaluate(`[...${D}.querySelectorAll('.address button')].find(b => b.textContent === 'Open in editor').click()`);
+  const lineNow = "(() => { const t = document.getElementById('text'); return t.value.slice(t.value.lastIndexOf('\\n', t.selectionStart - 1) + 1).split('\\n')[0].trim(); })()";
+  await waitFor("!document.getElementById('main').hidden", "the editor");
+  expect((await evaluate<string>(lineNow)) === "get:", "goes from an operation in the docs to its text", await evaluate(lineNow));
+  await evaluate(`${toDocs}.click()`);
+  await shows("GET /pets/{petId}");
+  await pick("GET /pets");
+  const typed = await evaluate<string>(`(() => { const b = ${D}.querySelector('.responses .type.link'); b.click(); return b.title; })()`);
+  await waitFor("!document.getElementById('main').hidden", "the editor again");
+  expect(typed === `Open ${(await evaluate<string>(lineNow)).replace(":", "")} in the editor`, "goes from a schema in the docs to its text", JSON.stringify([typed, await evaluate(lineNow)]));
+  await sampleOf("petstore");
   // References: to the definition, back, and all uses
   const at = () => evaluate<string>("(() => { const t = document.getElementById('text'); const n = t.value.slice(0, t.selectionStart).split('\\n').length; return document.getElementById('editor-title').textContent + ': ' + t.value.split('\\n')[n - 1].trim(); })()");
   const keyIn = (key: string, more: object = {}) => callWith("function ([key, more]) { document.getElementById('text').dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...more })); }", [key, more]);

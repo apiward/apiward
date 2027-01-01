@@ -204,6 +204,13 @@ const docsView = new DocsView(el.docs.attachShadow({ mode: "open" }), docsSource
     const entry = state.output?.configUsed ? "" : (state.output?.apis.find((a) => a.format === "openapi" && a.id === api)?.entry ?? "");
     return `npx apiward mock${entry === "" ? "" : ` ${/^[\w./-]+$/.test(entry) && !entry.startsWith("-") ? entry : "openapi.yaml"}`}`;
   },
+  written(api, what) {
+    void docsAsk<{ path: string; line: number } | undefined>({ lineOf: { api, what } }).catch(() => undefined).then((place) => {
+      if (place === undefined || state.files[place.path] === undefined) return toast("It can't be shown in the editor");
+      setMode("check");
+      select(place.path, place.line);
+    });
+  },
   extra: h("div", { class: "examples", role: "group", "aria-label": "Examples" }, h("span", { class: "small muted" }, "Examples:"), ...examples),
   nothing: "The docs show Swagger 2.0 and OpenAPI descriptions. Open one in Check, or choose an example.",
   opened: (operation, api) => history.pushState(entryOf(operation, api), "", address()),
