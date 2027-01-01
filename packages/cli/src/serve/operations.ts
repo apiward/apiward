@@ -1,5 +1,6 @@
 /** What the service can do with the files in a request. Nothing here touches a disk or the network. */
 import {
+  byText,
   ACCESS_POLICY,
   entriesForApis,
   REQUIRED,
@@ -18,8 +19,7 @@ import {
   type Host,
   type ProjectConfig,
   type Rule,
-  type RuleMeta,
-} from "@apiward/engine";
+  type RuleMeta, } from "@apiward/engine";
 import { compareWithGateway, planUpgrade } from "@apiward/format-openapi";
 import { loadGraph } from "../diff.ts";
 import { allowBreaking, BREAKING_CHANGES, comparesMandatory, failedRules, gatedExitCode, gateFor, trafficRulesIn } from "../gate.ts";
@@ -218,7 +218,7 @@ export async function readSource(value: unknown, field: string): Promise<Source>
   }
 
   // The descriptions that no other one refers to
-  const found = Object.keys(files).sort().flatMap((path) => {
+  const found = Object.keys(files).sort(byText).flatMap((path) => {
     const pack = packFor(path, files[path] as string);
     return pack === undefined ? [] : [{ path, uri: uriOf(path), pack }];
   });
@@ -267,7 +267,7 @@ function nameFor(text: string, configured: readonly string[], source: Source): s
 
 /** Every file of the same format is part of a GraphQL schema. */
 function entryOnly(files: Readonly<Record<string, string>>, pack: FormatPack): string[] {
-  return Object.keys(files).sort().filter((p) => packFor(p, files[p] as string) === pack).map(uriOf);
+  return Object.keys(files).sort(byText).filter((p) => packFor(p, files[p] as string) === pack).map(uriOf);
 }
 
 function packFor(path: string, text: string): FormatPack | undefined {

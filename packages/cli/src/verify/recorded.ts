@@ -79,7 +79,7 @@ export function splitUrl(url: string): Pick<Exchange, "origin" | "path" | "query
 
 /** HAR has this name, and lines can have it too. */
 function timeOf(entry: Record<string, unknown>): string | undefined {
-  const time = typeof entry["startedDateTime"] === "string" ? Date.parse(entry["startedDateTime"]) : NaN;
+  const time = typeof entry["startedDateTime"] === "string" ? Date.parse(entry["startedDateTime"]) : Number.NaN;
   return Number.isNaN(time) ? undefined : new Date(time).toISOString();
 }
 

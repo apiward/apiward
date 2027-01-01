@@ -149,7 +149,7 @@ function pathOf(at: Step | undefined): PointerSegment[] {
   return path.reverse();
 }
 
-const stepsOf = (path: readonly PointerSegment[]) => path.reduce<Step | undefined>(below, undefined);
+const stepsOf = (path: readonly PointerSegment[]) => path.reduce<Step | undefined>((step, segment) => below(step, segment), undefined);
 
 /** Whether definitions with a name are there, or groups of them. */
 const isGroup = (path: readonly PointerSegment[]) => (path[0] === "components" ? path.length <= 2 : path.length === 1 && ["definitions", "parameters", "responses"].includes(path[0] as string));

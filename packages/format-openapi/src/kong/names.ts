@@ -47,7 +47,7 @@ const LETTERS: Readonly<Record<string, string>> = { ß: "ss", æ: "ae", ø: "o",
  */
 export function isExact(text: string): boolean {
   if (!/^[\0-\x7f¡¦¨«¬¯´·¸»¿\xc0-\u024f\u0300-\u036f\u1e00-\u1eff\u2010-\u2027\u2032-\u2044]*$/.test(text)) return false;
-  return !/[^\0-\x7f¡¦¨«¬¯´·¸»¿\u0300-\u036f\u2010-\u2027\u2032-\u2044ßẞæÆøØœŒđĐłŁ]/.test(text.normalize("NFD"));
+  return !/[^\0-\x7f\u0300-\u036f¡¦¨«¬¯´·¸»¿\u2010-\u2027\u2032-\u2044ßẞæÆøØœŒđĐłŁ]/.test(text.normalize("NFD"));
 }
 
 export function slug(text: string, separator = "-"): string {

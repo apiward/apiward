@@ -1,3 +1,4 @@
+import { byText } from "@apiward/engine";
 import { readdirSync, statSync } from "node:fs";
 import { join, sep } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -64,7 +65,7 @@ export class Inputs {
     return [
       ...[...this.files].filter(([k, v]) => other.files.get(k) !== v).map(([k]) => k),
       ...[...this.folders].filter(([k, v]) => other.folders.get(k) !== v).map(([k]) => k),
-    ].sort();
+    ].sort(byText);
   }
 
   get size(): number {

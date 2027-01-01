@@ -3,6 +3,7 @@
  * the names in the folder, in time that grows with the length of both, and never leads out of it. Upper and lower case
  * count on every system: the same files have to give the same result.
  */
+import { byText } from "@apiward/engine";
 import type { Dirent } from "node:fs";
 import { readdir } from "node:fs/promises";
 import { posix, relative, resolve, sep } from "node:path";
@@ -20,7 +21,7 @@ const MOST_ALTERNATIVES = 200;
 
 /** Why a pattern can't be used, or undefined. */
 export function patternProblem(pattern: string): string | undefined {
-  if (/^(?:[a-z]:|\/)|\\/i.test(pattern)) return "it isn't relative";
+  if (/(?:^(?:[a-z]:|\/))|\\/i.test(pattern)) return "it isn't relative";
   const rest = pattern.slice(startOf(pattern).length);
   if (/[!?+*@]\(/.test(rest)) return "it has a group such as +(a|b)";
   const all = alternatives(rest);
@@ -54,7 +55,8 @@ type Part = typeof ANY | ((char: string) => boolean);
 function partsOf(name: string): Part[] | undefined {
   const parts: Part[] = [];
   const chars = [...name];
-  for (let i = 0; i < chars.length; i++) {
+  let i = 0;
+  while (i < chars.length) {
     const c = chars[i] as string;
     if (c === "*") {
       if (parts.at(-1) !== ANY) parts.push(ANY);
@@ -73,6 +75,7 @@ function partsOf(name: string): Part[] | undefined {
       parts.push((x) => wanted.some(([low, high]) => x >= low && x <= high) !== not);
       i = end;
     } else parts.push((x) => x === c);
+    i++;
   }
   return parts;
 }
@@ -165,5 +168,5 @@ export async function filesMatching(root: string, folder: string, patterns: read
       }
     }
   }
-  return searches && [...found].sort();
+  return searches && [...found].sort(byText);
 }

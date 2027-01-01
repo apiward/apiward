@@ -164,13 +164,11 @@ export class Memory {
     // An example is the same each time, but the second order is another one. Unless the client chose the id itself
     const isChosen = slots.some((s) => "path" in s && this.sentAt(sent, s.path) !== undefined && this.sentAt(sent, s.path) === at(draft.value, s.path));
     if (!isFree(values) && !isChosen) {
-      for (const next of this.others(draft, slots, answer.status, number, (n) => this.usual(request, like, { seed: seed(n), dynamic: true, code: answer.status }), (d) => {
+      const [next] = this.others(draft, slots, answer.status, number, (n) => this.usual(request, like, { seed: seed(n), dynamic: true, code: answer.status }), (d) => {
         const v = valuesOf(d);
         return !("lost" in v) && isFree(v);
-      })) {
-        [draft, values] = [next, valuesOf(next) as readonly string[]];
-        break;
-      }
+      });
+      if (next !== undefined) [draft, values] = [next, valuesOf(next) as readonly string[]];
     }
     if (!isFree(values)) {
       if (responses.has(409)) return responses.error(request, 409, "There is one already", "the session has this resource already");
@@ -292,7 +290,10 @@ export class Memory {
     const both = starts.flatMap((v) => [v, ...(typeof v === "number" ? [String(v)] : typeof v === "string" && /^-?(?:0|[1-9]\d{0,14})$/.test(v) ? [Number(v)] : [])]);
     const found = both.find((v) => isValid(v) && isFree(v));
     if (found !== undefined) return found;
-    for (const start of both.filter(isValid)) for (const id of counted(start, step, number, isFree, isValid)) return id;
+    for (const start of both.filter(isValid)) {
+      const [id] = counted(start, step, number, isFree, isValid);
+      if (id !== undefined) return id;
+    }
     return undefined;
   }
 

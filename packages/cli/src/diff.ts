@@ -3,6 +3,7 @@ import { join, matchesGlob, posix, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import {
+  byText,
   LongKeys,
   describeExpired,
   describeUses,
@@ -25,8 +26,7 @@ import {
   type Lineage,
   type Observed,
   type ProjectConfig,
-  type UsageSummary,
-} from "@apiward/engine";
+  type UsageSummary, } from "@apiward/engine";
 import { diffConsumers } from "./consumers.ts";
 import { GitFiles } from "./git-files.ts";
 import { noSuchApi, expandGlobs, skipsFor } from "./project.ts";
@@ -139,7 +139,7 @@ export class GitRevisionHost implements Host {
       // The same folders are skipped as on the disk, or their files would look removed
       if (wanted.some(({ pattern, skips }) => matchesGlob(rel, pattern) && !skips(abs))) out.push(pathToFileURL(abs).href);
     }
-    return out.sort();
+    return out.sort(byText);
   }
 
   /** Why nobody can say what a file had at the revision, although it can have been there. Undefined for one that wasn't. After `readText`. */

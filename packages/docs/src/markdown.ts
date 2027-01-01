@@ -137,7 +137,8 @@ function pairs(text: string): Int32Array {
   const out = new Int32Array(text.length).fill(-1);
   const tick = nexts(text, (i) => text[i] === "`");
   const open: number[] = [];
-  for (let i = 0; i < text.length; i++) {
+  let i = 0;
+  while (i < text.length) {
     const c = text[i];
     if (c === "\\") i++;
     else if (c === "`") i = Math.max(i, tick[i + 1] as number);
@@ -146,6 +147,7 @@ function pairs(text: string): Int32Array {
       const from = open.pop();
       if (from !== undefined) out[from] = i;
     }
+    i++;
   }
   return out;
 }

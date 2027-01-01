@@ -19,12 +19,12 @@
     </nav>
     <div class="spacer"></div>
     <span class="muted small">API</span>
-    <select class="select"><option>orders-v2</option><option>orders-v1 [deprecated]</option></select>
+    <select class="select" aria-label="API"><option>orders-v2</option><option>orders-v1 [deprecated]</option></select>
     <span class="muted small">base</span>
-    <select class="select"><option>main @ 4e1c9a2</option></select>
+    <select class="select" aria-label="Old version"><option>main @ 4e1c9a2</option></select>
     <span class="muted">→</span>
     <span class="muted small">head</span>
-    <select class="select"><option>feat/order-items @ b77d013</option></select>
+    <select class="select" aria-label="New version"><option>feat/order-items @ b77d013</option></select>
     <div class="seg"><button>dev</button><button class="on">ci</button></div>
   </header>
 
@@ -150,13 +150,13 @@
         <div class="card">
           <div class="card-h"><span class="badge b-break">breaking</span><span class="mono small">diff/openapi/response-property-removed</span><span class="spacer"></span><span class="badge b-warn">pending</span></div>
           <div class="card-b">
-            <div class="field"><label>Target</label><div class="val mono small">orders-v2 · GET /orders/{orderId} 200 · Order.total</div></div>
-            <div class="field"><label>Reason</label><div class="val small"><code>total</code> was never populated in production (always null since 2.0); no known consumers read it. Confirmed via gateway logs (OPS-2291).</div></div>
+            <div class="field"><div class="label">Target</div><div class="val mono small">orders-v2 · GET /orders/{orderId} 200 · Order.total</div></div>
+            <div class="field"><div class="label">Reason</div><div class="val small"><code>total</code> was never populated in production (always null since 2.0); no known consumers read it. Confirmed via gateway logs (OPS-2291).</div></div>
             <div class="flex">
-              <div class="field" style="flex:1"><label>Requested by</label><div class="val small">@priya (team-checkout)</div></div>
-              <div class="field" style="flex:1"><label>Expires</label><div class="val small">2027-03-31</div></div>
+              <div class="field" style="flex:1"><div class="label">Requested by</div><div class="val small">@priya (team-checkout)</div></div>
+              <div class="field" style="flex:1"><div class="label">Expires</div><div class="val small">2027-03-31</div></div>
             </div>
-            <div class="field"><label>Will be written to</label><div class="val mono small">.apiward/waivers.yaml</div></div>
+            <div class="field"><div class="label">Will be written to</div><div class="val mono small">.apiward/waivers.yaml</div></div>
             <div class="flex mt">
               <button class="btn primary">Approve</button>
               <button class="btn danger">Reject</button>
@@ -169,6 +169,7 @@
 
         <h3 class="mt" style="margin-bottom:8px">Active waivers · orders-v2</h3>
         <table>
+          <thead><tr><th>Rule</th><th>Place</th><th>Until</th></tr></thead>
           <tbody>
             <tr><td class="mono small">acme/paginated-lists</td><td class="small">GET /orders/search</td><td class="small muted">exp. 2027-01-15</td></tr>
             <tr><td class="mono small">apiward/no-apikey-in-query</td><td class="small">partnerKey</td><td class="small" style="color:var(--warn)">exp. in 9 days</td></tr>

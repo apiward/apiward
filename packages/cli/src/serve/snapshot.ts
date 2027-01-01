@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { formatOf, type Host, type ProjectConfig } from "@apiward/engine";
+import { byText, formatOf, type Host, type ProjectConfig } from "@apiward/engine";
 import type { PackSet } from "../packs.ts";
 import { LOCK_FILE } from "../packs.ts";
 import { prepareProject, readConfig } from "../project.ts";
@@ -71,7 +71,7 @@ export async function takeSnapshot(options: { readonly config?: string; readonly
   const context = options.context ?? config.context;
   const used = [[config.uri, config.doc.text], ...layers.map((l) => [l.uri, l.doc.text]), ...files, ...more, ...sources] as [string, string][];
   hash.update(context);
-  for (const [uri, text] of used.map(([u, t]) => [u.startsWith(config.root) ? u.slice(config.root.length) : u.replace(/^.*\/node_modules\//, ""), t]).sort()) hash.update(`\0${uri}\0${text}`);
+  for (const [uri, text] of used.map(([u, t]) => [u.startsWith(config.root) ? u.slice(config.root.length) : u.replace(/^.*\/node_modules\//, ""), t]).sort(([a], [b]) => byText(a as string, b as string))) hash.update(`\0${uri}\0${text}`);
   const done = finish();
   const modules = new Map<string, string>();
   for (const [uri, text] of sources) {

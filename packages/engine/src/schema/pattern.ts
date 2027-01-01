@@ -83,7 +83,7 @@ class Parser {
       const hex = this.text.slice(this.at, this.at + (c === "x" ? 2 : 4));
       if (!(c === "x" ? /^[\da-f]{2}$/i : /^[\da-f]{4}$/i).test(hex)) throw new Unknown();
       this.at += hex.length;
-      return String.fromCharCode(parseInt(hex, 16));
+      return String.fromCharCode(Number.parseInt(hex, 16));
     }
     const known = Object.hasOwn(CLASSES, c) ? CLASSES[c] : Object.hasOwn(CONTROL, c) ? CONTROL[c] : undefined;
     if (known !== undefined) return known;

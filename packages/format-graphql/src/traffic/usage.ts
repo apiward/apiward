@@ -1,5 +1,5 @@
 /** What recorded requests use of a schema, for `apiward diff --traffic`. It has names of the schema only, and nothing that was sent. */
-import { at, get, isString, unknownUse, type ApiUsage, type Compared, type Exchange, type Observed, type RawChange, type TrafficOperation, type UsageSummary } from "@apiward/engine";
+import { byText, at, get, isString, unknownUse, type ApiUsage, type Compared, type Exchange, type Observed, type RawChange, type TrafficOperation, type UsageSummary } from "@apiward/engine";
 import type { InputValue } from "../model.ts";
 import type { Literal, Variable } from "../syntax/query.ts";
 import type { Budget } from "./budget.ts";
@@ -138,7 +138,7 @@ export class GraphqlUsage implements ApiUsage {
   count(uses: ReadonlySet<string> | undefined): void {
     this.requests++;
     if (uses === undefined) return void this.unread++;
-    const key = [...uses].sort().join("\n");
+    const key = [...uses].sort(byText).join("\n");
     let alike = this.all.get(key);
     if (alike === undefined) {
       this.all.set(key, (alike = { uses, count: 0 }));

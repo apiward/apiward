@@ -1,7 +1,7 @@
 /** What `apiward attest` writes: which files passed, by which rules, compared with what. It has hashes and counts, and nothing of what the files say. */
 import { createHash } from "node:crypto";
 import { posix } from "node:path";
-import { compileSchema, encodePointer, parseJson, positionAt, toValue, visible } from "@apiward/engine";
+import { byText, compileSchema, encodePointer, parseJson, positionAt, toValue, visible } from "@apiward/engine";
 import { patternProblem } from "./patterns.ts";
 
 export interface FileHash {
@@ -79,7 +79,7 @@ export const sha256 = (data: Uint8Array | string): string => createHash("sha256"
 export function policyDigest({ context, config, files, absent, packs }: Omit<Policy, "digest">): string {
   const from = (path: string) => posix.relative(posix.dirname(config), path);
   const known = files.map((f) => [from(f.path), f.sha256] as const).sort(([a], [b]) => (a < b ? -1 : 1));
-  return sha256(JSON.stringify([context, from(config), known, absent.map(from).sort(), packs.map((p) => [p.name, p.version, p.integrity, p.referenced ?? null])]));
+  return sha256(JSON.stringify([context, from(config), known, absent.map(from).sort(byText), packs.map((p) => [p.name, p.version, p.integrity, p.referenced ?? null])]));
 }
 
 const text = { type: "string", minLength: 1, maxLength: 4096, pattern: "^[^\\u0000-\\u001f\\u007f-\\u009f]*$" };
@@ -115,7 +115,7 @@ export class ManifestProblem extends Error {
 }
 
 /** Whether a path stays in the folder, on every system. */
-const isInside = (path: string) => !/^(?:[a-z]:|\/)|\\/i.test(path) && path.split("/").every((part) => part !== "" && part !== "." && part !== "..");
+const isInside = (path: string) => !/(?:^(?:[a-z]:|\/))|\\/i.test(path) && path.split("/").every((part) => part !== "" && part !== "." && part !== "..");
 
 /** Reads a manifest, which can come from anywhere. Throws a ManifestProblem if it can't be used. */
 export function parseManifest(source: string, name: string): Manifest {

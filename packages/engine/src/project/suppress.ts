@@ -1,3 +1,4 @@
+import { byText } from "../order.ts";
 import { LongKeys } from "../long-keys.ts";
 import { visible } from "../visible.ts";
 import { resolveUri } from "../host.ts";
@@ -28,7 +29,7 @@ export function createBaseline(api: string, issues: readonly Issue[]): string {
   const entries = issues
     .filter((i) => i.api === api && i.suppressed?.kind !== "waiver")
     .map((i) => ({ rule: i.ruleId, pointer: i.location.pointer, fingerprint: i.fingerprint, message: i.message }))
-    .sort((a, b) => cmp(a.rule, b.rule) || cmp(a.pointer, b.pointer) || cmp(a.fingerprint, b.fingerprint));
+    .sort((a, b) => byText(a.rule, b.rule) || byText(a.pointer, b.pointer) || byText(a.fingerprint, b.fingerprint));
   const body = entries.map((e) => `    ${JSON.stringify(e)}`).join(",\n");
   return `{\n  "apiward": "baseline/v1",\n  "api": ${JSON.stringify(api)},\n  "issues": [\n${body}${body ? "\n" : ""}  ]\n}\n`;
 }
@@ -359,8 +360,4 @@ export function applyWaivers(
     return { ...i, suppressed: s };
   });
   return { issues: out, expired: [...expired], unused: waivers.filter((w) => !used.has(w) && !matched.has(w)) };
-}
-
-function cmp(a: string, b: string): number {
-  return a < b ? -1 : a > b ? 1 : 0;
 }

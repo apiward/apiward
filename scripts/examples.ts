@@ -43,7 +43,7 @@ export function printed(name: string): string {
     return readmeOf(name).replace(BLOCK, (_, command: string) => {
       if (/["'\\$|&;<>]/.test(command)) throw new Error(`examples/${name}: a command here can only have words: ${command}`);
       const { status, stdout, stderr } = spawnSync(process.execPath, [MAIN, ...command.split(" ").filter((w) => w !== "")], { cwd: copy, encoding: "utf8", input: "", env: { ...process.env, NO_COLOR: "1" } });
-      const out = `${stdout}${stderr}`.replace(/\r\n/g, "\n").replace(/^\n+|\s+$/g, "");
+      const out = `${stdout}${stderr}`.replace(/\r\n/g, "\n").trimEnd().replace(/^\n+/, "");
       if (out.includes("```")) throw new Error(`examples/${name}: this can't be shown in Markdown: ${command}`);
       return `\`\`\`console\n$ npx apiward ${command}\n${out}\n${status === 0 ? "" : `[exit code ${status}]\n`}\`\`\``;
     });

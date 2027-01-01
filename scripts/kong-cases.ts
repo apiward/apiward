@@ -7,6 +7,7 @@
  *   node scripts/kong-cases.ts           # compare with what is recorded (CI)
  *   node scripts/kong-cases.ts --write   # record it, such as for a newer Kong
  */
+import { byText } from "../packages/engine/src/order.ts";
 import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -91,5 +92,5 @@ chmod -R a+rwX /work
 function namesIn(kong: string, max: number): Record<string, string[]> {
   // Without a title, decK makes a new name up each time
   const { services = [] } = JSON.parse(kong.replace(/[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}(?=["_])/g, "<any>")) as { services?: { name: string; routes?: { name: string }[] }[] };
-  return Object.fromEntries(services.map((s) => [s.name, (s.routes ?? []).map((r) => r.name).sort().slice(0, max)]));
+  return Object.fromEntries(services.map((s) => [s.name, (s.routes ?? []).map((r) => r.name).sort(byText).slice(0, max)]));
 }

@@ -1,3 +1,4 @@
+import { byText } from "../order.ts";
 import type { Node } from "../model.ts";
 import type { Effort } from "./compile.ts";
 
@@ -37,7 +38,7 @@ export function canonicalNode(node: Node, effort: Effort): string {
 export function canonicalValue(value: unknown): string {
   if (Array.isArray(value)) return "[" + value.map(canonicalValue).join(",") + "]";
   if (value !== null && typeof value === "object") {
-    const keys = Object.keys(value).sort();
+    const keys = Object.keys(value).sort(byText);
     return "{" + keys.map((k) => JSON.stringify(k) + ":" + canonicalValue((value as Record<string, unknown>)[k])).join(",") + "}";
   }
   return canonicalScalar(value as string | number | boolean | null);

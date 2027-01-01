@@ -24,6 +24,8 @@ interface Part {
 const CONTAINERS = /^["']?(?:paths|webhooks|components|definitions|parameters|responses|securityDefinitions)["']?\s*:/;
 const METHODS = /^["']?(?:get|put|post|delete|options|head|patch|trace|query)["']?\s*:/;
 
+const NOTHING = { start: 0, end: 0 };
+
 export class Folding {
   private full = "";
   /** Where each line starts. */
@@ -126,7 +128,9 @@ export class Folding {
     /** The blocks around a line. */
     const around: { readonly end: number; readonly kind: "root" | "paths" | "components" | "container" | "item" }[] = [];
     const lines: number[] = [];
-    for (let n = 1; n <= this.lines; n++) {
+    let next = 1;
+    while (next <= this.lines) {
+      const n = next++;
       while ((around.at(-1)?.end ?? Infinity) < n) around.pop();
       const parent = around.at(-1);
       const depth = this.depth(n);
@@ -143,7 +147,7 @@ export class Folding {
       else {
         lines.push(n);
         if (parent?.kind === "paths") around.push({ end, kind: "item" });
-        else n = end;
+        else next = end + 1;
       }
     }
     this.fold(lines);
@@ -212,7 +216,7 @@ export class Folding {
    * replaced, also if the new text has the same first lines. Undefined: only the end of a collapsed line was deleted, which would take all of the
    * block with it.
    */
-  editOf(view: string, caret?: number, selected: { readonly start: number; readonly end: number } = { start: 0, end: 0 }): Edit | undefined {
+  editOf(view: string, caret?: number, selected: { readonly start: number; readonly end: number } = NOTHING): Edit | undefined {
     const old = this.view;
     const after = view.length - (old.length - selected.end);
     if (selected.start < selected.end && after >= selected.start && view.startsWith(old.slice(0, selected.start)) && view.endsWith(old.slice(selected.end))) {

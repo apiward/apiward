@@ -107,13 +107,13 @@ const RBRACE = 125;
 
 /** Space, tab, line break or end of input (NaN). */
 function isBlankZ(c: number): boolean {
-  return c === SPACE || c === TAB || c === LF || c === CR || c !== c;
+  return c === SPACE || c === TAB || c === LF || c === CR || Number.isNaN(c);
 }
 function isBreak(c: number): boolean {
   return c === LF || c === CR;
 }
 function isBreakZ(c: number): boolean {
-  return c === LF || c === CR || c !== c;
+  return c === LF || c === CR || Number.isNaN(c);
 }
 function isWhite(c: number): boolean {
   return c === SPACE || c === TAB;
@@ -165,7 +165,7 @@ function isWordChar(c: number): boolean {
 }
 
 function describe(c: number): string {
-  if (c !== c) return "end of file";
+  if (Number.isNaN(c)) return "end of file";
   if (c === TAB) return "a tab";
   if (c >= 0x20 && c < 0x7f) return `'${String.fromCharCode(c)}'`;
   return `U+${c.toString(16).toUpperCase().padStart(4, "0")}`;
@@ -288,7 +288,7 @@ export class Scanner {
     this.unwindIndent(column);
 
     const c = this.ch();
-    if (c !== c) return this.fetchStreamEnd();
+    if (Number.isNaN(c)) return this.fetchStreamEnd();
 
     const tabLead = this.flowLevel === 0 && this.leadingTab();
 
@@ -853,7 +853,7 @@ export class Scanner {
       let p = this.pos;
       for (;;) {
         const c = text.charCodeAt(p);
-        if (c === SPACE || c === TAB || c === LF || c === CR || c !== c) break;
+        if (c === SPACE || c === TAB || c === LF || c === CR || Number.isNaN(c)) break;
         if (c === COLON) {
           const n = text.charCodeAt(p + 1);
           if (isBlankZ(n) || (flow && isFlowIndicator(n))) break;
@@ -906,7 +906,7 @@ export class Scanner {
       }
       break;
     }
-    if (this.flowLevel > 0 && c === c && this.column <= this.indent && !isBreakZ(c)) {
+    if (this.flowLevel > 0 && !Number.isNaN(c) && this.column <= this.indent && !isBreakZ(c)) {
       this.underIndentedFlow();
     }
     void scalarStart;
@@ -930,7 +930,7 @@ export class Scanner {
       let seg = this.pos;
       for (;;) {
         const c = text.charCodeAt(this.pos);
-        if (c !== c) {
+        if (Number.isNaN(c)) {
           throw new YamlError(
             double ? "Unclosed double-quoted string" : "Unclosed single-quoted string",
             start,
@@ -979,7 +979,7 @@ export class Scanner {
           }
           break;
         }
-        if (c !== c) {
+        if (Number.isNaN(c)) {
           throw new YamlError(double ? "Unclosed double-quoted string" : "Unclosed single-quoted string", start, start + 1);
         }
         if (this.flowLevel === 0 && this.firstNonSpaceColumn() <= this.indent) {
@@ -987,7 +987,7 @@ export class Scanner {
           if (underIndented === undefined) this.underIndented.push((underIndented = { what: "string", pos: this.pos, end: Number.POSITIVE_INFINITY }));
         }
         out += breaks === 0 ? " " : "\n".repeat(breaks);
-      } else if (c !== c) {
+      } else if (Number.isNaN(c)) {
         throw new YamlError(double ? "Unclosed double-quoted string" : "Unclosed single-quoted string", start, start + 1);
       } else {
         out += text.slice(wsStart, this.pos);
@@ -1073,7 +1073,7 @@ export class Scanner {
         return out;
       }
     }
-    throw new YamlError(`Invalid escape sequence '\\${c === c ? String.fromCharCode(c) : ""}' in double-quoted string`, start, start + 2);
+    throw new YamlError(`Invalid escape sequence '\\${!Number.isNaN(c) ? String.fromCharCode(c) : ""}' in double-quoted string`, start, start + 2);
   }
 
   private scanHexEscape(digits: number, start: number): string {
@@ -1165,15 +1165,15 @@ export class Scanner {
       }
       const d = this.ch();
       if (d === TAB && this.column < minIndent) throw this.error("Tabs can't be used for indentation");
-      const contentColumn = d === d ? this.column : 0;
-      if (d === d && contentColumn >= minIndent && maxEmpty > contentColumn) {
+      const contentColumn = !Number.isNaN(d) ? this.column : 0;
+      if (!Number.isNaN(d) && contentColumn >= minIndent && maxEmpty > contentColumn) {
         throw new YamlError(
           "Leading empty lines of a block scalar can't be indented more than its first line of content",
           maxEmptyPos,
           maxEmptyPos + maxEmpty,
         );
       }
-      indent = Math.max(minIndent, maxEmpty, d === d ? contentColumn : 0);
+      indent = Math.max(minIndent, maxEmpty, !Number.isNaN(d) ? contentColumn : 0);
     }
 
     // Content lines (PyYAML's algorithm).
@@ -1194,7 +1194,7 @@ export class Scanner {
       lineBreak = "\n";
       breaks = this.scanBlockBreaks(indent);
       const n = this.ch();
-      if (this.column === indent && n === n && !this.atTopLevelMarker(indent)) {
+      if (this.column === indent && !Number.isNaN(n) && !this.atTopLevelMarker(indent)) {
         if (folded && lineBreak === "\n" && leadingNonSpace && n !== SPACE && n !== TAB) {
           if (breaks === 0) out += " ";
         } else {

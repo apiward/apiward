@@ -179,7 +179,7 @@ export const quantityHasUnit = rule(
     // `weight: { maximum: 1 }`, and the volume of a sound
     const isFactor = asker(api, ({ node }) => {
       const most = get(node, "maximum");
-      const number = most?.kind === "scalar" && most.value !== null ? Number(most.value) : NaN;
+      const number = most?.kind === "scalar" && most.value !== null ? Number(most.value) : Number.NaN;
       return number <= 1 || number === 100 || FACTOR.test(descriptionOf(node));
     });
     const needs = (name: string, p: Place) => {

@@ -1,3 +1,4 @@
+import { byText } from "../order.ts";
 import type { FormatPack } from "../format.ts";
 import type { Host } from "../host.ts";
 
@@ -46,7 +47,7 @@ export async function discoverApis(paths: readonly string[], options: DiscoverOp
   const { packs, host, uriOf } = options;
   const candidates: Candidate[] = [];
   const sets = new Map<FormatPack, Candidate[]>();
-  for (const path of [...paths].sort()) {
+  for (const path of [...paths].sort(byText)) {
     const uri = uriOf(path);
     let text: string;
     try {
@@ -78,7 +79,7 @@ export async function discoverApis(paths: readonly string[], options: DiscoverOp
     if (drop.size === 0 || drop.size === total) return;
     roots = roots.filter((c) => !drop.has(c.path));
     for (const [pack, files] of sets) sets.set(pack, files.filter((c) => !drop.has(c.path)));
-    leftOut.push({ reason, paths: [...drop].sort() });
+    leftOut.push({ reason, paths: [...drop].sort(byText) });
   };
   if (options.keepAll !== true) {
     const all = [...roots, ...[...sets.values()].flat()];
@@ -126,7 +127,7 @@ function fileSets(files: readonly Candidate[]): string[][] {
       .sort((x, y) => dirOf(y.path).length - dirOf(x.path).length)[0];
     groups.get(owner?.path ?? "")?.push(c.path);
   }
-  return [...groups.values()].map((g) => g.sort());
+  return [...groups.values()].map((g) => g.sort(byText));
 }
 
 function dirOf(path: string): string {

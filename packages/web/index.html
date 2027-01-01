@@ -39,7 +39,7 @@
     <aside class="pane files">
       <div class="pane-b">
         <div id="check-panel">
-        <div id="drop" class="drop" tabindex="0">
+        <div id="drop" class="drop">
           <strong>Drop a folder or spec files</strong>
           <span>YAML, JSON or GraphQL · multi-file specs with relative <code>$ref</code>s work · a dropped <code>.apiward.yaml</code> or <code>.spectral.yaml</code> is used</span>
           <span class="actions">
@@ -48,8 +48,8 @@
             <button type="button" class="link" id="open-url">Open URL</button> ·
             <button type="button" class="link" id="new-file">Paste</button>
           </span>
-          <input id="folder-input" type="file" webkitdirectory multiple hidden>
-          <input id="file-input" type="file" multiple accept=".yaml,.yml,.json,.graphql,.graphqls,.gql" hidden>
+          <input id="folder-input" aria-label="Folder" type="file" webkitdirectory multiple hidden>
+          <input id="file-input" aria-label="Files" type="file" multiple accept=".yaml,.yml,.json,.graphql,.graphqls,.gql" hidden>
         </div>
         <div class="samples">
           <h3>Samples</h3>
@@ -110,8 +110,8 @@
               <button type="button" class="link" data-as="open-url">URL</button></p>
           </div>
           <button type="button" class="chip" data-sample="changes">Show me an example</button>
-          <input id="old-folder-input" type="file" webkitdirectory multiple hidden>
-          <input id="old-file-input" type="file" multiple accept=".yaml,.yml,.json,.graphql,.graphqls,.gql" hidden>
+          <input id="old-folder-input" aria-label="Folder of the old version" type="file" webkitdirectory multiple hidden>
+          <input id="old-file-input" aria-label="Files of the old version" type="file" multiple accept=".yaml,.yml,.json,.graphql,.graphqls,.gql" hidden>
         </div>
         <h3 class="mt" id="files-title">Files</h3>
       </div>
@@ -197,7 +197,7 @@
   <form method="dialog">
     <h2 id="url-title">Open a spec by URL</h2>
     <p class="small muted">The page fetches it (and its relative <code>$ref</code>s) directly from your browser. The server must allow cross-origin requests; GitHub raw URLs work.</p>
-    <input id="url-input" type="url" required placeholder="https://raw.githubusercontent.com/…/openapi.yaml">
+    <input id="url-input" aria-labelledby="url-title" type="url" required placeholder="https://raw.githubusercontent.com/…/openapi.yaml">
     <div class="flex mt"><span class="spacer"></span><button class="btn" value="cancel" formnovalidate>Cancel</button><button class="btn primary" value="ok">Open</button></div>
   </form>
 </dialog>

@@ -1,3 +1,4 @@
+import { byText } from "./order.ts";
 import { LongKeys } from "./long-keys.ts";
 import type { CheckResult } from "./engine.ts";
 import { applyChanges, fixesFor, type Fix, type FixChange } from "./fix.ts";
@@ -91,7 +92,7 @@ export async function fixAll(disk: Host, run: (host: Host) => Promise<CheckResul
     if (!changed) break;
     result = await run(host);
   }
-  return { result, fixed: fixed.sort((a, b) => (a.uri < b.uri ? -1 : a.uri > b.uri ? 1 : a.line - b.line)), files: [...files].map(([uri, f]) => ({ uri, ...f })), skipped: [...skipped].sort() };
+  return { result, fixed: fixed.sort((a, b) => (a.uri < b.uri ? -1 : a.uri > b.uri ? 1 : a.line - b.line)), files: [...files].map(([uri, f]) => ({ uri, ...f })), skipped: [...skipped].sort(byText) };
 }
 
 function lineOf({ doc, change }: Fix): number {

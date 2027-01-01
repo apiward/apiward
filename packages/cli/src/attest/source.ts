@@ -58,7 +58,7 @@ function asCommitted(top: string, paths: readonly string[], isWanted: (path: str
     }
   }
   const names = [...files];
-  if (names.some((n) => !tracked.has(n) || /^"|[\r\n]/.test(n))) return false;
+  if (names.some((n) => !tracked.has(n) || /(?:^")|[\r\n]/.test(n))) return false;
   // The same bytes, or what git makes of them when it stores them: it can change line ends then
   const isAs = (how: readonly string[]) => {
     const now = names.length === 0 ? [] : git(["hash-object", ...how, "--stdin-paths"], top, `${names.join("\n")}\n`)?.trim().split("\n");

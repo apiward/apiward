@@ -1,5 +1,5 @@
 /** The credentials that each operation asks for. OpenAPI has them for the whole API, and an operation can have its own instead. */
-import { fingerprint, type AccessOperation, type AccessRequirement, type AccessScheme, type AccessVisitor, type AccessWay, type ApiAccess, type ApiGraph } from "@apiward/engine";
+import { byText, fingerprint, type AccessOperation, type AccessRequirement, type AccessScheme, type AccessVisitor, type AccessWay, type ApiAccess, type ApiGraph } from "@apiward/engine";
 import { operationsIn } from "./mock/index.ts";
 import { isObj, Places, text, type Place } from "./mock/place.ts";
 import { schemeOf } from "./mock/security.ts";
@@ -189,5 +189,5 @@ function addressesOf(scheme: Readonly<Record<string, unknown>>): string[] {
   return [
     ...from(scheme, typeof flow === "string" ? `${FLOWS.get(flow) ?? flow} ` : ""),
     ...(isObj(flows) ? NAMED_FLOWS.flatMap((name) => from(flows[name], `${name} `)) : []),
-  ].sort();
+  ].sort(byText);
 }

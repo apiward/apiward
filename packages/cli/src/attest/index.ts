@@ -223,7 +223,7 @@ async function readOthers(graph: ApiGraph, host: Host, files: ReadonlyMap<string
       if (n.kind !== "object") continue;
       for (const { key, value } of n.entries) {
         if ((key === "externalValue" || key === "$ref") && isString(value)) {
-          const uri = refDocumentUri(doc.uri, value.value.replace(/[?#].*$/s, ""));
+          const uri = refDocumentUri(doc.uri, value.value.split(/[?#]/, 1)[0] ?? "");
           if (uri !== undefined) others.add(uri);
         }
         else left.push(value);

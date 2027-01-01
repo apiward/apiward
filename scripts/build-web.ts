@@ -8,6 +8,7 @@
  *
  *   node scripts/build-web.ts
  */
+import { byText } from "../packages/engine/src/order.ts";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { cpSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -84,7 +85,7 @@ for (const name of SAMPLES.keys()) writeFileSync(join(OUT, "samples", `${name}.j
 // files for a while (GitHub Pages: 10 minutes), and one old script among new ones stops
 // the engine from loading. This way a page only ever loads the files it was built with.
 const hash = createHash("sha256");
-for (const f of walk(OUT).sort()) hash.update(`${relative(OUT, f)}\0`).update(readFileSync(f)).update("\0");
+for (const f of walk(OUT).sort(byText)) hash.update(`${relative(OUT, f)}\0`).update(readFileSync(f)).update("\0");
 const folder = `v-${hash.digest("hex").slice(0, 12)}`;
 mkdirSync(join(OUT, folder));
 for (const name of ["js", "samples", ...FILES, ...PICTURES]) renameSync(join(OUT, name), join(OUT, folder, name));

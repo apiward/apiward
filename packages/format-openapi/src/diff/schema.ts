@@ -1,4 +1,4 @@
-import { at, detailsOf, DiffProblem, encodePointer, get, isString, matchBy, MOST_DETAIL, PairGuard, PairMemo, toValue, type ApiGraph, type ArrayNode, type ChangeDetails, type Located, type Node, type ObjectNode } from "@apiward/engine";
+import { byText, at, detailsOf, DiffProblem, encodePointer, get, isString, matchBy, MOST_DETAIL, PairGuard, PairMemo, toValue, type ApiGraph, type ArrayNode, type ChangeDetails, type Located, type Node, type ObjectNode } from "@apiward/engine";
 
 import { dynamicTargets, isMappedFile, isOpenApiGraph, isUnchecked, mappingTarget, splitRef } from "../assemble.ts";
 
@@ -608,7 +608,7 @@ function scalar(view: View, key: string): unknown {
   if (numbers.length === values.length && LOWER_KEYS.has(key)) return Math.max(...numbers);
   if (numbers.length === values.length && key === "multipleOf") return commonMultiple(numbers) ?? firstValue(view, key);
   if (TEXT.has(key)) {
-    const texts = [...new Set(values.filter((v) => typeof v === "string" && v !== ""))].sort();
+    const texts = [...new Set(values.filter((v): v is string => typeof v === "string" && v !== ""))].sort(byText);
     return texts.length > 1 ? texts.join(" and ") : texts[0];
   }
   return firstValue(view, key);
@@ -1602,7 +1602,8 @@ export class SchemaDiffer {
       // Only null
       for (const { node } of all(v, "type")) if (namesIn(node).length === 1 && namesIn(node)[0] === "null") lists.push(["null"]);
       for (const { node } of all(v, "const")) lists.push([json(toValue(node))]);
-      return lists.length === 0 ? undefined : [...lists.reduce((x, y) => { const both = new Set(y); return x.filter((value) => both.has(value)); })];
+      const [first, ...others] = lists;
+      return first === undefined ? undefined : [...others.reduce((x, y) => { const both = new Set(y); return x.filter((value) => both.has(value)); }, first)];
     };
     // true and false are all there is, so a list of both says nothing
     const allBooleans = (values: readonly string[], v: View, { types, nullable }: Types) =>

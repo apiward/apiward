@@ -4,7 +4,7 @@ import { writeFile } from "node:fs/promises";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
-import { loadPackManifest, PACK_FILE, parseNpmRef, parseYaml, resolveUri, satisfies, toValue, viewPointer, type ConfigError, type Document, type PackManifest, type ProjectConfig } from "@apiward/engine";
+import { byText, loadPackManifest, PACK_FILE, parseNpmRef, parseYaml, resolveUri, satisfies, toValue, viewPointer, type ConfigError, type Document, type PackManifest, type ProjectConfig } from "@apiward/engine";
 import { hasApiwardRules, namespaceOf, openapiPack, RulesetError, useRuleset, type RulesetInUse } from "@apiward/format-openapi";
 import { readFile, rulesetFiles } from "./spectral.ts";
 
@@ -174,7 +174,7 @@ export async function resolvePacks(config: ProjectConfig, engineVersion: string,
     if (Object.keys(manifest.rules).length > 0) {
       set.layers.push({ defs: manifest.rules, doc: manifest.doc, uri, pointer: ["rules"], baseUri: uri });
     }
-    for (const rel of (await files.glob(manifest.ruleFiles, dir)).sort()) {
+    for (const rel of (await files.glob(manifest.ruleFiles, dir)).sort(byText)) {
       const file = resolve(dir, rel);
       hashed.push(file);
       if (/\.(ya?ml|json)$/i.test(file)) {

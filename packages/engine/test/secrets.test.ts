@@ -319,7 +319,7 @@ describe("every kind, however it is written", () => {
 
   it("finds what is one", () => {
     const wrong = new Wrong();
-    const expect = (what: string, rule: string, text: string) => {
+    const finds = (what: string, rule: string, text: string) => {
       for (const [way, t] of each(WRITTEN, text)) {
         const found = findSecrets(t).map((h) => h.rule);
         if (found.length !== 1 || found[0] !== rule) wrong.add(`${what}: ${found.join() || "nothing"}`, way);
@@ -327,18 +327,18 @@ describe("every kind, however it is written", () => {
     };
     for (let i = 0; i < 5; i++) {
       for (const [name, make] of Object.entries(KNOWN)) {
-        expect(name, "known-token", make());
-        if (!name.includes("webhook") && !name.includes("Azure")) for (const [place, text] of each(TOKEN_AT, make())) expect(`${name} in ${place}`, "known-token", text);
+        finds(name, "known-token", make());
+        if (!name.includes("webhook") && !name.includes("Azure")) for (const [place, text] of each(TOKEN_AT, make())) finds(`${name} in ${place}`, "known-token", text);
       }
-      for (const label of ["", "RSA ", "EC ", "OPENSSH ", "ENCRYPTED "]) expect(`${label}key`, "private-key", key(label));
+      for (const label of ["", "RSA ", "EC ", "OPENSSH ", "ENCRYPTED "]) finds(`${label}key`, "private-key", key(label));
       // The parameters of a curve have a long run of zeros
-      expect("key with parameters", "private-key", key("EC ", [random(64), random(20) + "A".repeat(24) + random(20), "A".repeat(43) + random(21), random(64), random(30)].join("\n")));
-      expect("JWT", "jwt", jwt({ sub: "u-82" }));
-      for (const [place, text] of each(TOKEN_AT, jwt({ sub: "u-82", exp: 1 }))) expect(`JWT in ${place}`, "jwt", text);
+      finds("key with parameters", "private-key", key("EC ", [random(64), random(20) + "A".repeat(24) + random(20), "A".repeat(43) + random(21), random(64), random(30)].join("\n")));
+      finds("JWT", "jwt", jwt({ sub: "u-82" }));
+      for (const [place, text] of each(TOKEN_AT, jwt({ sub: "u-82", exp: 1 }))) finds(`JWT in ${place}`, "jwt", text);
       const tokens = { "letters and digits": "k7" + random(30) + "4Zq9b", "Base64": "k7" + random(10) + "/3+x" + random(16) + "+9a/Z2k", "with separators": "k7" + random(12) + "-4x_" + random(12) + "-9aZ2k" };
-      for (const [what, value] of Object.entries(tokens)) for (const [place, text] of each(TOKEN_AT, value)) expect(`${what} in ${place}`, (place.startsWith("query") || place === "after a login") ? "url-credentials" : "authorization-header", text);
+      for (const [what, value] of Object.entries(tokens)) for (const [place, text] of each(TOKEN_AT, value)) finds(`${what} in ${place}`, (place.startsWith("query") || place === "after a login") ? "url-credentials" : "authorization-header", text);
       const passwords = { "short": "vK8" + random(5) + "2q", "with symbols": "vK8#" + random(5, ALL) + "/2q", "with @ and :": "k3@" + random(5) + ":9Zq", "only letters": "vKqmZr" + "TwLpXs", "in groups": "vK8q-" + "m2Zr-" + "T4wL" };
-      for (const [what, value] of Object.entries(passwords)) for (const [place, text] of each(PASSWORD_AT, value)) expect(`${what} in ${place}`, place.startsWith("Basic") ? "authorization-header" : "url-credentials", text);
+      for (const [what, value] of Object.entries(passwords)) for (const [place, text] of each(PASSWORD_AT, value)) finds(`${what} in ${place}`, place.startsWith("Basic") ? "authorization-header" : "url-credentials", text);
     }
     wrong.none();
   });

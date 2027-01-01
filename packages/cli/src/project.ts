@@ -1,4 +1,4 @@
-import { guide } from "@apiward/engine";
+import { byText, guide } from "@apiward/engine";
 import { existsSync, glob } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -293,7 +293,7 @@ export async function expandGlobs(rootUri: string, patterns: readonly string[]):
       return globAsync(pattern, { cwd, exclude: (p) => (p.includes(sep) ? skips(resolve(cwd, p)) : IGNORED_DIRS.has(p) && !named.has(p)) }).then((found) => found.filter((f) => !skips(resolve(cwd, f))));
     }),
   );
-  return [...new Set(files.flat().map((f) => resolve(cwd, f)))].sort().map((f) => pathToFileURL(f).href);
+  return [...new Set(files.flat().map((f) => resolve(cwd, f)))].sort(byText).map((f) => pathToFileURL(f).href);
 }
 
 // ---------------------------------------------------------------------------
@@ -318,7 +318,7 @@ function asGlob(files: readonly string[], all: readonly string[]): readonly stri
   if (files.length < 4) return files;
   const extension = /\.\w+$/.exec(files[0] ?? "")?.[0] ?? "";
   let dir = files[0] ?? "";
-  do dir = dir.replace(/[^/]*\/?$/, "");
+  do dir = dir.replace(/(?<![^/])[^/]*\/?$/, "");
   while (!files.every((f) => f.startsWith(dir)));
   const matched = all.filter((f) => f.startsWith(dir) && f.endsWith(extension));
   return matched.length === files.length && files.every((f) => f.endsWith(extension)) ? [`${dir}**/*${extension}`] : files;

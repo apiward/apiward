@@ -166,13 +166,13 @@ export async function retirementReport(config: ProjectConfig, recordings: readon
     today: now,
     recording,
     apis: asked.map((api) => retirementOf(api, config, counters, failed, new Set(exchanges.flatMap((e) => e.origin ?? [])), now)),
-    notes: [...limitsOf(recording, now), ...notes].map(visible),
+    notes: [...limitsOf(recording, now), ...notes].map((note) => visible(note)),
   };
 }
 
 function retirementOf(api: ApiConfig, config: ProjectConfig, counters: ReadonlyMap<string, Counter>, failed: ReadonlyMap<string, string>, origins: ReadonlySet<string>, now: string): Retirement {
   const { id, status, sunset } = api;
-  const daysLeft = sunset === undefined ? NaN : daysBetween(now, sunset);
+  const daysLeft = sunset === undefined ? Number.NaN : daysBetween(now, sunset);
   const head = { api: id, status, ...(sunset !== undefined ? { sunset } : {}), ...(Number.isNaN(daysLeft) ? {} : { daysLeft }) };
   const replacements = config.apis.filter((a) => a.supersedes === id && (a.status !== "retired" || counters.has(a.id))).map((a) => ({ api: a.id, ...(counters.get(a.id)?.result() ?? { failed: failed.get(a.id) ?? "it can't be read" }) }));
   const counter = counters.get(id);
@@ -255,5 +255,5 @@ export function retirementText({ recording, apis, notes }: RetirementReport, who
   }
   const { from, to } = recording;
   lines.push(`Recording: ${some(recording.requests, "request")}${from === undefined || to === undefined ? "" : day(from) === day(to) ? `, on ${day(from)}` : `, from ${day(from)} to ${day(to)}`}`, ...notes.map((n) => `  ${n}`));
-  return `${lines.map(visible).join("\n")}\n`;
+  return `${lines.map((line) => visible(line)).join("\n")}\n`;
 }

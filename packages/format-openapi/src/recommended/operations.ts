@@ -1,4 +1,4 @@
-import { closest, get, getEntry, isArray, isObject, isString, type Fix, type Node, type Rule, type RuleContext, type Visit } from "@apiward/engine";
+import { byText, closest, get, getEntry, isArray, isObject, isString, type Fix, type Node, type Rule, type RuleContext, type Visit } from "@apiward/engine";
 import { hasText, operationInfo, recommendedMeta } from "./meta.ts";
 
 /** Report on the method key (`get:`) rather than the whole operation body. */
@@ -180,7 +180,7 @@ export const tagsDefined: Rule = {
       end: () => {
         const entry = ctx.graph.entry;
         if (entry === undefined || undeclared.size === 0) return;
-        const names = [...undeclared].sort();
+        const names = [...undeclared].sort(byText);
         const shown = names.slice(0, 5).map((n) => `"${n}"`).join(", ") + (names.length > 5 ? ` and ${names.length - 5} more` : "");
         ctx.reportAt(entry, [], entry.root, `Operations use tags (${shown}) but there is no top-level tags list to describe them`);
       },

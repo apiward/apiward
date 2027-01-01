@@ -609,8 +609,8 @@ class Run {
 
 /** The strictest of the limits that the schemas have. */
 function limit(parts: readonly Part[], key: string, strictest: (...n: number[]) => number): number | undefined {
-  const all = parts.map((p) => p.value[key]).filter((n) => typeof n === "number");
-  return all.length === 0 ? undefined : all.reduce((a, b) => strictest(a, b));
+  const [first, ...others] = parts.map((p) => p.value[key]).filter((n) => typeof n === "number");
+  return first === undefined ? undefined : others.reduce((a, b) => strictest(a, b), first);
 }
 
 const word = (random: () => number) => WORDS[Math.floor(random() * WORDS.length)] as string;
@@ -686,7 +686,8 @@ function number(parts: readonly Part[], whole: boolean, random: () => number): u
   // Up to 3.0, `exclusiveMinimum: true` is about `minimum`
   const bound = (key: "minimum" | "maximum", exclusive: string, strictest: (...n: number[]) => number) => {
     const out = [...parts.map((p) => [p.value[key], p.value[exclusive] === true] as const), ...parts.map((p) => [p.value[exclusive], true] as const)].filter((b): b is readonly [number, boolean] => typeof b[0] === "number");
-    const value = out.length === 0 ? undefined : out.map(([n]) => n).reduce((a, b) => strictest(a, b));
+    const [first, ...others] = out.map(([n]) => n);
+    const value = first === undefined ? undefined : others.reduce((a, b) => strictest(a, b), first);
     return { value, open: out.some(([n, open]) => open && n === value) };
   };
   const from = bound("minimum", "exclusiveMinimum", Math.max);

@@ -35,18 +35,18 @@ export function resolvePlain(s: string): ScalarValue {
 
 export function resolveNumber(s: string): number | undefined {
   if (INT.test(s)) return Number(s);
-  if (OCT.test(s)) return parseInt(s.slice(2), 8);
-  if (HEX.test(s)) return parseInt(s.slice(2), 16);
+  if (OCT.test(s)) return Number.parseInt(s.slice(2), 8);
+  if (HEX.test(s)) return Number.parseInt(s.slice(2), 16);
   if (FLOAT.test(s)) return Number(s);
   if (INF.test(s)) return s.charCodeAt(0) === 45 ? -Infinity : Infinity;
-  if (NAN.test(s)) return NaN;
+  if (NAN.test(s)) return Number.NaN;
   return undefined;
 }
 
 export function resolveInt(s: string): number | undefined {
   if (INT.test(s)) return Number(s);
-  if (OCT.test(s)) return parseInt(s.slice(2), 8);
-  if (HEX.test(s)) return parseInt(s.slice(2), 16);
+  if (OCT.test(s)) return Number.parseInt(s.slice(2), 8);
+  if (HEX.test(s)) return Number.parseInt(s.slice(2), 16);
   return undefined;
 }
 

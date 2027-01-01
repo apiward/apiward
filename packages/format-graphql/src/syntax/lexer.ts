@@ -181,7 +181,7 @@ export class Lexer {
           let j = i + 3;
           while (isHex(text.charCodeAt(j))) j++;
           if (text[j] !== "}" || j === i + 3) throw new SyntaxError("Invalid Unicode escape: expected \\u{hex digits}", i, j + 1);
-          const cp = parseInt(text.slice(i + 3, j), 16);
+          const cp = Number.parseInt(text.slice(i + 3, j), 16);
           if (!(cp <= 0x10ffff) || (cp >= 0xd800 && cp <= 0xdfff)) {
             throw new SyntaxError(`Invalid Unicode escape "${text.slice(i, j + 1)}": not a Unicode scalar value`, i, j + 1);
           }
@@ -189,11 +189,11 @@ export class Lexer {
         }
         const hex = text.slice(i + 2, i + 6);
         if (!/^[0-9A-Fa-f]{4}$/.test(hex)) throw new SyntaxError("Invalid Unicode escape: expected \\u and 4 hex digits", i, i + 6);
-        const cp = parseInt(hex, 16);
+        const cp = Number.parseInt(hex, 16);
         if (cp >= 0xd800 && cp <= 0xdbff) {
           // A leading surrogate must be followed by an escaped trailing surrogate.
           const low = /^\\u([Dd][C-Fc-f][0-9A-Fa-f]{2})/.exec(text.slice(i + 6, i + 12));
-          if (low !== null) return [String.fromCharCode(cp, parseInt(low[1] as string, 16)), 12];
+          if (low !== null) return [String.fromCharCode(cp, Number.parseInt(low[1] as string, 16)), 12];
           throw new SyntaxError(`Invalid Unicode escape "\\u${hex}": unpaired surrogate`, i, i + 6);
         }
         if (cp >= 0xdc00 && cp <= 0xdfff) throw new SyntaxError(`Invalid Unicode escape "\\u${hex}": unpaired surrogate`, i, i + 6);

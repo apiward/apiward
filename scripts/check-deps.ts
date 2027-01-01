@@ -47,7 +47,7 @@ for (const pkg of packages) {
 
 // 3. Engine and format packs: no runtime-specific or third-party imports; engine never imports a format pack.
 const importPattern =
-  /(?:^|[^.\w$])(?:import|export)\s+(?:type\s+)?(?:[\w*${}\s,]+\s+from\s+)?["']([^"']+)["']|(?:^|[^.\w$])import\s*\(\s*["']([^"']+)["']\s*\)/gm;
+  /(?:^|[^.\w$])(?:import|export)\s+(?:type\s+)?(?:[\w*${}\s,]+\sfrom\s+)?["']([^"']+)["']|(?:^|[^.\w$])import\s*\(\s*["']([^"']+)["']\s*\)/gm;
 
 function* sourceFiles(dir: string): Generator<string> {
   let entries: string[];

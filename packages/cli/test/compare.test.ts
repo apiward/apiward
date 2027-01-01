@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, it } from "node:test";
+import { before, describe, it } from "node:test";
 import { compareReports, comparisonText, parseReport } from "../src/compare.ts";
 import { folder } from "./folder.ts";
 
@@ -15,7 +15,7 @@ const config = (rules: Record<string, string>, apis = "a: { entry: a.json }") =>
 write("a.json", spec(["/x", "/y"]));
 write("b.json", spec(["/z"]));
 config({ "acme/one": rule("summary"), "acme/two": rule("operationId"), "acme/three": rule("tags") });
-assert.equal(run("--format", "json", "--output", "before.json").status, 0);
+before(() => assert.equal(run("--format", "json", "--output", "before.json").status, 0));
 
 describe("apiward check --compare", () => {
   it("says when nothing changed", () => {

@@ -1,4 +1,5 @@
 /** `access` in `.apiward.yaml` as a rule: which operations may be public, and what the others have to ask for. */
+import { byText } from "./order.ts";
 import { guide } from "./guide.ts";
 import type { AccessRequirement, AccessWay } from "./access.ts";
 import type { FormatPack } from "./format.ts";
@@ -95,7 +96,7 @@ function problemOf(needs: AccessClass["needs"], { access, ways }: AccessRequirem
   if (access === "optional") return "it also works without credentials";
   if (needs === "credentials") return undefined;
   // Whoever calls it can choose the way, so each of them has to be good enough
-  const weak = [...new Set(ways.filter((way) => !needs.some((need) => fulfils(way, need))).map((way) => wayText(way.map(({ scheme, scopes }) => [scheme, scopes]))))].sort();
+  const weak = [...new Set(ways.filter((way) => !needs.some((need) => fulfils(way, need))).map((way) => wayText(way.map(({ scheme, scopes }) => [scheme, scopes]))))].sort(byText);
   // All of them, as a baseline that accepts one mustn't accept the next one too
   const text = weak.join(", or ");
   return weak.length === 0 ? undefined : `${cut(text)}${text.length > MOST_TEXT ? ` (${weak.length} in all, ${fingerprint([text])})` : ""} is enough`;
@@ -113,5 +114,5 @@ const MOST_TEXT = 200;
 /** Characters. Each place can have a long pointer, and there can be thousands of places. */
 const MOST_REPORTED = 5_000_000;
 const cut = (text: string) => (text.length > MOST_TEXT ? `${text.slice(0, MOST_TEXT)}…` : text);
-const wayText = (way: readonly (readonly [string, readonly string[]])[]) => way.map(([name, scopes]) => (scopes.length > 0 ? `${name} (${[...scopes].sort().join(", ")})` : name)).sort().join(" and ");
+const wayText = (way: readonly (readonly [string, readonly string[]])[]) => way.map(([name, scopes]) => (scopes.length > 0 ? `${name} (${[...scopes].sort(byText).join(", ")})` : name)).sort(byText).join(" and ");
 const needsText = (needs: AccessClass["needs"]) => (typeof needs === "string" ? needs : cut(needs.map((n) => wayText(Object.entries(n))).join(", or ")));

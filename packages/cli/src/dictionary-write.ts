@@ -1,5 +1,5 @@
 /** `apiward dictionary write`: registers the names that the APIs have, for people to correct and to add the meanings. */
-import { at, bitsOf, fittingBits, loadDictionary, parseYaml, plainName, plainTypes, statusIn, styleOf, unusedExcepts, USUAL_PLACES, visible, yamlFlow, yamlScalar, type Dictionary, type NamedValue, type NamePlace } from "@apiward/engine";
+import { byText, at, bitsOf, fittingBits, loadDictionary, parseYaml, plainName, plainTypes, statusIn, styleOf, unusedExcepts, USUAL_PLACES, visible, yamlFlow, yamlScalar, type Dictionary, type NamedValue, type NamePlace } from "@apiward/engine";
 import type { ApiWithNames } from "./names.ts";
 
 const MOST_TEXT = 300;
@@ -49,7 +49,7 @@ interface Entry {
 
 /** `before`: the file as it is. Throws if it can't be added to. */
 export function writeDictionary(all: readonly ApiWithNames[], mayDiffer: Readonly<Record<string, string>> = {}, before?: { readonly text: string; readonly uri: string; readonly dictionary: Dictionary }): Written {
-  const differing = new Set(Object.keys(mayDiffer).map(plainName));
+  const differing = new Set(Object.keys(mayDiffer).map((name) => plainName(name)));
   const byName = new Map<string, { family: string; api: string; value: NamedValue }[]>();
   const statusOf: ReturnType<typeof statusIn> = before === undefined ? () => "new" : statusIn(before.dictionary, mayDiffer);
   const places = before?.dictionary.in ?? USUAL_PLACES;
@@ -175,7 +175,7 @@ function entryOf(name: string, uses: readonly { readonly family: string; readonl
   }
   const groups = new Map<string, { readonly types: readonly string[]; count: number }>();
   for (const types of families.values()) {
-    const sorted = [...types].filter((t) => t === "string" || !t.startsWith("string (") || !types.has("string")).sort();
+    const sorted = [...types].filter((t) => t === "string" || !t.startsWith("string (") || !types.has("string")).sort(byText);
     const group = groups.get(sorted.join("\n")) ?? { types: sorted, count: 0 };
     groups.set(sorted.join("\n"), group);
     group.count++;

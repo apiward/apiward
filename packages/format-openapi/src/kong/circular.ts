@@ -1,4 +1,4 @@
-import { at, decodePointer, get, isArray, isObject, isString, type Node } from "@apiward/engine";
+import { byText, at, decodePointer, get, isArray, isObject, isString, type Node } from "@apiward/engine";
 
 /**
  * Where decK says "infinite circular reference detected" and stops. Whether it does depends on the way
@@ -195,7 +195,7 @@ function inOrder(root: Node): { refs: string[]; nodes: number } {
     }
   };
   collect(root, false);
-  return { refs: [...new Set([...plain, ...[...inChoice].sort()])], nodes };
+  return { refs: [...new Set([...plain, ...[...inChoice].sort(byText)])], nodes };
 }
 
 /** The references without which a value isn't complete, as decK sees it: an array may not be empty, for example, and each choice counts. */

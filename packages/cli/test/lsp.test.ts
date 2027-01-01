@@ -332,7 +332,7 @@ test("a data dictionary in JSON is read again when it changes", async () => {
   await e.until(() => found() > 0, "names that aren't registered");
   writeFileSync(join(dir, "names.json"), '{ "unregistered": "off" }');
   e.notify("workspace/didChangeWatchedFiles", { changes: [{ uri: url(dir, "names.json"), type: 2 }] });
-  await e.until(() => found() === 0, "the new dictionary");
+  assert.ok(await e.until(() => found() === 0, "the new dictionary"));
   await e.stop();
 });
 
@@ -344,7 +344,7 @@ test("a decK file that an API names is checked as it is edited", async () => {
   const plugins = url(dir, "plugins.yaml");
   e.open(plugins, "plugins:\n  - name: rate-limitng\n");
   const codes = () => (e.diagnostics.get(plugins) ?? []).map((d) => d.code);
-  await e.until(() => codes().includes("kong/plugin-name"), "the mistake in the file");
+  assert.ok(await e.until(() => codes().includes("kong/plugin-name"), "the mistake in the file"));
   await e.stop();
 });
 
@@ -529,7 +529,7 @@ test("an API that is too large to compare is in the log, not shown as unchanged"
   e.open(url(dir, "openapi.yaml"), API);
   e.open(url(dir, "schemas.yaml"), PET);
   e.change(url(dir, "schemas.yaml"), `Pet:\n  allOf:\n${"    - type: object\n".repeat(2100)}`);
-  await e.until(() => e.messages.some((m) => m.method === "window/logMessage" && /breaking changes aren't shown: .* more than 2000 parts/.test((m.params as any).message)), "the reason in the log");
+  assert.ok(await e.until(() => e.messages.some((m) => m.method === "window/logMessage" && /breaking changes aren't shown: .* more than 2000 parts/.test((m.params as any).message)), "the reason in the log"));
   await e.stop();
 });
 
@@ -565,7 +565,7 @@ test("the comparison is with where the branch began, and follows commits; accept
   await e.until(() => e.codes(api)?.length === 0, "accepted");
   writeFileSync(join(dir, ".apiward/waivers.yaml"), '- { change: operation-removed, api: shop, subject: "DELETE /pets", reason: Unused, expires: 2020-01-31 }\n');
   e.notify("workspace/didChangeWatchedFiles", { changes: [{ uri: url(dir, ".apiward/waivers.yaml"), type: 2 }] });
-  await e.until(() => only(e, api, "operation-removed").some((d) => /removed \(was accepted until 2020-01-31: Unused\)\n/.test(d.message)), "expired");
+  assert.ok(await e.until(() => only(e, api, "operation-removed").some((d) => /removed \(was accepted until 2020-01-31: Unused\)\n/.test(d.message)), "expired"));
   await e.stop();
 
   rmSync(join(dir, ".apiward"), { recursive: true });
@@ -631,7 +631,7 @@ test("a project opened through a symbolic link, with names that git quotes", asy
   const e = new Editor();
   await e.start();
   e.open(uri, sdl.replace("  b: Int\n", ""));
-  await e.until(() => (e.diagnostics.get(uri)?.length ?? 0) > 0, "a removed field");
+  assert.ok(await e.until(() => (e.diagnostics.get(uri)?.length ?? 0) > 0, "a removed field"));
   await e.stop();
 });
 

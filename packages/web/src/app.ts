@@ -940,7 +940,7 @@ function renderFixed() {
 // ---------- upgrade ----------
 /** Offered while checking. Most tools know 3.1 by now, and not many know 3.2. */
 function renderUpgrade() {
-  const versions = [...new Set((state.output?.apis ?? []).flatMap((a) => a.upgrades ?? []))].sort();
+  const versions = [...new Set((state.output?.apis ?? []).flatMap((a) => a.upgrades ?? []))].sort((a, b) => (a < b ? -1 : 1));
   el.upgrade.hidden = versions.length === 0 || state.mode === "compare" || Object.keys(state.files).length === 0;
   if (el.upgradeTo.options.length !== versions.length || versions.some((v, i) => el.upgradeTo.options[i]?.value !== v)) {
     el.upgradeTo.replaceChildren(...versions.map((v) => h("option", { value: v }, v)));
@@ -1056,7 +1056,7 @@ async function encodeShare(data: unknown): Promise<string> {
   const packed = new Uint8Array(await new Response(stream).arrayBuffer());
   let bin = "";
   for (const b of packed) bin += String.fromCharCode(b);
-  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  return btoa(bin).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
 }
 
 async function decodeShare(text: string): Promise<unknown> {
@@ -1485,7 +1485,7 @@ window.addEventListener("hashchange", () => {
 
 // ---------- start ----------
 el.version.textContent = `Engine ${VERSION}`;
-(async () => {
+void (async () => {
   const params = new URLSearchParams(location.search);
   const url = params.get("url");
   if (location.hash.startsWith("#s=")) {

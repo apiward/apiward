@@ -1,3 +1,4 @@
+import { byText } from "../order.ts";
 import type { CheckResult } from "../engine.ts";
 import { adviceOf, type Advice, type Issue, type Severity } from "../issue.ts";
 
@@ -20,7 +21,7 @@ export function formatSarif(result: CheckResult, options: SarifOptions): string 
   // A rule for several formats has advice for each
   const advice = adviceOf(result.issues);
   for (const i of result.issues) if (!rules.has(i.ruleId)) rules.set(i.ruleId, i);
-  const ruleIds = [...rules.keys()].sort();
+  const ruleIds = [...rules.keys()].sort(byText);
   const ruleIndex = new Map(ruleIds.map((id, n) => [id, n]));
 
   const artifact = (uri: string) =>

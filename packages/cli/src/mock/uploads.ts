@@ -148,7 +148,8 @@ export async function uploads(command: UploadsCommand): Promise<number> {
   };
 
   const use = async (req: IncomingMessage, head: MockHead, res: ServerResponse): Promise<MockAnswer> => {
-    const [, name = "", rest = ""] = /^\/m\/([^/]*)(.*)$/s.exec(head.path) ?? [];
+    const [start = "", name = ""] = /^\/m\/([^/]*)/.exec(head.path) ?? [];
+    const rest = head.path.slice(start.length);
     const { "x-mock-token": given, ...headers } = head.headers;
     if (mockToken !== undefined && !same(given, mockToken)) return problem(401, "TOKEN_REQUIRED", "A token is needed", 'send "X-Mock-Token: <token>" with the token for the mocks of this service', { connection: "close" });
     const missing = () => problem(404, "NOT_FOUND", "Not found", isName(name) ? `there is no mock ${name}` : "there is no such mock");

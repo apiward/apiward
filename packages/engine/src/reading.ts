@@ -3,6 +3,7 @@ export * from "./model.ts";
 export * from "./host.ts";
 export { closest } from "./fix.ts";
 export { fingerprint } from "./issue.ts";
+export { byText } from "./order.ts";
 export { markOf } from "./diff/place.ts";
 export { parseJson } from "./syntax/json.ts";
 export { parseYaml } from "./syntax/yaml/index.ts";

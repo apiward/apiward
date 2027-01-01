@@ -1,3 +1,4 @@
+import { byText } from "../order.ts";
 import type { FunctionArg, JsonPathQuery, LogicalExpr } from "./ast.ts";
 import { translate } from "./iregexp.ts";
 
@@ -72,5 +73,5 @@ function anchorsIn(pattern: string): string[] {
       starts = c === "(" || c === "|";
     }
   }
-  return [...found].sort().reverse();
+  return [...found].sort(byText).reverse();
 }

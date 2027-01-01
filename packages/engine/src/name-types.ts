@@ -1,3 +1,4 @@
+import { byText } from "./order.ts";
 /** Which types contradict each other, and which names are the same in another spelling. */
 
 /** `customer_id` and `customerId` are the same name, but `p99_9` isn't `p999`. */
@@ -9,7 +10,7 @@ const FORMATS = ["date", "date-time", "time", "duration", "uuid", "ipv4", "ipv6"
 const TYPES = ["string", "integer", "number", "boolean", "object", "array", ...FORMATS];
 /** Without a format that can't contradict another one. */
 const plainType = (type: string) => (type.startsWith("string (") && !FORMATS.includes(type) ? "string" : type);
-export const plainTypes = (types: readonly string[] = []): string[] => [...new Set(types.map(plainType))].sort();
+export const plainTypes = (types: readonly string[] = []): string[] => [...new Set(types.map(plainType))].sort(byText);
 /** Of types as `plainTypes` has them. */
 export const bitsOf = (types: readonly string[]): number => types.reduce((all, type) => all | (1 << TYPES.indexOf(type)), 0);
 const [STRING, TEXTS, NUMBERS] = [bitsOf(["string"]), bitsOf(["string", ...FORMATS]), bitsOf(["integer", "number"])];
