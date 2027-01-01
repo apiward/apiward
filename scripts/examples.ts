@@ -2,10 +2,10 @@
  * The examples: a folder each in examples/, whose README.md has commands and what they print.
  * `npm run examples` writes what they print now, and a test compares it.
  */
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, relative, sep } from "node:path";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
@@ -16,13 +16,12 @@ const MAIN = join(ROOT, "packages/cli/src/main.ts");
 export const exampleNames = (): string[] => readdirSync(EXAMPLES, { withFileTypes: true }).filter((d) => d.isDirectory() && existsSync(join(EXAMPLES, d.name, "README.md"))).map((d) => d.name).sort();
 export const readmeOf = (name: string): string => readFileSync(join(EXAMPLES, name, "README.md"), "utf8").replace(/\r\n/g, "\n");
 
-/** Its files without the README, with `/` in their paths. */
-export const filesOf = (name: string): string[] =>
-  readdirSync(join(EXAMPLES, name), { recursive: true, withFileTypes: true })
-    .filter((d) => d.isFile())
-    .map((d) => relative(join(EXAMPLES, name), join(d.parentPath, d.name)).split(sep).join("/"))
-    .filter((f) => f !== "README.md")
-    .sort();
+/** Its files without the README, with `/` in their paths. Only those in git: who tries the commands here leaves others. */
+export function filesOf(name: string): string[] {
+  const files = execFileSync("git", ["ls-files", "-z"], { cwd: join(EXAMPLES, name), encoding: "utf8" }).split("\0").filter((f) => f !== "" && f !== "README.md").sort();
+  if (files.length === 0) throw new Error(`examples/${name}: add its files to git first`);
+  return files;
+}
 
 /** Its page on the website, next to the guides. */
 export const fileOfExample = (name: string): string => `example-${name}.html`;
@@ -40,7 +39,7 @@ export const examplesOf = (command: string): Map<string, string> =>
 export function printed(name: string): string {
   const copy = mkdtempSync(join(tmpdir(), "apiward-example-"));
   try {
-    cpSync(join(EXAMPLES, name), copy, { recursive: true });
+    for (const file of filesOf(name)) cpSync(join(EXAMPLES, name, file), join(copy, file));
     return readmeOf(name).replace(BLOCK, (_, command: string) => {
       if (/["'\\$|&;<>]/.test(command)) throw new Error(`examples/${name}: a command here can only have words: ${command}`);
       const { status, stdout, stderr } = spawnSync(process.execPath, [MAIN, ...command.split(" ").filter((w) => w !== "")], { cwd: copy, encoding: "utf8", input: "", env: { ...process.env, NO_COLOR: "1" } });

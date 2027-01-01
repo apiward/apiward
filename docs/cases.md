@@ -122,7 +122,7 @@ cancelOrder/path/not-found: 204, expected 404
 
 The mock has whatever it is asked for, so only the cases with an ID that doesn't exist get another status.
 
-The exit code of `apiward cases` is 0 if there are cases, and 3 if a file or the configuration is wrong. Whether the API passes is for your script to say, as above, or for [`apiward verify`](verify.md).
+The exit code of `apiward cases` is 0, also for an API that has no cases, such as one in GraphQL, and 3 if a file or the configuration is wrong. What there is no case for is in the output. Whether the API passes is for your script to say, as above, or for [`apiward verify`](verify.md).
 
 ## What it can't do
 
