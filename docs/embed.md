@@ -218,6 +218,7 @@ renderDocs(document.getElementById("docs"), {
 - Who reads an operation and chooses another version stays on that operation. If it isn't there, the overview opens. A version in the path, such as `/v1/pets`, doesn't matter.
 - [Your own pages](#your-own-pages) are the same for all of them.
 - `api` is the name of the one that is shown. Set it to open another one.
+- `meanings` of an entry explains names that its description doesn't, such as `meanings: [["property", "customerID", "Who buys"]]`. The places are `property`, `query`, `path`, `form`, `header` and `cookie`. [`apiward mock --docs`](mock.md#see-it-in-a-browser) fills it from your [data dictionary](dictionary.md).
 
 For links that name the version too, use this script in [a page of its own](#a-page-of-its-own):
 

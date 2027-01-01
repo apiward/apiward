@@ -24,6 +24,39 @@ const of = (schema: object, schemas: object = {}, openapi = "3.1.0") => docs({ o
 const shown = async (...args: Parameters<typeof of>) => (await of(...args)).operation(0)?.responses[0]?.media[0]?.schema;
 
 describe("documentation of an API", () => {
+  it("says what names mean by the data dictionary, where the API doesn't", async () => {
+    const item = { properties: { limit: { type: "integer" }, own: { type: "string", description: "Mine" }, other: { type: "string" } } };
+    const schema = { ...item, properties: { ...item.properties, list: { type: "array", items: item }, named: { $ref: "#/components/schemas/Named" }, again: { $ref: "#/components/schemas/Plain" }, limits: { $ref: "#/components/schemas/Plain" } } };
+    const parameters = [{ name: "limit", in: "query", schema: { type: "integer" } }, { name: "own", in: "query", description: "Mine" }, { name: "X-Trace", in: "header", schema: { type: "string" } }, { name: "limit", in: "cookie" }];
+    const response = { description: "OK", headers: { "x-trace": { schema: { type: "string" } } }, content: { "application/json": { schema } } };
+    const spec = { openapi: "3.1.0", info, paths: { "/a": { get: { parameters, responses: { 200: response } } } }, components: { schemas: { Named: { type: "string", description: "Named" }, Plain: { type: "string" } } } };
+    const uri = "file:///api.json";
+    const graph = await openapiPack.assemble(uri, new MemoryHost({ [uri]: JSON.stringify(spec) }));
+    const o = openapiPack.docs?.(graph, "3.1.0", [["property", "limit", "P"], ["query", "limit", "Q"], ["property", "own", "no"], ["query", "own", "no"], ["header", "x-trace", "T"], ["property", "named", "no"], ["property", "limits", "L"]]).operation(0);
+    assert.deepEqual(o?.parameters.map((p) => p.about), ["Q", "Mine", "T", undefined]);
+    assert.equal(o?.responses[0]?.headers[0]?.about, "T");
+    const inBody = o?.responses[0]?.media[0]?.schema?.properties;
+    // The same schema below another name doesn't get the meaning too
+    assert.deepEqual(inBody?.map((p) => [p.name, p.schema.about]), [["limit", "P"], ["own", "Mine"], ["other", undefined], ["list", undefined], ["named", "Named"], ["again", undefined], ["limits", "L"]]);
+    assert.equal(inBody?.[3]?.schema.properties?.[0]?.schema.about, "P");
+  });
+
+  it("has meanings before titles, for empty descriptions, and in very large schemas", async () => {
+    const uri = "file:///api.json";
+    const about = async (limit: object, parameter: object, more = 0) => {
+      const properties = { limit, ...Object.fromEntries(Array.from({ length: more }, (_, i) => [`p${i}`, { type: "string" }])) };
+      const get = { parameters: [{ name: "limit", in: "query", ...parameter }], responses: { 200: { description: "OK", content: { "application/json": { schema: { properties } } } } } };
+      const graph = await openapiPack.assemble(uri, new MemoryHost({ [uri]: JSON.stringify({ openapi: "3.1.0", info, paths: { "/a": { get } } }) }));
+      const o = openapiPack.docs?.(graph, "3.1.0", [["property", "limit", "P"], ["query", "limit", "Q"]]).operation(0);
+      return [o?.responses[0]?.media[0]?.schema?.properties?.[0]?.schema.about, o?.parameters[0]?.about];
+    };
+    assert.deepEqual(await about({ title: "Limit" }, { schema: { title: "Limit" } }), ["P", "Q"]);
+    assert.deepEqual(await about({ description: " " }, { description: "", schema: {} }), ["P", "Q"]);
+    assert.deepEqual(await about({ title: "Limit", description: "Mine" }, { description: "", schema: { title: "Limit", description: "Mine" } }), ["Mine", "Mine"]);
+    assert.deepEqual(await about({ type: "integer" }, {}, 2000), ["P", "Q"]);
+    assert.deepEqual(await about({ description: "Opens with it" }, {}, 2000), [undefined, "Q"]);
+  });
+
   it("shows what only counts in some cases, and where a $dynamicRef leads", async () => {
     const a = { properties: { a: { type: "string" } } };
     const some = await shown({ type: "object", if: a, then: a, else: a, dependentSchemas: { card: a } });

@@ -284,7 +284,7 @@ try {
   const picker = `${root}.querySelector('.apis')`;
   expect((await evaluate(`[...${picker}.options].map(o => o.value).join()`)) === "versions/coffee-shop/v2/openapi,versions/coffee-shop/v1/openapi,gone", "lists the versions", await evaluate(`[...${picker}.options].map(o => o.value).join()`));
   expect((await evaluate("performance.getEntriesByType('resource').filter(r => /v1|gone/.test(r.name)).length")) === 0, "loads only the version that is shown");
-  await evaluate("window.opened = []; addEventListener('apiward-operation', (e) => opened.push([e.detail.api, e.detail.operation, e.detail.page].join('|'))); (d => { d.apis = [{ src: '/versions/coffee-shop/v2/openapi.yaml', name: 'v2' }, { src: '/versions/coffee-shop/v1/openapi.yaml', name: 'v1' }, { src: '/gone.yaml', name: 'v0' }, { spec: { openapi: '3.1.0', info: { title: 'Next', version: '3' }, paths: {} }, name: 'v3' }]; })(document.querySelector('apiward-docs'))");
+  await evaluate("window.opened = []; addEventListener('apiward-operation', (e) => opened.push([e.detail.api, e.detail.operation, e.detail.page].join('|'))); (d => { d.apis = [{ src: '/versions/coffee-shop/v2/openapi.yaml', name: 'v2' }, { src: '/versions/coffee-shop/v1/openapi.yaml', name: 'v1' }, { src: '/gone.yaml', name: 'v0' }, { spec: { openapi: '3.1.0', info: { title: 'Next', version: '3' }, paths: { '/a': { get: { parameters: [{ name: 'limit', in: 'query' }], responses: {} } } } }, name: 'v3', meanings: [['query', 'limit', 'The most on a page']] }]; })(document.querySelector('apiward-docs'))");
   await waitFor(`${picker}.value === 'v2'`, "names of its own");
   // It shows its whole name if the list is wide enough for it, whatever the title is
   const whole = `(s => { const c = document.createElement('canvas').getContext('2d'); const css = getComputedStyle(s); c.font = css.font; return s.getBoundingClientRect().width - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight) - 2 - c.measureText(s.value).width; })(${picker})`;
@@ -309,6 +309,8 @@ try {
   await waitFor(`${root}.querySelector('[role=alert]')?.textContent.includes('404') && !${picker}.hidden && ${picker}.value === 'v0'`, "why a version isn't there");
   await choose("v3");
   await waitFor(`${heading} === 'Next'`, "a version that is given as an object");
+  await evaluate(`${root}.querySelector('[data-operation="GET /a"]').click()`);
+  await waitFor(`${root}.querySelector('.article').textContent.includes('The most on a page')`, "what a name means, from the page");
   await evaluate("document.querySelector('apiward-docs').page = '/own/start.md'");
   await waitFor(`${heading} === 'Getting started'`, "a page of the team");
   await evaluate("(d => { d.api = 'v1'; })(document.querySelector('apiward-docs'))");

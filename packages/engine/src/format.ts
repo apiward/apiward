@@ -3,7 +3,7 @@ import type { AccessVisitor, ApiAccess } from "./access.ts";
 import type { ApiNames } from "./api-names.ts";
 import type { Fix } from "./fix.ts";
 import type { Host } from "./host.ts";
-import type { ApiDocs } from "./docs.ts";
+import type { ApiDocs, Meaning } from "./docs.ts";
 import type { ApiTools } from "./tools.ts";
 import type { ApiReferences } from "./trace.ts";
 import type { ApiTraffic, TrafficOptions, TrafficRule } from "./traffic.ts";
@@ -185,8 +185,8 @@ export interface FormatPack {
   traffic?(graph: ApiGraph, version: string, options?: TrafficOptions): ApiTraffic;
   /** The rules that `traffic` can break. */
   readonly trafficRules?: readonly TrafficRule[];
-  /** What readers of the API want to know (ADR 0010). */
-  docs?(graph: ApiGraph, version: string): ApiDocs;
+  /** What readers of the API want to know (ADR 0010). Names that the API doesn't describe have their meaning instead. */
+  docs?(graph: ApiGraph, version: string, meanings?: readonly Meaning[]): ApiDocs;
   /** How large the API is as tools of an AI agent; undefined if that takes too long to find out. */
   tools?(graph: ApiGraph, version: string): ApiTools | undefined;
   /**

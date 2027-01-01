@@ -63,6 +63,21 @@ describe("--docs", { concurrency: 3 }, () => {
     assert.equal((await m.get("/one/v1/n")).status, 200);
   });
 
+  it("has the meanings of the data dictionary, only for names that an API has", async () => {
+    const files = { ".apiward.yaml": "extends: []\ndictionary: { file: d.yaml }\napis:\n  one: { entry: a.yaml }\n  two: { entry: b.yaml }\n", "a.yaml": spec("A", "/v1", '"200": { description: OK, content: { application/json: { schema: { type: object, properties: { customerID: { type: string } } } } } }'), "b.yaml": spec("B", "/v1") };
+    const dictionary = "terms:\n  customerID: { means: Who buys }\n  secretPlan: { means: Not out yet }\n";
+    const m = await start(["mock", "--docs"], { ...files, "d.yaml": dictionary });
+    assert.deepEqual(((await m.apis()) as { meanings?: unknown }[]).map((a) => a.meanings), [[["property", "customerID", "Who buys"]], undefined]);
+    const file = await start(["mock", "a.yaml", "--docs"], { ...files, "d.yaml": dictionary });
+    assert.deepEqual(((await file.apis()) as { meanings?: unknown }[]).map((a) => a.meanings), [[["property", "customerID", "Who buys"]]], "a file of the project");
+    const broken = await start(["mock", "a.yaml", "--docs"], { ...files, ".apiward.yaml": "apis: 1\n" });
+    assert.match(broken.output(), /\.apiward\.yaml has a mistake, so the documentation has no meanings/);
+    // With a mistake there, the mock still works
+    const wrong = await start(["mock", "--docs"], { ...files, "d.yaml": "terms: 1\n" });
+    assert.match(wrong.output(), /d\.yaml has a mistake, so the documentation has no meanings from it; apiward check shows why/);
+    assert.deepEqual(((await wrong.apis()) as { meanings?: unknown }[]).map((a) => a.meanings), [undefined, undefined]);
+  });
+
   it("has the files of references that leave the folder and come back, without the names of other folders", async () => {
     for (const ref of ["../specs/ok.json", "..\\/specs\\/ok.json", "../../work/specs/ok.json", "../sp\\u0065cs/ok.json"]) {
       const m = await start(["mock", "work/specs/api.json", "--docs"], {

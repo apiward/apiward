@@ -1,14 +1,14 @@
 /** What an OpenAPI description tells the readers of an API (ADR 0010). */
-import { ApiTooLarge, type ApiDocs, type ApiGraph, type DocsEntry, type DocsGroup, type DocsMedia, type DocsOperation, type DocsOverview, type DocsParameter } from "@apiward/engine";
+import { ApiTooLarge, type ApiDocs, type ApiGraph, type DocsEntry, type DocsGroup, type DocsMedia, type DocsOperation, type DocsOverview, type DocsParameter, type Meaning } from "@apiward/engine";
 import { fewPathsIn } from "../mock/index.ts";
 import { flag, isObj, Places, serverUrl, step, text, written, type Place } from "../mock/place.ts";
 import { RequestCheck, strings } from "../mock/request.ts";
 import { requirementsOf, schemeOf } from "../mock/security.ts";
-import type { Family } from "../types.ts";
-import { SchemaDocs } from "./schema.ts";
+import { placeOf, type Family } from "../types.ts";
+import { isText, SchemaDocs } from "./schema.ts";
 
-export function docsOpenApi(graph: ApiGraph, family: Family, version: string): ApiDocs {
-  return new Docs(new Places(graph, family), family, version);
+export function docsOpenApi(graph: ApiGraph, family: Family, version: string, meanings: readonly Meaning[] = []): ApiDocs {
+  return new Docs(new Places(graph, family), family, version, meanings);
 }
 
 interface Found {
@@ -20,6 +20,9 @@ interface Found {
 /** Places of operations in all groups together. */
 const MOST_LISTED = 2_000_000;
 
+/** The case of a header doesn't matter. */
+const meaningKey = (place: string | undefined, name: string) => `${place} ${place === "header" ? name.toLowerCase() : name}`;
+
 class Docs implements ApiDocs {
   private readonly places: Places;
   private readonly family: Family;
@@ -28,12 +31,14 @@ class Docs implements ApiDocs {
   private readonly found: readonly Found[];
   private readonly groups: readonly DocsGroup[];
   private readonly maps: readonly ("paths" | "webhooks")[];
+  private readonly meanings: ReadonlyMap<string, string>;
 
-  constructor(places: Places, family: Family, version: string) {
+  constructor(places: Places, family: Family, version: string, meanings: readonly Meaning[]) {
     this.places = places;
     this.family = family;
     this.version = version;
-    this.schemas = new SchemaDocs(places, family === "2.0" || family === "3.0");
+    this.meanings = new Map(meanings.map(([place, name, means]) => [meaningKey(place, name), means]));
+    this.schemas = new SchemaDocs(places, family === "2.0" || family === "3.0", new Map(meanings.flatMap(([place, name, means]) => (place === "property" ? [[name, means]] : []))));
     const found = ({ path, items, operations }: ReturnType<typeof fewPathsIn>[number], webhook: boolean): Found[] =>
       operations.map(([method, place]) => ({ entry: { method, path, ...optional("title", text(place, "summary")), deprecated: flag(place, "deprecated"), webhook }, items, place }));
     this.maps = family === "2.0" || family === "3.0" ? ["paths"] : ["paths", "webhooks"];
@@ -195,8 +200,9 @@ class Docs implements ApiDocs {
     // In Swagger 2.0, a parameter or header is its own schema, and its description isn't told twice
     const content = this.places.entries(place, "content")[0]?.[1];
     const schema = step(place, "schema") ?? (content && step(content, "schema")) ?? (this.family === "2.0" ? place : undefined);
-    const { about: _, ...shown } = schema === undefined ? { type: "any", facts: [], about: undefined } : this.schemas.show(schema);
-    const about = text(place, "description") ?? _;
+    const { about: inSchema, ...shown } = schema === undefined ? { type: "any", facts: [], about: undefined } : this.schemas.show(schema);
+    const own = text(place, "description");
+    const about = (isText(own) ? own : undefined) ?? (schema && this.schemas.description(schema)) ?? this.meanings.get(meaningKey(placeOf(where), name)) ?? inSchema;
     const example = isObj(place.value) && place.value["example"] !== undefined ? { example: plain(place.value["example"]) } : {};
     return { name, in: where, required: flag(place, "required") || where === "path", deprecated: flag(place, "deprecated"), ...optional("about", about), schema: { ...shown, ...example } };
   }

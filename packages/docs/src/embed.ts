@@ -1,5 +1,5 @@
 /** `<apiward-docs>`: the documentation as a part of any page. Importing this defines the element. */
-import { HostError, type Host } from "@apiward/engine";
+import { HostError, type Host, type Meaning } from "@apiward/engine";
 import { reading } from "@apiward/format-openapi/reading";
 import { namesFor } from "./apis.ts";
 import { COLLECTIONS } from "./collection.ts";
@@ -40,6 +40,7 @@ interface Description {
   readonly spec?: string | object | undefined;
   readonly server?: string | null;
   readonly mock?: string | null;
+  readonly meanings?: readonly Meaning[];
 }
 
 export class ApiwardDocs extends Base implements ApiwardDocsElement {
@@ -271,7 +272,7 @@ export class ApiwardDocs extends Base implements ApiwardDocsElement {
       if (turn !== this.turn) return;
       const mistake = graph.diagnostics.find((d) => (d.severity ?? "error") === "error");
       if (mistake !== undefined || reading.version(graph) === undefined) throw new Error(mistake?.message ?? "This is not a Swagger 2.0 or OpenAPI 3 description.");
-      const session = openSession([{ id: "api", pack: reading, graph }], (uri) => uri);
+      const session = openSession([{ id: "api", pack: reading, graph, ...(chosen?.meanings !== undefined ? { meanings: chosen.meanings } : {}) }], (uri) => uri);
       const problem = session.apis[0]?.problem;
       if (problem !== undefined) throw new Error(problem);
       view = this.fresh(root, session, pages, this.remote);

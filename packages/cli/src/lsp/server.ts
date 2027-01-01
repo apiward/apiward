@@ -1,7 +1,7 @@
 import { basename, dirname } from "node:path";
 import type { Readable, Writable } from "node:stream";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { guide, at, check, decodePointer, describeExpired, describeUses, editFor, fixesFor, getEntry, HostError, isString, loadDictionary, meaningOf, positionAt,  type ApiConfig, type ApiGraph, type ApiSpec, type Change, type CheckOptions, type Dictionary, type Document, type FormatPack, type Host, type Issue, type Node, type Place, type Position, type ProjectConfig, type RuleMeta, type Target } from "@apiward/engine";
+import { guide, at, check, decodePointer, describeExpired, describeUses, editFor, fixesFor, getEntry, HostError, isString, loadDictionary, meaningsIn, positionAt, type ApiConfig, type ApiGraph, type ApiSpec, type Change, type CheckOptions, type Dictionary, type Document, type FormatPack, type Host, type Issue, type Node, type Place, type Position, type ProjectConfig, type RuleMeta, type Target } from "@apiward/engine";
 import { definitionAt, linkAt, linksOf, namedAt, nameOf, offsetAt, openapiPack, pathAt, refAt, usesOf, type Link } from "@apiward/format-openapi";
 import { ConfigProblem, findConfig, readConfig, type ProjectRun } from "../project.ts";
 import { builtInRules, host as disk, notesOf, packs, prepare, today, VERSION, withProjectRules, type View } from "../runner.ts";
@@ -573,7 +573,7 @@ export class Server {
     // Other files can have properties too, and the dictionary isn't for them
     if (unit === undefined || uri === undefined || ![...unit.apis.values()].some(({ reads }) => reads.has(doc.uri))) return null;
     const dictionary = await this.dictionaryIn(uri);
-    const found = dictionary && meaningOf(dictionary, named.name, named.in);
+    const found = dictionary && meaningsIn(dictionary)(named.name, named.in);
     if (found === undefined) return null;
     const title = found.name === named.name ? `**${escapeMarkdown(named.name)}**` : `${escapeMarkdown(named.name)} is called **${escapeMarkdown(found.name)}**`;
     const means = found.means?.trim() ?? "";

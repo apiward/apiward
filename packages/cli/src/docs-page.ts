@@ -1,7 +1,7 @@
 /** `--docs`: a page of a service that shows its APIs, with a form that calls them. */
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { HostError } from "@apiward/engine";
+import { HostError, type Meaning } from "@apiward/engine";
 import type { LoadedApi } from "./mock/load.ts";
 
 export interface PageApi {
@@ -11,6 +11,8 @@ export interface PageApi {
   /** Where "Try it" sends requests: a mock of ours, or the API itself. */
   readonly mock?: string;
   readonly server?: string;
+  /** By the data dictionary, for names that the API has. */
+  readonly meanings?: readonly Meaning[];
 }
 
 export interface PageFile {

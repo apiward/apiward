@@ -62,7 +62,7 @@ let links: Promise<ReturnType<typeof linksIn>> | undefined;
 
 function loadedNow(): Promise<SessionApi[]> {
   if (latest === undefined || latestInput === undefined) throw new Error("Nothing was checked yet");
-  return (loaded ??= loadApis(latestInput, latest.apis, packs, latest.fetched));
+  return (loaded ??= loadApis(latestInput, latest, packs));
 }
 function sessionNow(): Promise<Session> {
   return (session ??= loadedNow().then((apis) => openSession(apis, pathOf)));

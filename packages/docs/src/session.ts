@@ -1,7 +1,7 @@
 /** The documentation and the mocks of loaded descriptions. No server: each request is answered here. */
 import { collectionOf, type CollectionFile, type CollectionKind } from "./collection.ts";
 import { Finder, type DocsFound } from "./find.ts";
-import { ApiTooLarge, at, decodePointer, markOf, positionAt, type ApiDocs, type ApiGraph, type ApiMock, type DocsFrom, type DocsOverview, type FormatPack, type MockAnswer, type MockBody, type MockField, type MockForm, type MockPart, type MockRequest } from "@apiward/engine";
+import { ApiTooLarge, at, decodePointer, markOf, positionAt, type ApiDocs, type ApiGraph, type ApiMock, type DocsFrom, type DocsOverview, type FormatPack, type Meaning, type MockAnswer, type MockBody, type MockField, type MockForm, type MockPart, type MockRequest } from "@apiward/engine";
 
 export interface MockedApi {
   readonly id: string;
@@ -60,6 +60,8 @@ export interface SessionApi {
   readonly id: string;
   readonly pack: Pick<FormatPack, "version" | "supports" | "misspelledVersion" | "mock" | "docs">;
   readonly graph: ApiGraph;
+  /** By the data dictionary of the project. */
+  readonly meanings?: readonly Meaning[];
 }
 
 export interface Session {
@@ -103,7 +105,7 @@ export function openSession(apis: readonly SessionApi[], pathOf: (uri: string) =
   const makers = new Map<string, () => ApiDocs>();
   const made = new Map<string, ApiDocs>();
   const out: MockedApi[] = [];
-  for (const { id, pack, graph } of apis) {
+  for (const { id, pack, graph, meanings } of apis) {
     if (pack.mock === undefined) continue;
     const no = (problem: string) => out.push({ id, problem, base: "", operations: [] });
     const version = pack.version(graph);
@@ -120,7 +122,7 @@ export function openSession(apis: readonly SessionApi[], pathOf: (uri: string) =
       }
       mocks.set(id, mock);
       graphs.set(id, graph);
-      if (pack.docs !== undefined) makers.set(id, () => (pack.docs as NonNullable<FormatPack["docs"]>)(graph, version));
+      if (pack.docs !== undefined) makers.set(id, () => (pack.docs as NonNullable<FormatPack["docs"]>)(graph, version, meanings));
       out.push({ id, base: mock.bases[0] ?? "", operations: mock.operations.map(({ method, path, about }) => ({ method, path, ...(about !== undefined ? { about } : {}) })) });
     }
   }
