@@ -1,0 +1,14 @@
+extends: []
+apis:
+  books: { entry: openapi.yaml }
+rules:
+  shop/get-has-summary:
+    message: Every GET needs a summary
+    severity: error
+    given: { type: Operation, method: get }
+    then: { field: summary, function: truthy }
+    tests:
+      pass: [fixtures/good.yaml]
+      fail:
+        - file: fixtures/bad.yaml
+          expect: [{ pointer: /paths/~1books/get }]

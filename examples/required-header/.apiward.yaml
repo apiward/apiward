@@ -1,0 +1,11 @@
+extends: []
+apis:
+  shop: { entry: openapi.yaml }
+access:
+  health: { paths: [/health], needs: nothing }
+  rest: { needs: credentials }
+require:
+  tracing:
+    except: { paths: [/health] }
+    header: [X-Request-Id]
+    message: Support can't follow a request without it

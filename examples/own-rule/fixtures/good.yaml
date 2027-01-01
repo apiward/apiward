@@ -1,0 +1,7 @@
+openapi: 3.1.0
+info: { title: Books, version: 1.0.0 }
+paths:
+  /books:
+    get:
+      summary: List the books
+      responses: { "200": { description: The books } }
