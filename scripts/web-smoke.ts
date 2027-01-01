@@ -29,12 +29,14 @@ const { server, origin: here } = await serve((path) => (broken && path.endsWith(
 const site = (arg("--url") ?? here).replace(/\/$/, "");
 const origin = `${site}/playground`;
 const { page: s, evaluate, callWith, errors, close } = await openChrome(arg("--chrome"));
+/** Where the page is, and what it has loaded: says whether files are missing when it waits for something that never comes. */
+const LOADED = `(() => { const all = performance.getEntriesByType('resource'); return [location.pathname + location.search, document.readyState, document.visibilityState, all.length + ' files', ...all.slice(-3).map((r) => r.name.replace(location.origin, '') + ' ' + r.responseStatus + ' ' + Math.round(r.responseEnd) + ' ms')].join(', '); })()`;
 const waitFor = async (expression: string, what: string, ms = 20_000) => {
   const end = Date.now() + ms;
   for (;;) {
     const r = await s<{ result: { value: unknown }; exceptionDetails?: unknown }>("Runtime.evaluate", { expression, returnByValue: true }).catch(notYet);
     if (r.exceptionDetails === undefined && Boolean(r.result.value)) return;
-    if (Date.now() > end) throw new Error(`timed out waiting for ${what}; status: ${await evaluate<string>("document.getElementById('status')?.textContent ?? ''")}; errors: ${errors.join(" | ")}`);
+    if (Date.now() > end) throw new Error(`timed out waiting for ${what}; status: ${await evaluate<string>("document.getElementById('status')?.textContent ?? ''")}; page: ${await evaluate<string>(LOADED)}; errors: ${errors.join(" | ")}`);
     await new Promise((r) => setTimeout(r, 100));
   }
 };

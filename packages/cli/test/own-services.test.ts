@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { describe, it } from "node:test";
-import { check, loadConfig, MemoryHost, parseWaivers } from "@apiward/engine";
+import { check, dictionaryRule, loadConfig, loadDictionary, MemoryHost, parseWaivers } from "@apiward/engine";
 import { openapiPack } from "@apiward/format-openapi";
 import { describeUploads } from "../src/mock/description.ts";
 import { describeSessions } from "../src/mock/sessions.ts";
@@ -41,10 +41,25 @@ for (const [service, forms] of Object.entries(SERVICES)) {
 }
 
 describe("the names of our own services", () => {
+  const read = (name: string) => readFileSync(new URL(`../../../contracts/${name}`, import.meta.url), "utf8");
+  const { config } = loadConfig(read(".apiward.yaml"), "mem:///.apiward.yaml");
+  assert.ok(config !== undefined);
+
+  it("are in our data dictionary with a meaning, each of them, and no others", async () => {
+    const loaded = loadDictionary(read("dictionary.yaml"), "mem:///dictionary.yaml");
+    assert.ok(config.dictionary === "mem:///dictionary.yaml" && loaded.dictionary !== undefined, JSON.stringify(loaded.errors));
+    assert.doesNotMatch(read("dictionary.yaml"), /means: ""/);
+    const used = new Set<string>();
+    for (const [service, forms] of Object.entries(SERVICES)) for (const [form, doc] of Object.entries(forms)) {
+      const host = new MemoryHost({ "mem:///openapi.json": JSON.stringify(doc) });
+      const { issues } = await check([{ id: "a", entry: "mem:///openapi.json" }], { host, packs: [openapiPack], rules: [dictionaryRule(loaded.dictionary, openapiPack.names, config.mayDiffer)] });
+      assert.deepEqual(issues.map((i) => i.message), [], `${service} ${form}: npm run apiward -- dictionary write --config contracts adds new names`);
+      for (const { name } of openapiPack.names!(await openapiPack.assemble("mem:///openapi.json", host), "3.1.0").names) used.add(name);
+    }
+    assert.deepEqual([...loaded.dictionary.terms.keys()].filter((name) => !used.has(name)), []);
+  });
+
   it("mean the same in each of them, or the config says why not", async () => {
-    const text = readFileSync(new URL("../../../contracts/.apiward.yaml", import.meta.url), "utf8");
-    const { config } = loadConfig(text, "mem:///.apiward.yaml");
-    assert.ok(config !== undefined);
     const docs = Object.entries(SERVICES).map(([id, forms]) => ({ id, entry: `mem:///${id.replaceAll(/\W/g, "")}.json`, doc: Object.values(forms).at(-1) }));
     const report = await readNames(docs, [openapiPack], new MemoryHost(Object.fromEntries(docs.map((d) => [d.entry, JSON.stringify(d.doc)]))), config);
     assert.deepEqual([report.differences.filter((d) => d.reason === undefined), report.unused, report.apis.map((a) => a.note)], [[], [], docs.map(() => undefined)]);

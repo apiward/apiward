@@ -5,6 +5,7 @@ access:
   local: { apis: [sessions], needs: nothing } # for tests on the same computer
   rest: { needs: [{ token: [] }] }
 dictionary:
+  file: dictionary.yaml # every name has to be there; npm run contracts doesn't change it
   mayDiffer:
     status: '"ok" says that a service is up, and in a problem it is the HTTP status, as RFC 9457 has it'
     version: that of Apiward or an API is a text, and that of the form of a report is the number 1
