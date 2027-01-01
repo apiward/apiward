@@ -722,8 +722,8 @@ export class DocsView {
     const url = o.link && safeLink(o.link.url);
     return [
       h("h1", { tabindex: "-1" }, o.title ?? o.path),
-      h("div", { class: "address" }, h("span", { class: `verb ${/^[A-Z]+$/.test(o.method) ? o.method : ""}` }, o.method), h("code", {}, o.path), o.deprecated && h("span", { class: "badge b-warn" }, "deprecated"), this.toText("Open in editor", "Show where this operation is written", "btn small", index)),
-      this.allFields(),
+      h("div", { class: "address" }, h("span", { class: `verb ${/^[A-Z]+$/.test(o.method) ? o.method : ""}` }, o.method), h("code", {}, o.path), o.deprecated && h("span", { class: "badge b-warn" }, "deprecated")),
+      this.allFields(index),
       ...(o.webhook ? [h("p", { class: "small muted" }, "The API sends this request to you.")] : []),
       ...(o.lost !== undefined ? [h("p", { class: "problem err" }, `Something is missing here, as a $ref can't be followed: ${listOf(o.lost)}.`)] : []),
       ...(o.about !== undefined ? [markdown(o.about)] : []),
@@ -739,7 +739,7 @@ export class DocsView {
   }
 
   /** Opens everything inside of fields, level by level: schemas can lead to themselves. */
-  private allFields(): HTMLElement {
+  private allFields(index: number): HTMLElement {
     const open = h("button", { class: "btn small", type: "button", "data-fields": "open" }, "Open all fields");
     const close = h("button", { class: "btn small", type: "button", "data-fields": "close" }, "Close all fields");
     const said = h("span", { class: "muted small", role: "status" });
@@ -773,7 +773,7 @@ export class DocsView {
     });
     // What there is to open is known when the page is there
     queueMicrotask(() => this.sayFields());
-    return h("div", { class: "all" }, open, close, said);
+    return h("div", { class: "all" }, open, close, this.toText("Open in editor", "Show where this operation is written", "btn small", index), said);
   }
 
   /** Shows the buttons that can do something, after other fields came. */

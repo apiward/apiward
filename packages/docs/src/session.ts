@@ -72,7 +72,7 @@ export interface Session {
   at(path: string, line: number): { readonly api: string; readonly operation: string } | undefined;
   form(api: string, operation: number): MockForm | undefined;
   /** Where an operation or a definition is written, for an editor. */
-  lineOf(api: string, what: number | DocsFrom): { readonly path: string; readonly line: number } | undefined;
+  lineOf(api: string, what: number | DocsFrom): { readonly path: string; readonly line: number; readonly column: number } | undefined;
   /** Text inside the operations. */
   find(api: string, text: string): Promise<DocsFound>;
   /** The operations as a file for another tool. */
@@ -172,7 +172,9 @@ export function openSession(apis: readonly SessionApi[], pathOf: (uri: string) =
     lineOf(api, what) {
       const place = typeof what === "number" ? docsOf(api)?.writtenAt(what)[0] : what;
       const doc = place && graphs.get(api)?.documents.get(place.uri);
-      return doc && { path: pathOf(doc.uri), line: markOf(doc, place.pointer).start.line };
+      if (place === undefined || doc === undefined) return undefined;
+      const { line, column } = markOf(doc, place.pointer).start;
+      return { path: pathOf(doc.uri), line, column };
     },
     async find(api, text) {
       const docs = docsOf(api);

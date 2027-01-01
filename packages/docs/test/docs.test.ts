@@ -127,6 +127,14 @@ components: {}
   assert.equal(session.at("other.yaml", 1), undefined);
 });
 
+it("says where operations and definitions are written, also in one line", async () => {
+  const text = JSON.stringify({ openapi: "3.1.0", info: { title: "A", version: "1" }, paths: { "/a": { get: { responses: {} } } }, components: { schemas: { Pet: {} } } });
+  const session = openSession([{ id: "a", pack: openapiPack, graph: await openapiPack.assemble("mem:///a.json", new MemoryHost({ "mem:///a.json": text })) }], (uri) => uri.slice(7));
+  const pet = { name: "Pet", uri: "mem:///a.json", pointer: ["components", "schemas", "Pet"] };
+  assert.deepEqual([session.lineOf("a", 0), session.lineOf("a", pet)], ['"get"', '"Pet"'].map((key) => ({ path: "a.json", line: 1, column: text.indexOf(key) + 1 })));
+  assert.deepEqual([session.lineOf("b", 0), session.lineOf("a", 5), session.lineOf("a", { ...pet, uri: "mem:///b.json" })], [undefined, undefined, undefined]);
+});
+
 it("the file for other pages can be a part of HTML", () => {
   const data = { "</script>": ["<!--", "\u2028\u2029", "\"'\\"] };
   assert.doesNotMatch(literal(data), /[<>\u2028\u2029]/);
