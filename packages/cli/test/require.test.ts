@@ -193,6 +193,72 @@ describe("what every operation needs", () => {
     assert.deepEqual((await issues("  o: { except: { paths: [/a] }, field: [x-owner] }\n", shop)).map((i) => i.location.pointer), ["/paths/~1b"]);
   });
 
+  it("is for webhooks and callbacks if the entry says so", async () => {
+    const paid = { "{$request.body#/url}": { post: { callbacks: { inner: { "https://x.example": { put: { responses } } } }, responses } }, "x-note": { post: {} } };
+    const shop = {
+      ...api({
+        "/orders": { post: { callbacks: { paid: { $ref: "#/components/callbacks/Paid" } }, responses } },
+        "/refunds": { post: { callbacks: { refunded: { $ref: "#/components/callbacks/Paid" }, lost: { $ref: "https://other.example/c.json" } }, responses } },
+      }, { callbacks: { Paid: paid } }),
+      webhooks: { orderShipped: { post: { parameters: [header("X-Signature")], responses } }, orderLost: { post: { responses } } },
+    };
+    const needs = (more: string) => found(`  signed: { ${more}header: [X-Signature] }\n`, shop);
+    const says = (who: string) => `error ${who} needs the header X-Signature, as require.signed says`;
+    assert.deepEqual(await needs(""), [says("POST /orders"), says("POST /refunds")]);
+    assert.deepEqual(await needs("in: [webhooks], "), [says("POST webhook orderLost")]);
+    assert.deepEqual(await needs("in: [webhooks], except: { paths: [/orderLost] }, "), []);
+    // Once, also if several operations have it
+    const unread = "error require can't be checked everywhere: the $ref of some callbacks can't be read";
+    assert.deepEqual((await needs("in: [callbacks], ")).sort(), [says("POST callback paid"), says("PUT callback inner"), unread].sort());
+    assert.equal((await needs("in: [paths, webhooks, callbacks], ")).length, 6);
+    // At its own place
+    const [lost] = await issues("  signed: { in: [webhooks], header: [X-Signature] }\n", shop);
+    assert.equal(lost?.location.pointer, "/webhooks/orderLost/post");
+    // OpenAPI 3.0 has no webhooks
+    assert.deepEqual(await found("  signed: { in: [webhooks], header: [X-Signature] }\n", { ...shop, openapi: "3.0.3" }), []);
+  });
+
+  it("can ask for required parameters", async () => {
+    const trace = (more: object) => ({ ...header("X-Trace"), ...more });
+    const shop = api({
+      "/yes": { get: { parameters: [trace({ required: true })], responses } },
+      "/no": { get: { parameters: [trace({})], responses } },
+      "/own": { parameters: [trace({ required: true })], get: { parameters: [trace({ required: false })], responses } },
+      "/path": { parameters: [trace({ required: true })], get: { responses } },
+      "/none": { get: { responses } },
+    });
+    const optional = (path: string) => `error GET ${path} needs the header X-Trace to be required, not optional, as require.t says`;
+    assert.deepEqual(await found("  t: { required: true, header: [X-Trace] }\n", shop), [optional("/no"), optional("/own"), "error GET /none needs the header X-Trace, as require.t says"]);
+    assert.equal((await found("  t: { header: [X-Trace] }\n", shop)).length, 1);
+    assert.deepEqual(errors("require: { a: { required: true, field: [x-owner] } }\n"), ["require.a.required: this is about header, query or cookie, and none of them is there"]);
+    assert.equal(errors("require: { a: { in: [hooks], field: [x-owner] } }\n").length, 1);
+  });
+
+  it("knows each name of a shared callback, and says what it can't look at", async () => {
+    const callbacks = (name: string) => ({ post: { callbacks: { [name]: { $ref: "#/components/callbacks/Paid" } }, responses } });
+    const shop = api({ "/orders": callbacks("paid"), "/refunds": callbacks("refunded") }, { callbacks: { Paid: { "{$url}": { post: { responses } } } } });
+    const signed = (more: string) => found(`  signed: { in: [callbacks], ${more}header: [X-Signature] }\n`, shop);
+    const says = (name: string) => `error POST callback ${name} needs the header X-Signature, as require.signed says`;
+    assert.deepEqual(await signed(""), [says("paid")]);
+    assert.deepEqual(await signed("only: { paths: [/refunded] }, "), [says("refunded")]);
+    assert.deepEqual(await signed("except: { paths: [/paid] }, "), [says("refunded")]);
+    const entry = "  signed: { in: [callbacks], header: [X-Signature] }\n";
+    assert.deepEqual(await found(entry, api({ "/orders": { $ref: "https://other.example/p.json" } })), ["error require can't be checked everywhere: the $ref of some paths can't be read"]);
+    assert.deepEqual(await found("  n: { header: [X-Signature] }\n  w: { in: [webhooks], severity: warn, header: [X-Signature] }\n", { ...api({}), webhooks: { a: { $ref: "https://other.example/p.json" } } }), ["warn require can't be checked everywhere: the $ref of some webhooks can't be read"]);
+    const many = Object.fromEntries(Array.from({ length: 50_001 }, (_, i) => [`https://x.example/${i}`, { post: { responses } }]));
+    assert.ok((await found("  s: { in: [callbacks], field: [responses] }\n", api({ "/orders": { post: { callbacks: { many }, responses } } }))).includes("error require can't be checked everywhere: the API has too many callbacks, so some aren't looked at"));
+  });
+
+  it("knows which parameters of a whole query are required", async () => {
+    const query = (schema: object, more: object = { required: true }) => ({ get: { parameters: [{ name: "q", in: "querystring", content: { "application/x-www-form-urlencoded": { schema } }, ...more }], responses } });
+    const page = { properties: { page: text } };
+    const shop = { ...api({
+      "/yes": query({ ...page, required: ["page"] }), "/all": query({ allOf: [page, { required: ["page"] }] }), "/unread": query({ ...page, $ref: "https://other.example/s.json" }),
+      "/no": query(page), "/some": query({ ...page, oneOf: [{ required: ["page"] }, {}] }), "/maybe": query({ ...page, required: ["page"] }, {}),
+    }), openapi: "3.2.0" };
+    assert.deepEqual(await found("  p: { required: true, query: [page] }\n", shop), ["/no", "/some", "/maybe"].map((p) => `error GET ${p} needs the query parameter page to be required, not optional, as require.p says`));
+  });
+
   it("says what is wrong with an entry", () => {
     assert.match(errors("require: { a: { only: { paths: [/a] } } }\n")[0] ?? "", /^require\.a: it has to name something that operations need/);
     assert.match(errors("require: { a: { field: [x], responses: [404] } }\n")[0] ?? "", /^require\.a\.responses: this needs property or responseHeader/);
@@ -247,7 +313,7 @@ describe("what every operation needs", () => {
     assert.match(run("other.json", "--config", ".apiward.yaml").out, /other\.json: not an API of the config, so require there can miss what depends on apis \(o\)/);
     // An entry that fits nothing is a mistake, but only a check of all APIs can tell
     config("require: { typo: { only: { paths: [/ordrs] }, field: [x-owner] }, ok: { only: { methods: [GET, POST] }, field: [responses] } }\n");
-    assert.match(run().out, /require\.typo in \.apiward\.yaml checks nothing: its only fits no operation/);
+    assert.match(run().out, /require\.typo in \.apiward\.yaml checks nothing: no operation fits it/);
     assert.doesNotMatch(run().out, /require\.ok/);
     write(".apiward.yaml", "extends: []\napis: { a: { entry: a.json }, b: { entry: other.json } }\nrequire: { typo: { only: { paths: [/ordrs] }, field: [x-owner] } }\n");
     for (const args of [["--api", "a"], ["a.json", "--config", ".apiward.yaml"]]) {

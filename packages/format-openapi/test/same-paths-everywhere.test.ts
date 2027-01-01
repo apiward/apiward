@@ -24,7 +24,7 @@ describe("a path with a $ref and more next to it, in every command", () => {
       const label = (o: { readonly method: string; readonly path: string }) => `${o.method} ${o.path}`;
       const mock = openapiPack.mock!(graph, VERSION, { seed: 1, invalidStatus: 422 });
       const required: string[] = [];
-      openapiPack.attributes!(graph, VERSION, (o) => required.push(label(o)), assert.fail);
+      openapiPack.attributes!(graph, VERSION, (o) => required.push(label(o)), assert.fail, new Set(["paths"]));
       const found: Record<string, readonly string[]> = {
         required,
         tools: openapiPack.tools!(graph, VERSION)!.tools.map((t) => t.operation),
