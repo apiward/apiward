@@ -1,0 +1,41 @@
+/** Small descriptions that are made to take long: one part is very large, and thousands of paths share it. For every feature (`hostile.test.ts`). */
+type Json = Record<string, unknown>;
+
+const times = <T>(n: number, make: (i: number) => T): T[] => Array.from({ length: n }, (_, i) => make(i));
+const map = (n: number, make: (i: number) => unknown, name = "n"): Json => Object.fromEntries(times(n, (i) => [`${name}${i}`, make(i)]));
+const text = { type: "string" };
+const OK = { 200: { description: "OK" } };
+const json = (schema: unknown) => ({ "application/json": { schema } });
+const answer = (content: unknown, more: Json = {}) => ({ 200: { description: "OK", content, ...more } });
+const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
+const param = (i: number, more: Json = {}) => ({ name: `q${i}`, in: "query", schema: text, ...more });
+
+/** An operation or a whole path item that all paths share, and what it refers to. */
+const sharing = (paths: number, item: Json, schemas: Json = {}): Json => ({
+  openapi: "3.2.0",
+  info: { title: "A", version: "1" },
+  paths: map(paths, () => ({ $ref: "#/components/pathItems/X" }), "/p"),
+  components: { pathItems: { X: item }, schemas },
+});
+const post = (operation: Json) => ({ post: { responses: OK, ...operation } });
+
+/** `many` of each thing and as many paths, and texts of `long` characters. */
+export const hostile = (MANY = 5000, LONG = 1_000_000): Readonly<Record<string, () => Json>> => ({
+  "a path item with many operations": () => sharing(MANY, { additionalOperations: map(MANY, () => ({ responses: OK }), "M") }),
+  "a long method": () => sharing(MANY, { additionalOperations: { ["M".repeat(LONG)]: { responses: OK } } }),
+  "many parameters of the path": () => sharing(MANY, { parameters: times(MANY, (i) => param(i)), ...post({}) }),
+  "many parameters of the operation": () => sharing(MANY, post({ parameters: times(MANY, (i) => param(i)) })),
+  "many tags": () => sharing(MANY, post({ tags: times(MANY, (i) => `t${i}`) })),
+  "a long summary": () => sharing(MANY, post({ summary: `${" ".repeat(LONG)}a`, operationId: "a".repeat(LONG) })),
+  "a long description": () => sharing(MANY, post({ description: "[a](b) `c` <d> ".repeat(LONG / 15) })),
+  "a large extension": () => sharing(MANY, post({ "x-owner": map(MANY, () => "a") })),
+  "many media types": () => sharing(MANY, post({ requestBody: { content: map(MANY, () => ({ schema: { properties: { code: text } } }), "application/v.") }, responses: answer(map(MANY, () => ({ schema: text }), "text/v.")) })),
+  "many answers": () => sharing(MANY, post({ responses: Object.fromEntries(times(400, (i) => [String(200 + i), { description: "x", content: json(ref("S")) }])) }), { S: { properties: map(MANY, () => text) } }),
+  "many headers": () => sharing(MANY, post({ responses: answer(json(text), { headers: map(MANY, () => ({ schema: text }), "X-") }) })),
+  "many links and callbacks": () => sharing(MANY, post({ responses: { 200: { description: "x", links: map(MANY, () => ({ operationId: "b" })) } }, callbacks: map(MANY, () => ({ "{$request.body#/url}": post({}) })) })),
+  "many requirements of security": () => sharing(MANY, post({ security: times(MANY, (i) => ({ [`s${i}`]: [] })) })),
+  "many servers": () => sharing(MANY, post({ servers: times(MANY, (i) => ({ url: `https://a${i}.example.com/{v}`, variables: { v: { default: "1" } } })) })),
+  "many properties": () => sharing(MANY, post({ requestBody: { content: json(ref("S")) }, responses: answer(json(ref("S"))) }), { S: { type: "object", required: times(MANY, (i) => `n${i}`), properties: map(MANY, () => text) } }),
+  "many values": () => sharing(MANY, post({ parameters: [param(0, { schema: { enum: times(MANY, (i) => `v${i}`) } })], requestBody: { content: json({ enum: times(MANY, (i) => i) }) } })),
+  "schemas that all lead to each other": () => sharing(MANY, post({ requestBody: { content: json(ref("n0")) }, responses: answer(json(ref("n0"))) }), map(300, (i) => ({ allOf: [ref(`n${(i + 1) % 300}`), ref(`n${(i * 7) % 300}`)], oneOf: [ref(`n${(i * 13) % 300}`), { enum: [null] }], properties: { a: ref(`n${(i * 3) % 300}`) } }))),
+});
