@@ -41,14 +41,20 @@ export const DICTIONARY: RuleMeta = {
   docs: guide("dictionary", "register-the-names"),
 };
 
+/** Names that may differ between APIs, with the reasons: their types aren't checked. */
+type MayDiffer = Readonly<Record<string, string>>;
+
 interface Finding {
   readonly message: string;
   readonly severity: Severity;
+  /** Nothing is known about the name, also not in another spelling, unless that is allowed. */
+  readonly isNew?: boolean;
 }
 
 /** Says what is wrong with a name. What is registered is always fine, and each name has one problem at most. */
-function checker({ unregistered, terms, others, flag, allow }: Dictionary): (value: NamedValue) => Finding | undefined {
+function checker({ unregistered, terms, others, flag, allow }: Dictionary, mayDiffer: MayDiffer = {}): (value: NamedValue) => Finding | undefined {
   const steps = new Effort(SELECT_STEPS);
+  const differing = new Set(Object.keys(mayDiffer).map(plainName));
   const found = (severity: Setting, message: string): Finding | undefined => (severity === "off" ? undefined : { severity, message });
   const spelled = new Map([...terms.keys()].map((name) => [plainName(name), name]));
   const extendable = new Map([...terms.values()].filter((t) => t.extended !== "off").map((t) => [wordsOf(t.name).join(" "), t]));
@@ -73,7 +79,7 @@ function checker({ unregistered, terms, others, flag, allow }: Dictionary): (val
     const term = terms.get(name);
     if (term !== undefined) {
       const fitting = bits.get(name);
-      if (fitting === undefined || types.length === 0 || (fitting & bitsOf(plainTypes(types))) !== 0) return undefined;
+      if (fitting === undefined || types.length === 0 || differing.has(plainName(name)) || (fitting & bitsOf(plainTypes(types))) !== 0) return undefined;
       return found("error", `${shown} is ${types.join(" or ")} here, and ${term.types?.join(" or ")} in the data dictionary`);
     }
     const right = others.get(name);
@@ -85,19 +91,28 @@ function checker({ unregistered, terms, others, flag, allow }: Dictionary): (val
     if (extended !== undefined) return found(extended.extended, `${shown} adds to ${extended.name}, which is in the data dictionary; use that, or register the longer name`);
     if (unregistered === "off" || allow.some(here)) return undefined;
     const near = spelled.get(plainName(name));
-    return found(unregistered, `${shown} isn't in the data dictionary${near !== undefined ? `, which has ${near}` : ""}`);
+    return { severity: unregistered, message: `${shown} isn't in the data dictionary${near !== undefined ? `, which has ${near}` : ""}`, isNew: near === undefined || differing.has(plainName(name)) };
+  };
+}
+
+/** What `dictionary write` has to know about a use of a name: it is still to be registered, it is fine, or the check reports it and has to go on doing so. */
+export function statusIn(dictionary: Dictionary, mayDiffer?: MayDiffer): (value: NamedValue) => "new" | "fine" | "reported" {
+  const check = checker({ ...dictionary, unregistered: "error" }, mayDiffer);
+  return (value) => {
+    const found = check(value);
+    return found === undefined ? "fine" : found.isNew === true ? "new" : "reported";
   };
 }
 
 /** Each place is reported, so that a waiver for one isn't one for the others, and a baseline still fits when one of them goes. */
-export function dictionaryRule(dictionary: Dictionary, read: FormatPack["names"]): Rule {
+export function dictionaryRule(dictionary: Dictionary, read: FormatPack["names"], mayDiffer?: MayDiffer): Rule {
   return {
     meta: DICTIONARY,
     create: (ctx) => ({
       visit: {},
       end: () => {
         const { graph } = ctx;
-        const check = checker(dictionary);
+        const check = checker(dictionary, mayDiffer);
         let left = MOST_REPORTED;
         const more = new Map<Severity, number>();
         for (const value of read?.(graph, ctx.api.version).names ?? []) {

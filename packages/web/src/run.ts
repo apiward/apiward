@@ -364,7 +364,7 @@ export async function run(input: RunInput, packs: readonly FormatPack[], toolVer
         const loaded = text === undefined ? undefined : loadDictionary(text, config.dictionary);
         if (loaded === undefined) configErrors.push(problemAt(config.doc, configPath, ["dictionary", "file"], `dictionary.file: ${path} isn't loaded here`));
         for (const e of loaded?.errors ?? []) configErrors.push({ path, ...(e.start ? { line: e.start.line, column: e.start.column } : {}), message: e.message });
-        if (loaded?.dictionary !== undefined) inDictionary = dictionaryRule(loaded.dictionary, openapiPack.names);
+        if (loaded?.dictionary !== undefined) inDictionary = dictionaryRule(loaded.dictionary, openapiPack.names, config.mayDiffer);
       }
       groups = all.map((v) => {
         const optional = v.extends.flatMap((x) => builtIn.get(x) ?? []);

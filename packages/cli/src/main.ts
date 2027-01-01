@@ -9,6 +9,8 @@ import { dirname, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import {
+  at,
+  loadDictionary,
   check,
   closest,
   createBaseline,
@@ -50,7 +52,7 @@ import { canMove, formatUpgrade } from "./upgrade.ts";
 import { isTooLong } from "./too-long.ts";
 import { Inputs, nextChange } from "./watch.ts";
 import { apisOf, folderUri, pathOf, realPath, spellingsOf } from "./named-files.ts";
-import { ConfigProblem, discover, displayPath, findConfig, readConfig, starterConfig, startOf } from "./project.ts";
+import { ConfigProblem, discover, displayPath, findConfig, readConfig, readOptional, starterConfig, startOf } from "./project.ts";
 
 class UsageError extends Error {}
 
@@ -101,7 +103,7 @@ async function main(argv: string[]): Promise<number> {
     case "access":
       return runAccess(rest, values);
     case "dictionary":
-      return runDictionary(rest, values);
+      return rest[0] === "write" ? runDictionaryWrite(rest.slice(1), values) : runDictionary(rest, values);
     case "cases":
       return runCases(rest, values);
     case "verify":
@@ -713,6 +715,43 @@ async function runDictionary(files: string[], opts: CheckFlags): Promise<number>
   const cwd = process.cwd();
   await give(format === "json" ? `${JSON.stringify({ version: 1, ...whole }, null, 2)}\n` : namesText(whole, (uri) => displayPath(uri, cwd)), opts);
   return report.apis.some((a) => a.failed) ? 3 : report.differences.some((d) => d.reason === undefined) ? 1 : 0;
+}
+
+/** Writes the data dictionary from the APIs, or adds the names that it doesn't have yet. */
+async function runDictionaryWrite(files: string[], opts: CheckFlags): Promise<number> {
+  if (files.length > 0 && opts.api !== undefined) throw new UsageError("--api selects APIs from .apiward.yaml; don't combine it with file arguments");
+  const apis = await namedApis(files, opts);
+  // Also for files: it says where the dictionary is
+  const config = await loadProject(opts);
+  const cwd = process.cwd();
+  const uri = opts.output !== undefined ? pathToFileURL(resolve(cwd, opts.output)).href : (config?.dictionary ?? (config !== undefined ? resolveUri(config.root, "dictionary.yaml") : pathToFileURL(resolve(cwd, "dictionary.yaml")).href));
+  const path = displayPath(uri, cwd);
+  if (!/\.ya?ml$/i.test(uri)) throw new UsageError(`${path}: the dictionary can only be written as YAML`);
+  const there = await readOptional(host, uri, config?.root ?? uri);
+  if (there.error !== undefined) throw new UsageError(there.error);
+  const loaded = there.text === undefined ? undefined : loadDictionary(there.text, uri);
+  if (loaded !== undefined && loaded.dictionary === undefined) throw new ConfigProblem(loaded.errors);
+  const { collectNames } = await import("./names.ts");
+  const { about, all } = await collectNames(apis, packs, host, config);
+  for (const { api, note, failed } of about) if (note !== undefined) process.stderr.write(visible(`${failed === true ? "✖ " : ""}${api}: ${note}\n`));
+  if (about.some((a) => a.failed)) throw new UsageError("nothing was written, because not all APIs could be read");
+  const { writeDictionary, writtenText } = await import("./dictionary-write.ts");
+  let written;
+  try {
+    written = writeDictionary(all, config?.mayDiffer, loaded?.dictionary === undefined ? undefined : { text: there.text as string, uri, dictionary: loaded.dictionary });
+  } catch (err) {
+    throw new UsageError(`${path}: ${(err as Error).message}`);
+  }
+  if (written.text !== undefined) await writeFile(fileURLToPath(uri), written.text);
+  // It takes all APIs to tell
+  const isWhole = opts.api === undefined && files.length === 0 && about.every((a) => a.note === undefined);
+  process.stdout.write(writtenText(isWhole ? written : { ...written, unused: [] }, path, loaded !== undefined));
+  if (config !== undefined && config.dictionary === undefined) {
+    const key = config.usesNames ? "names" : "dictionary";
+    const isThere = at(config.doc.root, [key]) !== undefined;
+    process.stdout.write(`Next: add to ${isThere ? `${key} in ` : ""}.apiward.yaml, so that apiward check uses it:\n${isThere ? "" : "dictionary:\n"}  file: ${displayPath(uri, fileURLToPath(config.root))}\n`);
+  }
+  return 0;
 }
 
 /** Requests at the limits of a contract. They go to stdout alone, so that they can be piped. */

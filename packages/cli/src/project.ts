@@ -183,7 +183,7 @@ export async function prepareProject(
     const loaded = file.text === undefined ? undefined : loadDictionary(file.text, config.dictionary);
     if (loaded === undefined) errors.push(errorIn(config.doc, config.uri, ["dictionary", "file"], `dictionary.file: ${file.error ?? "there is no such file"}`));
     else if (loaded.dictionary === undefined) errors.push(...loaded.errors);
-    else byId.set(DICTIONARY.id, { ...dictionaryRule(loaded.dictionary, openapiPack.names), tier: 1, baseUri: config.uri, source: config.dictionary });
+    else byId.set(DICTIONARY.id, { ...dictionaryRule(loaded.dictionary, openapiPack.names, config.mayDiffer), tier: 1, baseUri: config.uri, source: config.dictionary });
   }
 
   const apis: ApiSpec[] = [];

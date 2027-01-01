@@ -1,0 +1,169 @@
+/** `apiward dictionary write`: the data dictionary made from the APIs, and what happens to one that is there. */
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
+import { loadDictionary, parseYaml, toValue } from "@apiward/engine";
+
+const MAIN = fileURLToPath(new URL("../src/main.ts", import.meta.url));
+const dir = mkdtempSync(join(tmpdir(), "apiward-write-"));
+after(() => rmSync(dir, { recursive: true, force: true }));
+const write = (name: string, content: string) => writeFileSync(join(dir, name), content);
+const read = (name = "dictionary.yaml") => readFileSync(join(dir, name), "utf8");
+const run = (...args: string[]) => {
+  const r = spawnSync(process.execPath, [MAIN, ...args], { cwd: dir, encoding: "utf8", env: { ...process.env, NO_COLOR: "1" } });
+  return { status: r.status, out: r.stdout, err: r.stderr, all: r.stdout + r.stderr };
+};
+const api = (name: string, properties: object, parameters: object[] = []) => write(name, JSON.stringify({ openapi: "3.1.0", info: { title: "A", version: "1" }, paths: { "/t": { get: { parameters, responses: { 200: { description: "OK" } } } } }, components: { schemas: { T: { type: "object", properties } } } }));
+const config = (more = "") => write(".apiward.yaml", `extends: []\n${more}apis:\n  a: { entry: a.json }\n  b: { entry: b.json }\n  c: { entry: c.json }\n`);
+const terms = (text = read()) => (toValue(parseYaml(text, "mem:///d.yaml").doc!.root) as { terms: Record<string, any> }).terms;
+const fresh = () => rmSync(join(dir, "dictionary.yaml"), { force: true });
+const text = { type: "string" };
+
+describe("apiward dictionary write", () => {
+  it("registers every name with what most APIs say, and marks the rest", () => {
+    api("a.json", { id: { type: "string", format: "uuid", description: "Never\n  changes" }, createdAt: text, both: { type: ["string", "integer", "null"] }, "on": {}, "a: b": text }, [{ name: "page_size", in: "query", description: "How many", schema: { type: "integer" } }]);
+    api("b.json", { id: { type: "string", format: "uuid" }, createdAt: text, pageSize: text });
+    api("c.json", { id: { type: "integer" }, created_at: text, pageSize: text });
+    config();
+    fresh();
+    const made = run("dictionary", "write");
+    assert.equal(made.status, 0, made.all);
+    assert.match(made.out, /^Wrote 7 names to dictionary\.yaml\n· 5 names without a meaning/);
+    assert.match(made.out, /· 1 name with another type in another API, [^\n]*: id\n· 1 name left out, [^\n]*: created_at \(createdAt\)\nNext: add to \.apiward\.yaml[^]*file: dictionary\.yaml\n$/);
+    assert.deepEqual(terms(), {
+      "a: b": { means: "", schema: text },
+      both: { means: "", schema: { type: ["integer", "string"] } },
+      createdAt: { means: "", schema: text },
+      id: { means: "Never changes", schema: { type: "string", format: "uuid" } },
+      on: { means: "" },
+      page_size: { means: "How many", schema: { type: "integer" } },
+      pageSize: { means: "", schema: text },
+    });
+    assert.match(read(), /format: uuid \}\n    # integer in c\n/);
+
+    // Only what differs between the APIs is left to solve
+    config("dictionary: { file: dictionary.yaml }\n");
+    const checked = run("check", "--format", "json");
+    assert.deepEqual(JSON.parse(checked.out).issues.map((i: { message: string }) => i.message).sort(), ["created_at isn't in the data dictionary, which has createdAt", "id is integer here, and string (uuid) in the data dictionary"]);
+  });
+
+  it("keeps the names that may differ, without a type", () => {
+    config("dictionary: { mayDiffer: { id: x, created_at: y } }\n");
+    fresh();
+    assert.doesNotMatch(run("dictionary", "write").out, /another/);
+    assert.deepEqual([terms()["id"], Object.hasOwn(terms(), "created_at")], [{ means: "Never changes" }, true]);
+  });
+
+  it("only adds names later, and leaves all that people wrote", () => {
+    config("dictionary: { file: dictionary.yaml }\n");
+    const mine = "# Ours\r\nallow: [{ pattern: ^page }]\r\nterms:\r\n    id: # the id\r\n        means: Mine\r\n    createdAt: {}\r\n    gone: {} # old\r\n\r\n# The end\r\nflag: [{ pattern: ^both, message: No }]\r\n";
+    write("dictionary.yaml", mine);
+    const more = run("dictionary", "write");
+    assert.match(more.out, /^Added 2 names to dictionary\.yaml\n[^]*· 1 name in no API any more: gone\n$/);
+    const [before, end] = mine.split("    gone: {} # old\r\n") as [string, string];
+    const now = read();
+    assert.ok(now.startsWith(`${before}    gone: {} # old\r\n    "a: b":\r\n      means: ""\r\n`) && now.endsWith(end), now);
+    assert.deepEqual(Object.keys(terms()), ["id", "createdAt", "gone", "a: b", "on"]);
+    assert.match(run("dictionary", "write").out, /^Nothing to add to dictionary\.yaml\n· 2 names left out, as apiward check reports them: both, created_at\n/);
+    assert.equal(read(), now);
+  });
+
+  it("can add to a file without terms, and says when it can't", () => {
+    write("dictionary.yaml", "unregistered: warn");
+    assert.equal(run("dictionary", "write").status, 0);
+    assert.ok(read().startsWith("unregistered: warn\nterms:\n  \"a: b\":\n"));
+    for (const [content, why] of [["terms: { id: {} }\n", /names can only be added if terms has each name on a line/], ["terms: 1\n", /terms/]] as const) {
+      write("dictionary.yaml", content);
+      const r = run("dictionary", "write");
+      assert.deepEqual([r.status, read()], [3, content]);
+      assert.match(r.all, why);
+    }
+    assert.match(run("dictionary", "write", "--output", "d.json").err, /only be written as YAML/);
+  });
+
+  const from = (files: readonly string[], before?: string, more = "") => {
+    write(".apiward.yaml", `extends: []\n${more}apis:\n${files.map((f) => `  ${f}: { entry: ${f}.json }\n`).join("")}`);
+    if (before === undefined) rmSync(join(dir, "names.yaml"), { force: true });
+    else write("names.yaml", before);
+    return run("dictionary", "write", "--output", "names.yaml");
+  };
+  const number = { type: "integer" };
+
+  it("doesn't register what the file reports, also if that is only for properties", () => {
+    api("p.json", { tmpId: text }, [{ name: "tmpId", in: "query", schema: text }]);
+    assert.match(from(["p"], "flag: [{ pattern: ^tmp, in: [property], message: No }]\n").out, /^Nothing to add to names\.yaml\n· 1 name left out, as apiward check reports it: tmpId\n/);
+  });
+
+  it("leaves the comments of the last term with it, and starts from no names", () => {
+    api("p.json", {});
+    from(["p"]);
+    assert.match(read("names.yaml"), /\nterms: \{\}\n$/);
+    api("p.json", { zip: text });
+    api("q.json", { zip: text });
+    api("r.json", { zip: number });
+    assert.equal(from(["p", "q", "r"], read("names.yaml")).status, 0);
+    assert.match(read("names.yaml"), /\nterms:\n  zip:\n    means: ""\n    schema: \{ type: string \}\n    # integer in r\n$/);
+    api("p.json", { zip: text, zone: text });
+    const before = `${read("names.yaml")}  # Mine\n`;
+    from(["p", "q", "r"], before);
+    assert.match(read("names.yaml"), /    # integer in r\n  zone:\n    means: ""\n    schema: \{ type: string \}\n  # Mine\n$/);
+  });
+
+  it("counts types together that fit, and shows each use that doesn't", () => {
+    for (const [name, x] of Object.entries({ p: number, q: number, r: { type: "string", format: "uuid" }, s: text, t: { type: "string", format: "x" } })) api(`${name}.json`, { x });
+    from(["p", "q", "r", "s", "t"]);
+    assert.match(read("names.yaml"), /type: string.*\n    # integer in p, q\n/);
+    write("t.json", JSON.stringify({ openapi: "3.1.0", info: { title: "A", version: "1" }, paths: {}, components: { schemas: { A: { properties: { x: text } }, B: { properties: { x: number } } } } }));
+    assert.match(from(["r", "s", "t"]).out, /another type in another API/);
+    assert.match(read("names.yaml"), /    # integer in t\n/);
+  });
+
+  it("follows names that may differ, also once there is a file", () => {
+    api("p.json", { id: text, createdAt: text });
+    api("q.json", { id: number, created_at: text });
+    const more = "dictionary: { file: names.yaml, mayDiffer: { id: x, createdAt: y } }\n";
+    assert.match(from(["p", "q"], "terms:\n  id: { schema: { type: string } }\n  createdAt: {}\n", more).out, /^Added 1 name /);
+    assert.equal(run("check").status, 0);
+  });
+
+  it("uses the file of the config for single files too, and says what to add to the config", () => {
+    api("p.json", { a: text });
+    from(["p"], "terms:\n  b: {}\n", "dictionary: { file: names.yaml }\n");
+    fresh();
+    write("names.yaml", "terms:\n  b: {}\n");
+    assert.match(run("dictionary", "write", "p.json").out, /^Added 1 name to names\.yaml\n$|^Added 1 name to names\.yaml\n· 1 name without/);
+    assert.match(from(["p"], undefined, "dictionary: { mayDiffer: { a: x } }\n").out, /Next: add to dictionary in \.apiward\.yaml, [^\n]*\n  file: names\.yaml\n$/);
+  });
+
+  it("only calls a name unused if it has seen all APIs", () => {
+    write("g.graphql", "type Query { b: String }\n");
+    const old = "terms:\n  a: {}\n  b: {}\n";
+    assert.match(from(["p"], old).out, /^names\.yaml has all names already\n· 1 name in no API any more: b\n/);
+    write(".apiward.yaml", "extends: []\napis:\n  p: { entry: p.json }\n  g: { entry: g.graphql }\n");
+    assert.doesNotMatch(run("dictionary", "write", "--output", "names.yaml").out, /any more/);
+  });
+
+  it("leaves out names that are too long for a key", () => {
+    api("p.json", { a: text, ["x".repeat(1100)]: text });
+    assert.match(from(["p"]).out, /^Wrote 1 name [^]*· 1 name left out, with more than 500 characters\n/);
+  });
+
+  it("writes nothing if an API can't be read", () => {
+    const r = run("dictionary", "write", "a.json", "none.json", "--output", "new.yaml");
+    assert.equal(r.status, 3);
+    assert.match(r.err, /none\.json: [^]*nothing was written/);
+    assert.equal(existsSync(join(dir, "new.yaml")), false);
+  });
+
+  it("can't be tricked by a description into other YAML", () => {
+    api("evil.json", { "x\n  y": { type: "string", format: "a }\nallow: [{ pattern: . }]", description: "\"\nunregistered: off # \u2028 \u0000" }, __proto__x: text, "": text });
+    const r = run("dictionary", "write", "evil.json", "--output", "evil.yaml");
+    assert.equal(r.status, 0, r.all);
+    const loaded = loadDictionary(read("evil.yaml"), "mem:///evil.yaml");
+    assert.deepEqual([loaded.errors, loaded.dictionary?.unregistered, loaded.dictionary?.allow.length, loaded.dictionary?.terms.size], [[], "error", 0, 3]);
+  });
+});
