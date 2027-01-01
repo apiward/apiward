@@ -411,6 +411,6 @@ export function entriesForApis({ access = [], require = [] }: Pick<ProjectConfig
 /** What to tell about entries of `require` that fitted no operation, once all APIs of these parts of the config were checked. */
 export function idleEntries(parts: readonly ProjectConfig[], rules: readonly Rule[], result: CheckResult): string[] {
   const others = new Set(result.apis.filter((a) => a.format === "graphql").map((a) => a.api));
-  const apis = parts.flatMap((c) => c.apis.map((a) => a.id)).filter((id) => !others.has(id));
+  const apis = parts.flatMap((c) => c.apis.filter((a) => formatOf(a) !== "graphql" && !others.has(a.id)).map((a) => a.id));
   return unusedRequirements(rules, apis).map((name) => `require.${name} in ${(parts[0]?.uri ?? "").replace(/^.*\//, "")} checks nothing: its only fits no operation`);
 }

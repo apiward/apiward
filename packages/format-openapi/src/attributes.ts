@@ -12,7 +12,9 @@ const MOST_STEPS = 500_000;
 const MOST_OPERATIONS = 50_000;
 const MOST_HOPS = 32;
 /** Other forms of a body, such as an image, have no names. */
-const HAS_NAMES = /[/+.-](?:x-)?(?:nd)?json(?:l(?:ines)?)?\b|^application\/(?:\*|xml|x-www-form-urlencoded|[\w.-]+\+xml)|^multipart\/|^\*\/\*|^text\/xml/i;
+const HAS_NAMES = /[/+.-](?:x-)?(?:nd)?json(?:l(?:ines)?|-seq|-lines)?$|^application\/(?:\*|xml|x-www-form-urlencoded|[\w.-]+\+xml)$|^multipart\/|^\*\/\*$|^text\/xml$/i;
+/** Without its parameters, such as the charset. */
+const hasNames = (type: string) => HAS_NAMES.test((type.split(";", 1)[0] as string).trim());
 /** These say nothing about the form: it can be a file too. */
 const ANY_FORM = /^(?:\*|application)\/\*/;
 /** OpenAPI 3 ignores header parameters with these names. Where it says it instead. */
@@ -162,7 +164,7 @@ export function attributesOf(graph: ApiGraph, family: Family, visit: (operation:
     if (family !== "2.0") return true;
     const list = (isObj(operation.value) ? operation.value[key] : undefined) ?? (isObj(places.root.value) ? places.root.value[key] : undefined);
     let found = typeLists.get(list);
-    if (found === undefined) typeLists.set(list, (found = !Array.isArray(list) || list.length === 0 || list.some((type) => typeof type === "string" && HAS_NAMES.test(type))));
+    if (found === undefined) typeLists.set(list, (found = !Array.isArray(list) || list.length === 0 || list.some((type) => typeof type === "string" && hasNames(type))));
     return found;
   };
   const isBinary = (schema: Place | undefined) => text(places.at(schema) ?? { uri: "", pointer: [], value: {} }, "format") === "binary";
@@ -172,7 +174,7 @@ export function attributesOf(graph: ApiGraph, family: Family, visit: (operation:
     return places.entries(body, "content").flatMap(([type, media]) => {
       const schema = step(media, "schema") ?? (family === "3.2" ? step(media, "itemSchema") : undefined);
       const isAny = ANY_FORM.test(type);
-      return HAS_NAMES.test(type) && !(isAny && isBinary(schema)) ? [{ schema, isAny }] : [];
+      return hasNames(type) && !(isAny && isBinary(schema)) ? [{ schema, isAny }] : [];
     });
   };
   const shared = { named: new Map<unknown, BodyAttributes["property"]>(), other: new Map<unknown, BodyAttributes["property"]>() };
@@ -333,6 +335,7 @@ export function attributesOf(graph: ApiGraph, family: Family, visit: (operation:
           return query !== undefined && propertyOf(query, true)(name);
         },
         request: () => requestOf(items, operation, isUnsure),
+        statuses: () => (isObj(value["responses"]) ? Object.keys(value["responses"]) : []),
         answers: () => answersOf(operation),
       });
     }

@@ -93,6 +93,7 @@ describe("what every operation needs", () => {
     // 5XX describes a 503 that has no answer of its own
     assert.deepEqual(await found("  e: { responses: [503], property: [x] }\n", shop), ["error The answer 5XX of GET /a needs the property x, as require.e says"]);
     assert.deepEqual(await found("  e: { responses: [503], property: [x] }\n", api({ "/a": { get: { responses: { 503: json({ properties: { x: text } }), "5XX": json({}) } } } })), []);
+    assert.deepEqual(await found("  e: { responses: [404], property: [x] }\n", api({ "/a": { get: { responses: { 404: { $ref: "https://x.example.com/common.json#/NotFound" }, "4XX": json({}) } } } })), []);
     assert.deepEqual(await found("  e: { only: { paths: [/c] }, responseHeader: [X-Id] }\n", shop), ["error The answer 204 of GET /c needs the header X-Id, as require.e says"]);
   });
 
@@ -152,6 +153,8 @@ describe("what every operation needs", () => {
     assert.equal(await of({ "application/json-seq": { itemSchema: code } }, "3.2.0"), 0);
     assert.equal(await of({ "application/json-seq": { itemSchema: { type: "object" } } }, "3.2.0"), 1);
     assert.equal(await of({ "application/vnd.acme.error.json": { schema: { type: "object" } } }), 1);
+    for (const type of ["application/vnd.acme.json+zip", "text/csv; schema=orders.json"]) assert.equal(await of({ [type]: { schema: { type: "string" } } }), 0);
+    for (const type of ["application/json; charset=utf-8", "application/problem+json", "application/json-patch+json", "text/xml;charset=utf-8"]) assert.equal(await of({ [type]: { schema: { type: "object" } } }), 1);
     // A file
     assert.equal(await of({ "*/*": { schema: { type: "string", format: "binary" } } }), 0);
     assert.equal(await of({ "*/*": { schema: { type: "object" } } }), 1);

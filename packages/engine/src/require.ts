@@ -48,6 +48,8 @@ export interface OperationAttributes extends AttributePlace {
   readonly field: (name: string) => boolean;
   readonly parameter: (where: ParameterPlace, name: string) => boolean;
   readonly request: () => BodyAttributes | undefined;
+  /** Also of answers that can't be read. */
+  readonly statuses: () => readonly string[];
   /** The same list for operations that share it. */
   readonly answers: () => readonly AnswerAttributes[];
 }
@@ -165,7 +167,7 @@ export function requireRule(requirements: readonly Requirement[], read: FormatPa
             if (r.responses === undefined && r.responseHeader === undefined) continue;
             const answers = operation.answers();
             if (!isNew(r, answers)) continue;
-            const described = new Set(r.responses === undefined ? [] : answers.map((a) => a.status));
+            const described = new Set(r.responses === undefined ? [] : operation.statuses());
             for (const answer of answers) {
               if (r.responses?.some((pattern) => fitsStatus(pattern, answer.status, described)) === false) continue;
               if (answer.shared !== undefined && !isNew(r, answer.property)) continue;
