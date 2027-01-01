@@ -510,7 +510,7 @@ export class DocsView {
     return [
       h("h1", { tabindex: "-1" }, o.title || "API"),
       h("p", { class: "muted small" }, [o.version && `Version ${o.version}`, o.format, `${o.operations.length} operation${o.operations.length === 1 ? "" : "s"}`].filter(Boolean).join(" · ")),
-      ...(o.lost !== undefined ? [h("p", { class: "problem err" }, `Operations can be missing here, as a $ref leads nowhere. It is the one of ${listOf(o.lost)}.`)] : []),
+      ...(o.lost !== undefined ? [h("p", { class: "problem err" }, `Operations can be missing here, as the $ref of a path can't be followed: ${listOf(o.lost)}.`)] : []),
       ...(o.about !== undefined ? [markdown(o.about)] : []),
       ...serverList(o.servers),
       ...(o.security.length > 0 ? [h("h2", {}, "Security"), h("ul", { class: "facts-list" }, ...o.security.map((s) => h("li", {}, h("code", {}, s.name), ` ${s.how}`, s.about !== undefined && h("div", { class: "small" }, markdown(s.about)))))] : []),
@@ -563,7 +563,7 @@ export class DocsView {
       h("h1", { tabindex: "-1" }, o.title ?? o.path),
       h("div", { class: "address" }, h("span", { class: `verb ${/^[A-Z]+$/.test(o.method) ? o.method : ""}` }, o.method), h("code", {}, o.path), o.deprecated && h("span", { class: "badge b-warn" }, "deprecated")),
       ...(o.webhook ? [h("p", { class: "small muted" }, "The API sends this request to you.")] : []),
-      ...(o.lost !== undefined ? [h("p", { class: "problem err" }, `Something is missing here, as a $ref leads nowhere: ${listOf(o.lost)}.`)] : []),
+      ...(o.lost !== undefined ? [h("p", { class: "problem err" }, `Something is missing here, as a $ref can't be followed: ${listOf(o.lost)}.`)] : []),
       ...(o.about !== undefined ? [markdown(o.about)] : []),
       ...(url !== undefined ? [h("p", {}, outside(url, o.link?.about ?? "More about this"))] : []),
       ...serverList(o.servers ?? []),

@@ -26,10 +26,21 @@ interface Parts {
   readonly several: readonly (readonly Place[])[];
 }
 
+interface Contents {
+  readonly properties: ReadonlyMap<string, Place>;
+  readonly choices: readonly { readonly how: string; readonly list: readonly Place[] }[];
+  readonly required: ReadonlySet<unknown>;
+  /** Of a list that has nothing else. */
+  readonly items?: Place;
+}
+
 export class SchemaDocs {
   private readonly places: Places;
   private readonly later = new Map<string, Place>();
   private readonly known = new WeakMap<object, Parts>();
+  /** Read once: many media types can have the same schema. */
+  private readonly owns = new WeakMap<object, DocsSchema>();
+  private readonly contents = new WeakMap<readonly Part[], Contents>();
   private spare = MOST_LISTED;
   private left = 0;
 
@@ -62,6 +73,13 @@ export class SchemaDocs {
   /** What is known without what is inside. */
   private own(schema: Place, lists: number): DocsSchema {
     this.left--;
+    if (!isObj(schema.value) || lists > 0) return this.read(schema, lists);
+    let known = this.owns.get(schema.value);
+    if (known === undefined) this.owns.set(schema.value, (known = this.read(schema, 0)));
+    return known;
+  }
+
+  private read(schema: Place, lists: number): DocsSchema {
     if (typeof schema.value === "boolean") return { type: schema.value ? "any" : "nothing", facts: schema.value ? [] : ["not allowed"] };
     const { parts, lost } = this.partsOf(schema);
     if (lost !== undefined && parts.every((p) => Object.keys(p.value).every((key) => key === "$ref" || key === "$dynamicRef"))) return { type: "unknown", facts: [], problem: `${lost} leads nowhere` };
@@ -89,6 +107,17 @@ export class SchemaDocs {
 
   /** Properties and variants. For a list, those of its items. */
   private inside(schema: Place, parts: readonly Part[], depth: number): Pick<DocsSchema, "properties" | "variants" | "more"> {
+    let found = this.contents.get(parts);
+    if (found === undefined) this.contents.set(parts, (found = this.contentsOf(schema, parts)));
+    const { properties, choices, required, items } = found;
+    if (properties.size > 0 || choices.length > 0) return this.listed(schema, properties, choices, required, depth);
+    if (items === undefined) return {};
+    // A list in a list in a list … ends with a key
+    if (depth > DEPTH + 3 || this.left <= 0) return this.key(items);
+    return this.inside(items, this.partsOf(items).parts, depth + 0.5);
+  }
+
+  private contentsOf(schema: Place, parts: readonly Part[]): Contents {
     const required = new Set(parts.flatMap((p) => (Array.isArray(p.value["required"]) ? p.value["required"] : [])));
     const properties = new Map<string, Place>();
     for (const p of parts) {
@@ -131,17 +160,15 @@ export class SchemaDocs {
           if (i < least) required.add(`[${i}]`);
         });
         if (more !== undefined) properties.set("(each further item)", more);
-      } else if (others.length > 0) {
-        if (more !== undefined) properties.set("(each item)", more);
-      } else if (more === undefined) return {};
-      // A list in a list in a list … ends with a key
-      else if (depth > DEPTH + 3 || this.left <= 0) return this.key(more);
-      else return this.inside(more, this.partsOf(more).parts, depth + 0.5);
+      } else if (more !== undefined) {
+        if (others.length === 0) return { properties, choices: others, required, items: more };
+        properties.set("(each item)", more);
+      }
     }
-    return this.listed(schema, properties, others, required, depth);
+    return { properties, choices: others, required };
   }
 
-  private listed(schema: Place, properties: ReadonlyMap<string, Place>, choices: readonly { readonly how: string; readonly list: readonly Place[] }[], required: ReadonlySet<unknown>, depth: number): Pick<DocsSchema, "properties" | "variants" | "more"> {
+  private listed(schema: Place, properties: ReadonlyMap<string, Place>, choices: Contents["choices"], required: ReadonlySet<unknown>, depth: number): Pick<DocsSchema, "properties" | "variants" | "more"> {
     const many = this.left < choices.reduce((n, c) => n + c.list.length, properties.size);
     if (depth >= DEPTH || (many && depth > 0)) return this.key(schema);
     this.spare -= choices.reduce((n, c) => n + c.list.length, properties.size);
@@ -248,8 +275,9 @@ function decoded(text: string): string {
 
 /** What is required without being described here, such as in a condition. */
 function requiredOnly(parts: readonly Part[]): string[] {
-  const names = parts.flatMap(({ value }) => (Array.isArray(value["required"]) ? value["required"].slice(0, MOST_REQUIRED) : [])).slice(0, MOST_REQUIRED);
-  const left = [...new Set(names.filter(isText))].filter((name) => !parts.some(({ value }) => isObj(value["properties"]) && Object.hasOwn(value["properties"], name)));
+  const names = new Set(parts.flatMap(({ value }) => (Array.isArray(value["required"]) ? value["required"].slice(0, MOST_REQUIRED) : [])).filter(isText).slice(0, MOST_REQUIRED));
+  for (const { value } of names.size === 0 ? [] : parts) if (isObj(value["properties"])) for (const name of names) if (Object.hasOwn(value["properties"], name)) names.delete(name);
+  const left = [...names];
   return left.length === 0 ? [] : [`requires ${left.slice(0, 10).map((name) => name.slice(0, LONGEST)).join(", ")}${left.length > 10 ? " and more" : ""}`];
 }
 

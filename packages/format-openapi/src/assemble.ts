@@ -238,8 +238,11 @@ export function hasAnchors(version: string): boolean {
   return /^3\.[1-9]/.test(version);
 }
 
-/** Where the `$dynamicRef` of a schema can lead: nowhere, or to several places if it depends on how a validator got there. */
-export function dynamicTargets(graph: ApiGraph, from: Document, schema: Node): { readonly targets: readonly Target[]; readonly anchor?: string } | undefined {
+/**
+ * Where the `$dynamicRef` of a schema can lead: nowhere, or to several places if it depends on how a validator got there.
+ * `lost`: nowhere in its own file, which is a mistake, also if other files have the anchor.
+ */
+export function dynamicTargets(graph: ApiGraph, from: Document, schema: Node): { readonly targets: readonly Target[]; readonly anchor?: string; readonly lost: boolean } | undefined {
   const ref = get(schema, "$dynamicRef");
   if (!isString(ref) || !isOpenApiGraph(graph)) return undefined;
   const { uriPart, fragment } = splitRef(ref.value);
@@ -249,8 +252,8 @@ export function dynamicTargets(graph: ApiGraph, from: Document, schema: Node): {
   // To a pointer or an `$anchor` it is the same as `$ref`
   const name = target && (get(target.node, "$dynamicAnchor") ?? target.node);
   const dynamic = target === undefined ? uriPart === "" : isString(name) && name.value === fragment;
-  if (dynamic && anchors.length > 0) return { targets: anchors, anchor: fragment };
-  return { targets: target === undefined ? [] : [target] };
+  if (dynamic && anchors.length > 0) return { targets: anchors, anchor: fragment, lost: target === undefined };
+  return { targets: target === undefined ? [] : [target], lost: target === undefined };
 }
 
 /** `Dog.yaml` or `schemas.json#/Dog`, and not `Dog`, `#/components/schemas/Dog` or an address. */

@@ -248,6 +248,14 @@ describe("OpenAPI 3.2: diff", () => {
     assert.match(String(await changes(api(plain), api('$ref: "#/components/mediaTypes/Gone"'))), /doesn't lead anywhere|reference-lost/);
   });
 
+  it("follows a media type with more next to its reference, in bodies and answers", async () => {
+    const api = (type: string, more: string) => `${HEAD}paths: { /a: { post: { requestBody: { content: { application/json: { $ref: "#/components/mediaTypes/M"${more} } } }, responses: { "200": { description: OK, content: { application/json: { $ref: "#/components/mediaTypes/M"${more} } } } } } } }\ncomponents: { mediaTypes: { M: { schema: { type: ${type} } } } }\n`;
+    const plain = await changes(api("string", ""), api("integer", ""));
+    assert.equal(plain.length, 2);
+    assert.deepEqual(await changes(api("string", ", x-a: 1"), api("integer", ", x-a: 1")), plain);
+    assert.deepEqual(await changes(api("string", ", x-a: 1"), api("string", "")), []);
+  });
+
   it("follows shared media types", async () => {
     const shared = (type: string) => response("application/json", '{ $ref: "#/components/mediaTypes/M" }') + `components: { mediaTypes: { M: { schema: ${event(`id: { type: ${type} }`)} } } }\n`;
     assert.deepEqual(await changes(response("application/json", `{ schema: ${event("id: { type: string }")} }`), shared("string")), []);

@@ -26,16 +26,16 @@ const NOT_PARAMETERS = /^(?:accept|content-type|authorization)$/i;
 interface Uses {
   readonly refs: Place[];
   /** Its schemas that a `$dynamicRef` can mean. */
-  readonly anchors: Node[];
+  readonly anchors: Set<Node>;
   /** For each `$dynamicRef` that can mean several schemas, all of them. */
-  readonly several: (readonly Target[])[];
+  readonly several: Set<readonly Target[]>;
 }
 
 interface Part {
   readonly length: number;
   readonly refs: readonly Place[];
-  readonly anchors: readonly Node[];
-  readonly several: readonly (readonly Target[])[];
+  readonly anchors: ReadonlySet<Node>;
+  readonly several: ReadonlySet<readonly Target[]>;
 }
 
 export function toolsOf(graph: ApiGraph, version: string): ApiTools | undefined {
@@ -101,7 +101,7 @@ export function toolsOf(graph: ApiGraph, version: string): ApiTools | undefined 
     const ref = get(p.node, "$ref");
     const at = (name: string, node: Node, ...more: (string | number)[]): Place => ({ doc: p.doc, pointer: [...p.pointer, name, ...more], node });
     const answers = answersIn(p);
-    if (!old && get(p.node, "$dynamicAnchor") !== undefined) uses.anchors.push(p.node);
+    if (!old && get(p.node, "$dynamicAnchor") !== undefined) uses.anchors.add(p.node);
     const defs = !old ? entries(get(p.node, "$defs")) : [];
     step(defs.length);
     for (const e of defs) if (get(e.value, "$dynamicAnchor") !== undefined) uses.refs.push(at("$defs", e.value, e.key));
@@ -114,9 +114,10 @@ export function toolsOf(graph: ApiGraph, version: string): ApiTools | undefined 
         else lost.add(p.node);
         size = t === undefined ? quoted(value.value) : quoted(`#/$defs/${nameOf(t)}`);
       } else if (name === "$dynamicRef" && isString(value)) {
-        const targets = dynamicTargets(ctx.graph, p.doc, p.node)?.targets;
+        const dynamic = dynamicTargets(ctx.graph, p.doc, p.node);
+        const targets = dynamic?.lost === true ? [] : dynamic?.targets;
         const [t] = targets ?? [];
-        if (targets !== undefined && targets.length > 1) uses.several.push(targets);
+        if (targets !== undefined && targets.length > 1) uses.several.add(targets);
         else if (t !== undefined) uses.refs.push({ doc: t.doc, pointer: t.pointer, node: t.node });
         if (targets?.length === 0) lost.add(p.node);
         size = quoted(value.value);
@@ -140,7 +141,7 @@ export function toolsOf(graph: ApiGraph, version: string): ApiTools | undefined 
     step();
     const known = parts.get(p.node);
     if (known !== undefined) return known;
-    const uses: Uses = { refs: [], anchors: [], several: [] };
+    const uses: Uses = { refs: [], anchors: new Set(), several: new Set() };
     const part = { length: measure(uses), ...uses };
     parts.set(p.node, part);
     return part;
@@ -223,8 +224,14 @@ export function toolsOf(graph: ApiGraph, version: string): ApiTools | undefined 
     // Each shared schema once, whatever refers to it
     const seen = new Set<Node>();
     const open = used.flatMap((p) => p.refs);
-    const anchors = new Set(used.flatMap((p) => p.anchors));
-    const several = new Set(used.flatMap((p) => p.several));
+    const anchors = new Set<Node>();
+    const several = new Set<readonly Target[]>();
+    const learn = (part: Part) => {
+      step(part.anchors.size + part.several.size);
+      for (const a of part.anchors) anchors.add(a);
+      for (const targets of part.several) several.add(targets);
+    };
+    used.forEach(learn);
     let shared = 0;
     /** Which of several schemas it is, those that lead there say, mostly in their `$defs`. If none does, it can be each of them. */
     const unsaid = () => {
@@ -241,8 +248,7 @@ export function toolsOf(graph: ApiGraph, version: string): ApiTools | undefined 
       const part = measured(place, (uses) => schema(place, uses));
       shared += key(nameOf(place)) + part.length + 1;
       for (const r of part.refs) open.push(r);
-      for (const a of part.anchors) anchors.add(a);
-      for (const targets of part.several) several.add(targets);
+      learn(part);
     }
     return n + (seen.size > 0 ? `,"$defs":{}`.length + shared - 1 : 0);
   };

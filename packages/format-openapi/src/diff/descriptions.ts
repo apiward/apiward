@@ -122,26 +122,33 @@ export class DescriptionDiffer {
     return true;
   }
 
+  /** By its `$ref`, or by a `$dynamicRef` that can only mean one schema. */
+  private leadsTo(graph: ApiGraph, { doc, node }: Located): Located | undefined {
+    const ref = refOf(node);
+    if (ref !== undefined) return graph.resolve(doc, ref, node);
+    const targets = dynamicTargets(graph, doc, node)?.targets;
+    return targets?.length === 1 ? targets[0] : undefined;
+  }
+
   /** What the `$ref`s of a place lead to. */
   private end({ graph }: Version, from: Located): Located {
     let at = from;
     for (let i = 0; i < MOST_REFS; i++) {
-      const ref = refOf(at.node);
-      const target = ref === undefined ? undefined : graph.resolve(at.doc, ref, at.node);
+      const target = this.leadsTo(graph, at);
       if (target === undefined) break;
       at = target;
     }
     return at;
   }
 
-  private textAt(version: Version, from: Located, key: string): Located | undefined {
+  /** Null if it can be that of several schemas, which are compared one by one. */
+  private textAt(version: Version, from: Located, key: string): Located | null | undefined {
     let at = from;
     for (let i = 0; i < MOST_REFS; i++) {
-      const ref = refOf(at.node);
       const found = step(at, key);
-      if (found !== undefined && isString(found.node) && (ref === undefined || version.besideRef)) return found;
-      const target = ref === undefined ? undefined : version.graph.resolve(at.doc, ref, at.node);
-      if (target === undefined) return undefined;
+      if (found !== undefined && isString(found.node) && (refOf(at.node) === undefined || version.besideRef)) return found;
+      const target = this.leadsTo(version.graph, at);
+      if (target === undefined) return (dynamicTargets(version.graph, at.doc, at.node)?.targets.length ?? 0) > 1 ? null : undefined;
       at = target;
     }
     return undefined;
@@ -156,10 +163,10 @@ export class DescriptionDiffer {
   }
 
   private text(key: string, b: Located, a: Located, named: Named, path: readonly string[] = []): void {
-    const own = (v: Version, l: Located) => refOf(l.node) === undefined || (v.besideRef && isString(get(l.node, key)));
+    const own = (v: Version, l: Located) => this.leadsTo(v.graph, l) === undefined || (v.besideRef && isString(get(l.node, key)));
     if (!own(this.before, b) && !own(this.after, a)) return; // that of what it refers to is looked at there
     const [was, is] = [this.textAt(this.before, b, key), this.textAt(this.after, a, key)];
-    if (this.stopped || (was === undefined && is === undefined)) return;
+    if (this.stopped || was === null || is === null || (was === undefined && is === undefined)) return;
     // One that was added or removed is told once: what had none can be another part each time
     if (!this.isNew(this.told, (was ?? NONE).node, (is ?? NONE).node)) return;
     const [x, y] = [this.plain(was), this.plain(is)];

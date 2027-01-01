@@ -31,6 +31,10 @@ describe("the size of an API as tools", () => {
   it("counts a $dynamicRef that leads nowhere, unless the version has none", async () => {
     const missing = async (openapi: string) => (await sizes({ openapi, paths: { "/a": { post: { requestBody: { content: { "application/json": { schema: { $dynamicRef: "#gone" } } } }, responses: {} } } } }))?.missing;
     assert.deepEqual([await missing("3.0.3"), await missing("3.1.0")], [undefined, 1]);
+    // Another file has the anchor, which doesn't help
+    const body = { requestBody: { content: { "application/json": { schema: { $ref: "b.json#/L" } } } }, responses: {} };
+    const files = { "b.json": { L: { type: "array", items: { $dynamicRef: "#T" } } } };
+    assert.equal((await sizes({ paths: { "/a": { post: body } }, components: { schemas: { P: { $dynamicAnchor: "T" } } } }, files))?.missing, 1);
   });
 
   it("is that of the JSON", async () => {

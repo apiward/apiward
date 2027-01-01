@@ -72,8 +72,10 @@ export class Places {
   dynamicOf({ uri, pointer }: Place): readonly Place[] | undefined {
     const doc = this.document(uri);
     const node = doc && at(doc.root, pointer);
-    const targets = doc && node && dynamicTargets(this.graph, doc, node)?.targets;
-    if (targets === undefined) return undefined;
+    const dynamic = doc && node && dynamicTargets(this.graph, doc, node);
+    if (dynamic === undefined) return undefined;
+    if (dynamic.lost) return [];
+    const { targets } = dynamic;
     let found = this.dynamic.get(targets);
     if (found === undefined) this.dynamic.set(targets, (found = targets.flatMap((t) => this.placeOf(t) ?? [])));
     return found;
