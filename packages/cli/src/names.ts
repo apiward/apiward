@@ -1,5 +1,5 @@
 /** `apiward dictionary`: names that mean one thing in an API and something else in another. */
-import { bitsOf, encodePointer, fittingBits, isForGraphql, plainName, plainTypes, styleOf, USUAL_PLACES, visible, type ApiConfig, type ApiSpec, type FormatPack, type Host, type NamedValue, type NamePlace } from "@apiward/engine";
+import { bitsOf, encodePointer, fittingBits, formatOf, isForGraphql, plainName, plainTypes, styleOf, USUAL_PLACES, visible, type ApiConfig, type ApiSpec, type FormatPack, type Host, type NamedValue, type NamePlace } from "@apiward/engine";
 import { pickPack } from "./diff.ts";
 import { expandGlobs } from "./project.ts";
 
@@ -142,7 +142,7 @@ export async function collectNames(apis: readonly Pick<ApiSpec, "id" | "entry" |
   const familyOf = familiesOf(project.apis ?? []);
   for (const { id: api, entry, files: patterns, format } of apis) {
     const skip = () => about.push({ api, note: NOT_ASKED });
-    if (patterns !== undefined && !isForGraphql(places)) {
+    if (patterns !== undefined && formatOf({ format, files: patterns }) === "graphql" && !isForGraphql(places)) {
       skip();
       continue;
     }
@@ -163,7 +163,11 @@ export async function collectNames(apis: readonly Pick<ApiSpec, "id" | "entry" |
       skip();
       continue;
     }
-    const graph = await (files !== undefined && pack?.assembleFiles !== undefined ? pack.assembleFiles(files, host) : pack?.assemble(first, host));
+    if (files !== undefined && pack !== undefined && pack.assembleFiles === undefined) {
+      about.push({ api, note: `${pack.id} APIs need an entry file, not a file list`, failed: true });
+      continue;
+    }
+    const graph = await (files !== undefined ? pack?.assembleFiles?.(files, host) : pack?.assemble(first, host));
     const version = graph && pack?.version(graph);
     const found = graph === undefined || version === undefined || pack?.supports(version) !== true ? undefined : pack.names?.(graph, version);
     if (found === undefined) {

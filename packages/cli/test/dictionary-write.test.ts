@@ -213,6 +213,39 @@ describe("apiward dictionary write", () => {
     assert.match(run("check").all, /CustomerId isn't in the data dictionary, which has customerId/);
   });
 
+  it("only takes a name for a wrong spelling where the right one is registered", () => {
+    const at = (name: string, place: string) => ({ name, in: place, schema: text, ...(place === "path" ? { required: true } : {}) });
+    api("p.json", {}, [at("customerId", "query"), at("customer_id", "path")]);
+    assert.match(from(["p"], "terms:\n  customerId: { in: [query] }\n").out, /^Added 1 name /);
+    // The case of a header doesn't matter
+    api("p.json", {}, [at("request-id", "header"), at("RequestId", "header")]);
+    assert.match(from(["p"], "in: [property, header]\nterms:\n  Request-Id: {}\n").out, /1 name left out, as apiward check reports it: RequestId\n/);
+    write("g.graphql", "type A { customer_id(customerId: ID): ID }\n");
+    write(".apiward.yaml", "extends: []\ndictionary: { file: names.yaml }\napis:\n  g: { entry: g.graphql }\n");
+    write("names.yaml", "in: [property, field, argument]\nunregistered: { argument: off }\nterms:\n  customerId: { in: [property] }\n");
+    assert.match(run("dictionary", "write").out, /^Added 1 name /);
+  });
+
+  it("registers a field of GraphQL for arguments too, which filter by it", () => {
+    write("g.graphql", "type Order { status: String }\ntype Query { orders: [Order] }\n");
+    write(".apiward.yaml", "extends: []\ndictionary: { file: names.yaml }\napis:\n  g: { entry: g.graphql }\n");
+    for (const places of ["field, argument", "property, field, argument"]) {
+      write("g.graphql", "type Order { status: String }\ntype Query { orders: [Order] }\n");
+      write("names.yaml", `in: [${places}]\nterms: {}\n`);
+      assert.equal(run("dictionary", "write").status, 0);
+      assert.equal(/status:\n[^]*in: \[field, argument\]/.test(read("names.yaml")), places.startsWith("property"), read("names.yaml"));
+      write("g.graphql", "type Order { status: String }\ntype Query { orders(status: String): [Order] }\n");
+      assert.equal(run("check").status, 0);
+    }
+  });
+
+  it("doesn't read only the first of several OpenAPI files", () => {
+    api("p.json", { a: text });
+    write(".apiward.yaml", "extends: []\ndictionary: { file: names.yaml }\napis:\n  p: { files: [p.json], format: openapi }\n");
+    write("names.yaml", "terms: {}\n");
+    assert.match(run("dictionary", "write").err, /p: openapi APIs need an entry file, not a file list\napiward: nothing was written/);
+  });
+
   it("says that GraphQL is left out, and needs none of it then", () => {
     api("p.json", { a: text });
     write("g.graphql", "type A { b: }}}\n");
@@ -240,7 +273,7 @@ describe("apiward dictionary write", () => {
     const now = read("names.yaml");
     assert.match(now, /  customerId:\n    means: "Who buys"\n    in: \[field, argument\]\n/);
     assert.match(now, /  size:\n    means: ""\n    schema: \{ type: integer \}\n/);
-    assert.match(now, /  tags:\n    means: ""\n    schema: \{ type: array \}\n    in: \[field\]\n/);
+    assert.match(now, /  tags:\n    means: ""\n    schema: \{ type: array \}\n    in: \[field, argument\]\n/);
     assert.equal(run("check").status, 0);
     assert.match(run("dictionary").out, /g: GraphQL, whose names only count with a data dictionary/);
   });
