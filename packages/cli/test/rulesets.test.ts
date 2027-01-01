@@ -2,21 +2,18 @@ import assert from "node:assert/strict";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { after, describe, it } from "node:test";
-import { fileURLToPath } from "node:url";
 import { compileSchema, parseJson } from "@apiward/engine";
 import { sandboxUnsupported } from "../src/sandbox/index.ts";
 import { describeService } from "../src/serve/description.ts";
+import { folder, MAIN, runIn } from "./folder.ts";
 
 /** `rulesets:` in the config: for an API that names one, and for a request to the service that does. */
 
-const MAIN = fileURLToPath(new URL("../src/main.ts", import.meta.url));
-const temp = mkdtempSync(join(tmpdir(), "apiward-rulesets-"));
 const running: ChildProcess[] = [];
 after(() => {
   for (const p of running) p.kill("SIGKILL");
-  rmSync(temp, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 type Json = any;
 const env = { ...process.env, NO_COLOR: "1" };
@@ -42,18 +39,8 @@ ${extra}paths:
 `;
 const LIMIT = "x-kong-plugin-rate-limiting: { config: { minute: 5 } }\n";
 
-function project(files: Record<string, string>): string {
-  const dir = mkdtempSync(join(temp, "p-"));
-  for (const [path, text] of Object.entries(files)) {
-    mkdirSync(dirname(join(dir, path)), { recursive: true });
-    writeFileSync(join(dir, path), text);
-  }
-  return dir;
-}
-const run = (dir: string, ...args: string[]) => {
-  const r = spawnSync(process.execPath, [MAIN, ...args], { cwd: dir, encoding: "utf8", env });
-  return { status: r.status, out: r.stdout, err: r.stderr };
-};
+const project = (files: Record<string, string>): string => folder(files).dir;
+const run = (dir: string, ...args: string[]) => runIn(dir, args);
 const APIS = "apis:\n  gateway: { entry: gateway.yaml, ruleset: kong }\n  backend: { entry: openapi.yaml }\n";
 const found = (dir: string, ...args: string[]) => {
   const result = JSON.parse(run(dir, "check", "--format", "json", ...args).out) as Json;

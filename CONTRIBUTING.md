@@ -8,6 +8,7 @@ The most useful contributions right now are reports from real APIs: a false alar
 - **The engine is runtime-neutral.** No `node:*` imports in `packages/engine`; use the host interface ([ADR 0006](docs/adr/0006-host-interface.md)).
 - **Correctness is test-suite gated.** Changes to parsers and validators must keep the official suites in `vendor/` passing.
 - **Performance is a feature.** Changes must keep the `bench/` budgets.
+- **Tests share their setup.** A test that needs files or the CLI takes them from `packages/cli/test/folder.ts`.
 - **Every rule explains itself.** New rules need `why`, `docs` and `tests`.
 
 ## Development

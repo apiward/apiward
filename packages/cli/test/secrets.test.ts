@@ -1,20 +1,17 @@
 /** `apiward:secrets`: a credential that is found isn't printed by anything that shows the finding. */
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { spawn } from "node:child_process";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
-import { after, describe, it } from "node:test";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { describe, it } from "node:test";
+import { pathToFileURL } from "node:url";
 import { Server } from "../src/lsp/server.ts";
 import type { Message } from "../src/lsp/rpc.ts";
 import { runMcp } from "../src/mcp/server.ts";
+import { folder, MAIN, runIn } from "./folder.ts";
 
-const MAIN = fileURLToPath(new URL("../src/main.ts", import.meta.url));
 const env = { ...process.env, NO_COLOR: "1" };
-const temp = mkdtempSync(join(tmpdir(), "apiward-secrets-"));
-after(() => rmSync(temp, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
 
 // In pieces: a whole one in a file looks like a leak
 const TOKEN = "ghp_" + "k3Vx9QmT2bLr7YwN" + "c5HsJ8dFg4ZpR6uKa1Ee";
@@ -30,17 +27,10 @@ ${more}`;
 const CONFIG = 'extends: [apiward:secrets]\nrules: { acme/token: { secret: "acme_[a-z0-9]{12}" } }\napis: { a: { entry: a.yaml } }\n';
 const IDS = ["secrets/known-token", "secrets/url-credentials", "acme/token"];
 
-let n = 0;
-function project(config = CONFIG): string {
-  const dir = join(temp, `p${n++}`);
-  mkdirSync(dir);
-  writeFileSync(join(dir, ".apiward.yaml"), config);
-  writeFileSync(join(dir, "a.yaml"), description());
-  return dir;
-}
+const project = (config = CONFIG): string => folder({ ".apiward.yaml": config, "a.yaml": description() }).dir;
 const run = (dir: string, ...args: string[]) => {
-  const { status, stdout, stderr } = spawnSync(process.execPath, [MAIN, ...args], { cwd: dir, encoding: "utf8", env });
-  return { status, text: stdout + stderr };
+  const { status, all } = runIn(dir, args);
+  return { status, text: all };
 };
 /** Not even a part of one. */
 const hidden = (text: string, what: string) => {

@@ -1,20 +1,11 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { after, describe, it } from "node:test";
-import { fileURLToPath } from "node:url";
+import { describe, it } from "node:test";
+import { folder } from "./folder.ts";
 
-const MAIN = fileURLToPath(new URL("../src/main.ts", import.meta.url));
-const dir = mkdtempSync(join(tmpdir(), "apiward-verify-graphql-"));
-after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
-const cli = (...args: string[]) => {
-  const r = spawnSync(process.execPath, [MAIN, ...args], { cwd: dir, encoding: "utf8", timeout: 60_000, env: { ...process.env, NO_COLOR: "1" } });
-  return { status: r.status, out: r.stdout, err: r.stderr };
-};
+const { dir, run: cli, write: put } = folder();
 const run = (...args: string[]) => cli("verify", ...args);
-const put = (name: string, content: unknown) => (writeFileSync(join(dir, name), typeof content === "string" ? content : JSON.stringify(content)), name);
 
 mkdirSync(join(dir, "schema"));
 put("schema/query.graphql", 'type Query {\n  "Newest first"\n  orders(first: Int): [Order!]!\n  me: User\n}\n');

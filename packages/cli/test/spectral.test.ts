@@ -1,34 +1,21 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { after, describe, it } from "node:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { compileRules, parseJsonPath, parseYaml, queryJsonPath, toValue } from "@apiward/engine";
 import { openapiPack } from "@apiward/format-openapi";
 import { BUILT_IN } from "../../format-openapi/src/spectral/builtin.ts";
 import { convertFile as convertRuleset } from "../src/spectral.ts";
 import { translatePath, Unsupported } from "../../format-openapi/src/spectral/jsonpath.ts";
+import { folder, runIn } from "./folder.ts";
 
-const MAIN = fileURLToPath(new URL("../src/main.ts", import.meta.url));
 const VENDOR = fileURLToPath(new URL("../../../vendor/", import.meta.url));
-const dirs: string[] = [];
-after(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })));
-
-function project(files: Record<string, string>): string {
-  const dir = mkdtempSync(join(tmpdir(), "apiward-spectral-"));
-  dirs.push(dir);
-  for (const [name, text] of Object.entries(files)) {
-    mkdirSync(dirname(join(dir, name)), { recursive: true });
-    writeFileSync(join(dir, name), text);
-  }
-  return dir;
-}
+const project = (files: Record<string, string>): string => folder(files).dir;
 
 function cli(cwd: string, ...args: string[]) {
-  const r = spawnSync(process.execPath, [MAIN, ...args], { cwd, encoding: "utf8" });
-  return { code: r.status, out: r.stdout, err: r.stderr };
+  const { status, out, err } = runIn(cwd, args);
+  return { code: status, out, err };
 }
 
 const path = (s: string) => {

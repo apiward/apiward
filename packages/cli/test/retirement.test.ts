@@ -1,20 +1,10 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { after, describe, it } from "node:test";
-import { fileURLToPath } from "node:url";
+import { describe, it } from "node:test";
 import type { RetirementReport } from "../src/verify/retirement.ts";
+import { folder } from "./folder.ts";
 
-const MAIN = fileURLToPath(new URL("../src/main.ts", import.meta.url));
-const dir = mkdtempSync(join(tmpdir(), "apiward-retirement-"));
-after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
-const put = (name: string, content: unknown) => (writeFileSync(join(dir, name), typeof content === "string" ? content : JSON.stringify(content)), name);
-const run = (...args: string[]) => {
-  const r = spawnSync(process.execPath, [MAIN, "retirement", ...args], { cwd: dir, encoding: "utf8", env: { ...process.env, NO_COLOR: "1", APIWARD_TODAY: "2026-12-26" } });
-  return { status: r.status, out: r.stdout, err: r.stderr };
-};
+const { run: cli, write: put } = folder({}, { APIWARD_TODAY: "2026-12-26" });
+const run = (...args: string[]) => cli("retirement", ...args);
 
 const api = (server: string, ...operations: string[]) => {
   const paths: Record<string, Record<string, object>> = {};

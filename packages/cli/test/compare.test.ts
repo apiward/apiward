@@ -1,19 +1,12 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { after, describe, it } from "node:test";
-import { fileURLToPath } from "node:url";
+import { describe, it } from "node:test";
 import { compareReports, comparisonText, parseReport } from "../src/compare.ts";
+import { folder } from "./folder.ts";
 
-const MAIN = fileURLToPath(new URL("../src/main.ts", import.meta.url));
-const dir = mkdtempSync(join(tmpdir(), "apiward-compare-"));
-after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
-const run = (...args: string[]) => {
-  const r = spawnSync(process.execPath, [MAIN, "check", ...args], { cwd: dir, encoding: "utf8", env: { ...process.env, NO_COLOR: "1" } });
-  return { status: r.status, out: r.stdout, err: r.stderr };
-};
+const { dir, run: cli } = folder();
+const run = (...args: string[]) => cli("check", ...args);
 const write = (name: string, text: string) => writeFileSync(join(dir, name), text);
 const spec = (paths: string[]) => JSON.stringify({ openapi: "3.1.0", info: { title: "A", version: "1" }, paths: Object.fromEntries(paths.map((p) => [p, { get: { responses: { 200: { description: "OK" } } } }])) }, null, 1);
 const rule = (field: string, severity = "warn") => `{ given: "$.paths[*].get", then: { field: ${field}, function: truthy }, message: "needs ${field}", severity: ${severity} }`;

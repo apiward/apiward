@@ -1,22 +1,15 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { after, describe, it } from "node:test";
+import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { MemoryHost, type ApiCases, type ContractCase } from "@apiward/engine";
 import { openapiPack } from "@apiward/format-openapi";
 import { readRecording } from "../src/verify/recorded.ts";
+import { folder } from "./folder.ts";
 
-const MAIN = fileURLToPath(new URL("../src/main.ts", import.meta.url));
 const SAMPLES = fileURLToPath(new URL("../../web/samples/", import.meta.url));
-const dir = mkdtempSync(join(tmpdir(), "apiward-cases-"));
-after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
-const run = (...args: string[]) => {
-  const r = spawnSync(process.execPath, [MAIN, ...args], { cwd: dir, encoding: "utf8", env: { ...process.env, NO_COLOR: "1" } });
-  return { status: r.status, out: r.stdout, err: r.stderr };
-};
+const { dir, run } = folder();
 
 const load = async (text: string) => {
   const graph = await openapiPack.assemble("mem:///a.yaml", new MemoryHost({ "mem:///a.yaml": text }));

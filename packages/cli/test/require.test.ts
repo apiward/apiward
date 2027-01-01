@@ -1,17 +1,10 @@
 /** `require`: what operations have to have, for which of them, and where it is found. */
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { after, describe, it } from "node:test";
-import { fileURLToPath } from "node:url";
+import { describe, it } from "node:test";
 import { check, loadConfig, MemoryHost, requireRule } from "@apiward/engine";
 import { openapiPack } from "@apiward/format-openapi";
+import { folder } from "./folder.ts";
 
-const MAIN = fileURLToPath(new URL("../src/main.ts", import.meta.url));
-const dir = mkdtempSync(join(tmpdir(), "apiward-require-"));
-after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
 
 const text = { type: "string" };
 const responses = { 200: { description: "OK" } };
@@ -235,10 +228,10 @@ describe("what every operation needs", () => {
   });
 
   it("is a rule like any other for check and the gate", () => {
-    const write = (name: string, content: string) => writeFileSync(join(dir, name), content);
-    const run = () => {
-      const r = spawnSync(process.execPath, [MAIN, "check"], { cwd: dir, encoding: "utf8", env: { ...process.env, NO_COLOR: "1" } });
-      return { status: r.status, out: r.stdout + r.stderr };
+    const { write, run: cli } = folder();
+    const run = (...args: string[]) => {
+      const { status, all } = cli("check", ...args);
+      return { status, out: all };
     };
     write("a.json", JSON.stringify(api({ "/a": { get: { responses } } })));
     const config = (more: string) => write(".apiward.yaml", `extends: []\napis: { a: { entry: a.json } }\n${more}`);
@@ -251,16 +244,15 @@ describe("what every operation needs", () => {
     assert.match(run().out, /"apiward\/required" is turned off, so it can't be mandatory/);
     config("require: { o: { only: { apis: [a] }, field: [x-owner] } }\n");
     write("other.json", JSON.stringify(api({})));
-    const other = spawnSync(process.execPath, [MAIN, "check", "other.json", "--config", ".apiward.yaml"], { cwd: dir, encoding: "utf8" });
-    assert.match(other.stdout + other.stderr, /other\.json: not an API of the config, so require there can miss what depends on apis \(o\)/);
+    assert.match(run("other.json", "--config", ".apiward.yaml").out, /other\.json: not an API of the config, so require there can miss what depends on apis \(o\)/);
     // An entry that fits nothing is a mistake, but only a check of all APIs can tell
     config("require: { typo: { only: { paths: [/ordrs] }, field: [x-owner] }, ok: { only: { methods: [GET, POST] }, field: [responses] } }\n");
     assert.match(run().out, /require\.typo in \.apiward\.yaml checks nothing: its only fits no operation/);
     assert.doesNotMatch(run().out, /require\.ok/);
     write(".apiward.yaml", "extends: []\napis: { a: { entry: a.json }, b: { entry: other.json } }\nrequire: { typo: { only: { paths: [/ordrs] }, field: [x-owner] } }\n");
     for (const args of [["--api", "a"], ["a.json", "--config", ".apiward.yaml"]]) {
-      const one = spawnSync(process.execPath, [MAIN, "check", ...args, "--strict-config"], { cwd: dir, encoding: "utf8" });
-      assert.deepEqual([one.status, /checks nothing/.test(one.stderr + one.stdout)], [0, false]);
+      const one = run(...args, "--strict-config");
+      assert.deepEqual([one.status, /checks nothing/.test(one.out)], [0, false]);
     }
     assert.match(run().out, /checks nothing/);
     config("gate: { mandatory: [apiward/required] }\n");

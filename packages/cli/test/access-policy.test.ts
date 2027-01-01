@@ -1,21 +1,14 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { after, describe, it } from "node:test";
+import { describe, it } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { accessPolicy, check, loadConfig, MemoryHost, type AccessClass } from "@apiward/engine";
 import { openapiPack } from "@apiward/format-openapi";
 import { quick } from "./slow-input.ts";
+import { folder } from "./folder.ts";
 
-const MAIN = fileURLToPath(new URL("../src/main.ts", import.meta.url));
-const dir = mkdtempSync(join(tmpdir(), "apiward-policy-"));
-after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
-const run = (...args: string[]) => {
-  const r = spawnSync(process.execPath, [MAIN, ...args], { cwd: dir, encoding: "utf8", env: { ...process.env, NO_COLOR: "1" } });
-  return { status: r.status, out: r.stdout, err: r.stderr };
-};
+const { dir, run } = folder();
 
 const responses = { 200: { description: "OK" } };
 const securitySchemes = { oauth: { type: "oauth2", flows: {} }, key: { type: "apiKey", in: "header", name: "X-Key" } };

@@ -1,22 +1,14 @@
 /** `apiward dictionary write`: the data dictionary made from the APIs, and what happens to one that is there. */
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { after, describe, it } from "node:test";
-import { fileURLToPath } from "node:url";
+import { describe, it } from "node:test";
 import { loadDictionary, parseYaml, toValue } from "@apiward/engine";
+import { folder } from "./folder.ts";
 
-const MAIN = fileURLToPath(new URL("../src/main.ts", import.meta.url));
-const dir = mkdtempSync(join(tmpdir(), "apiward-write-"));
-after(() => rmSync(dir, { recursive: true, force: true }));
+const { dir, run } = folder();
 const write = (name: string, content: string) => writeFileSync(join(dir, name), content);
 const read = (name = "dictionary.yaml") => readFileSync(join(dir, name), "utf8");
-const run = (...args: string[]) => {
-  const r = spawnSync(process.execPath, [MAIN, ...args], { cwd: dir, encoding: "utf8", env: { ...process.env, NO_COLOR: "1" } });
-  return { status: r.status, out: r.stdout, err: r.stderr, all: r.stdout + r.stderr };
-};
 const api = (name: string, properties: object, parameters: object[] = []) => write(name, JSON.stringify({ openapi: "3.1.0", info: { title: "A", version: "1" }, paths: { "/t": { get: { parameters, responses: { 200: { description: "OK" } } } } }, components: { schemas: { T: { type: "object", properties } } } }));
 const config = (more = "") => write(".apiward.yaml", `extends: []\n${more}apis:\n  a: { entry: a.json }\n  b: { entry: b.json }\n  c: { entry: c.json }\n`);
 const terms = (text = read()) => (toValue(parseYaml(text, "mem:///d.yaml").doc!.root) as { terms: Record<string, any> }).terms;

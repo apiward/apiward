@@ -1,24 +1,17 @@
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, request, type Server } from "node:http";
 import { connect, createServer as createTcp, type AddressInfo } from "node:net";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { after, describe, it } from "node:test";
-import { fileURLToPath } from "node:url";
+import { describe, it } from "node:test";
 import { gzipSync } from "node:zlib";
+import { folder, MAIN } from "./folder.ts";
 
-const MAIN = fileURLToPath(new URL("../src/main.ts", import.meta.url));
-const dir = mkdtempSync(join(tmpdir(), "apiward-verify-"));
-after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
+const { dir, run: cli, write: put } = folder();
 const env = { ...process.env, NO_COLOR: "1" };
-const run = (...args: string[]) => {
-  const r = spawnSync(process.execPath, [MAIN, "verify", ...args], { cwd: dir, encoding: "utf8", env });
-  return { status: r.status, out: r.stdout, err: r.stderr };
-};
-const put = (name: string, content: unknown) => (writeFileSync(join(dir, name), typeof content === "string" ? content : JSON.stringify(content)), name);
+const run = (...args: string[]) => cli("verify", ...args);
 
 const json = (schema: object) => ({ "application/json": { schema } });
 const API = {
@@ -227,7 +220,7 @@ describe("apiward verify: recorded traffic", () => {
     put("t.jsonl", lines({ url: "/m", answer: {} }));
     const { issues } = JSON.parse(run("t.jsonl", "--config", "two.yaml", "--format", "json").out);
     assert.equal(issues.some((i: Found & { api: string }) => i.api === "a"), true);
-    assert.match(spawnSync(process.execPath, [MAIN, "check", "--config", "two.yaml"], { cwd: dir, encoding: "utf8", env }).stderr, /traffic\/not-covered in the gate is for apiward verify, so nothing is said about it here/);
+    assert.match(cli("check", "--config", "two.yaml").err, /traffic\/not-covered in the gate is for apiward verify, so nothing is said about it here/);
   });
   it("takes no proof from what a gateway, HTTP itself or a browser's export does", () => {
     for (const status of [401, 403, 404, 429, 500, 503]) assert.deepEqual(found(lines(LIST, { url: "/v1/nothing", status })).issues, [], String(status));

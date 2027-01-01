@@ -1,36 +1,21 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { after, describe, it } from "node:test";
-import { fileURLToPath } from "node:url";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, it } from "node:test";
 import type { FormatPack, Rule } from "@apiward/engine";
 import { explainApis } from "../src/explain-api.ts";
 import { failedRules, gateFor } from "../src/gate.ts";
 import { readConfig } from "../src/project.ts";
 import { checkViews, host, packs, prepare } from "../src/runner.ts";
 import { sandboxUnsupported } from "../src/sandbox/index.ts";
+import { folder, runIn } from "./folder.ts";
 
 /** `apiward explain --api`: it must say what `check` does, and not what it should do. */
 
-const MAIN = fileURLToPath(new URL("../src/main.ts", import.meta.url));
-const temp = realpathSync(mkdtempSync(join(tmpdir(), "apiward-explain-api-")));
-after(() => rmSync(temp, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
 type Json = any;
 
-function project(files: Record<string, string>): string {
-  const dir = mkdtempSync(join(temp, "p-"));
-  for (const [name, text] of Object.entries(files)) {
-    mkdirSync(dirname(join(dir, name)), { recursive: true });
-    writeFileSync(join(dir, name), text);
-  }
-  return dir;
-}
-const run = (dir: string, ...args: string[]) => {
-  const r = spawnSync(process.execPath, [MAIN, ...args], { cwd: dir, encoding: "utf8", env: { ...process.env, NO_COLOR: "1" } });
-  return { status: r.status, out: r.stdout, err: r.stderr };
-};
+const project = (files: Record<string, string>): string => folder(files).dir;
+const run = (dir: string, ...args: string[]) => runIn(dir, args);
 const json = (dir: string, ...args: string[]): Json => JSON.parse(run(dir, "explain", "--format", "json", ...args).out);
 
 const CONFIG = `extends: [apiward:recommended, apiward:agents, ./standards]
