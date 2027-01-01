@@ -281,7 +281,7 @@ export async function checkApi(api: ApiSpec, options: CheckOptions): Promise<Api
   if ("stopped" in opened) return opened.stopped;
   const { pack, version, graph, entry, reporter } = opened;
   const base = { api: api.id, format: pack.id, toolErrors: [] as string[] };
-  const rules = planRules(pack, version, api, options).flatMap(({ rule, severity, notFor }) => (notFor !== undefined || severity === "off" ? [] : [{ rule, severity }]));
+  const rules = planRules(pack, version, api, options).flatMap(({ rule, severity, setBy, notFor }) => (notFor !== undefined || severity === "off" ? [] : [{ rule, severity, setBy }]));
   const walked = walk(graph, entry, pack, version, rules, options.context ?? "dev", reporter, { id: api.id, format: pack.id, version });
   await Promise.all(walked.asyncEnds.map((f) => f()));
   const nodesVisited = walked.count;
@@ -402,15 +402,15 @@ function walk(
   entry: Document,
   pack: FormatPack,
   version: string,
-  rules: readonly { readonly rule: Rule; readonly severity: Severity }[],
+  rules: readonly (Pick<PlannedRule, "rule" | "setBy"> & { readonly severity: Severity })[],
   context: string,
   reporter: Reporter,
   api: RuleContext["api"],
 ): { count: number; asyncEnds: (() => Promise<void>)[] } {
   const tree = pack.types(version);
   const active: ActiveRule[] = [];
-  for (const { rule, severity } of rules) {
-    const ctx = contextFor(rule, severity, { api, context, graph, pack, reporter });
+  for (const { rule, severity, setBy } of rules) {
+    const ctx = contextFor(rule, severity, setBy !== "rule", { api, context, graph, pack, reporter });
     active.push({ rule, severity, visitors: guardVisitors(rule, ctx, entry, reporter) });
   }
 
@@ -609,7 +609,7 @@ function walk(
  * What a rule can use. In a function of its own, as the fixes of an issue keep it: from within the walk, it would keep
  * all rules and everything that they and the walk remember, for as long as somebody has the issue.
  */
-function contextFor(rule: Rule, severity: Severity, { api, context, graph, pack, reporter }: Pick<RuleContext, "api" | "context" | "graph"> & { readonly pack: FormatPack; readonly reporter: Reporter }): RuleContext {
+function contextFor(rule: Rule, severity: Severity, isSet: boolean, { api, context, graph, pack, reporter }: Pick<RuleContext, "api" | "context" | "graph"> & { readonly pack: FormatPack; readonly reporter: Reporter }): RuleContext {
   return {
     api,
     context,
@@ -619,7 +619,7 @@ function contextFor(rule: Rule, severity: Severity, { api, context, graph, pack,
       const pointer = r.path ? [...visit.pointer, ...r.path] : visit.pointer;
       reporter.rule(rule, severity, visit.doc, pointer, node, r.message, r.onKey, r.fixes);
     },
-    reportAt: (doc, pointer, node, message, keyOf, fixes, detail) => reporter.rule(rule, severity, doc, pointer, node, message, keyOf, fixes, detail),
+    reportAt: (doc, pointer, node, message, keyOf, fixes, detail, own) => reporter.rule(rule, isSet ? severity : (own ?? severity), doc, pointer, node, message, keyOf, fixes, detail),
     resolve: (doc, node) => {
       const ref = pack.refOf(node);
       return ref === undefined ? undefined : graph.resolve(doc, ref, node);

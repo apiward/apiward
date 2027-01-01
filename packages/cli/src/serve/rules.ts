@@ -1,5 +1,5 @@
 /** The rules of the service, ready to be used: the project's own, and each rule set. */
-import { ACCESS_POLICY, MemoryHost, type ProjectConfig, type SeveritySetting } from "@apiward/engine";
+import { MemoryHost, PROJECT_RULES, type ProjectConfig, type SeveritySetting } from "@apiward/engine";
 import { verifyGates } from "../gate.ts";
 import { OPTIONAL_PACKS } from "../packs.ts";
 import type { ProjectRun } from "../project.ts";
@@ -58,7 +58,7 @@ export async function listRules({ run, config }: View, context: string): Promise
   const unused = new Set(OPTIONAL_PACKS.filter((name) => !run.optional.includes(name)).flatMap((name) => [...optionalRules(name).keys()]));
   return withProjectRules(run, async (custom) => {
     if (config !== undefined) verifyGates(config, run, custom, { context, recommended: run.recommended });
-    return [...[...builtIn.values()].filter((m) => m.id !== ACCESS_POLICY.id && (run.recommended || !recommended.has(m.id)) && !unused.has(m.id)), ...custom.map((r) => r.meta)]
+    return [...[...builtIn.values()].filter((m) => !PROJECT_RULES.some((r) => r.meta.id === m.id) && (run.recommended || !recommended.has(m.id)) && !unused.has(m.id)), ...custom.map((r) => r.meta)]
       .map((m): RuleInfo => {
         const set = run.overrides.get(m.id);
         return {

@@ -1,6 +1,9 @@
 export * from "./model.ts";
 export * from "./access.ts";
 export * from "./api-names.ts";
+export * from "./name-types.ts";
+export { DICTIONARY, dictionaryRule, type Dictionary } from "./dictionary.ts";
+export { loadDictionary } from "./project/dictionary.ts";
 export * from "./issue.ts";
 export * from "./host.ts";
 export * from "./format.ts";

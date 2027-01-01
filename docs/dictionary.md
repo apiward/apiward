@@ -50,9 +50,63 @@ dictionary:
 
 The spelling doesn't matter there. When a name doesn't differ any more, the result says that you can take it out.
 
+## Register the names
+
+A data dictionary says once what each name means and which type it has. `apiward check` then reports every name in your APIs that isn't in it. Put it in a file of its own, and name that in `.apiward.yaml`:
+
+```yaml
+dictionary:
+  file: dictionary.yaml
+```
+
+```yaml
+# yaml-language-server: $schema=https://cdn.jsdelivr.net/npm/apiward/schema/dictionary-v1.json
+terms:
+  customerID:
+    means: The customer in the CRM. Never changes
+    schema: { type: string, format: uuid }
+    insteadOf: [custId, clientNumber]
+    extended: error
+  displayName:
+    means: What people see
+    schema: { type: string }
+
+allow:
+  - { pattern: "^is[A-Z]", means: A yes or no }
+
+flag:
+  - any: ["(Str|Obj)$", "^tmp"]
+    except: ["^tmpfs"]
+    message: Leave the technical type out of the name
+    flags: [nameStr, tmpOrder]
+    passes: [tmpfsSize]
+  - all: ["^customer", "Name$"]
+    in: [property]
+    severity: warn
+    message: Customers have one name
+    instead: displayName
+```
+
+| Field | |
+|---|---|
+| `unregistered` | The severity for a name that is neither in `terms` nor fits `allow`: `error` (default), `warn`, `info` or `off` |
+| `terms` | The registered names, written exactly as they have to be. All fields of a term can be left out |
+| `means` | For people. Nothing checks it |
+| `schema` | Its `type`, or a list of them, and its `format`. Only types that contradict it are reported, [as between APIs](#what-counts) |
+| `insteadOf` | Other names for the same, which are reported with the right one |
+| `extended` | The severity for longer names with this one in them, such as `customerIDName` and `oldCustomerID`. It compares whole words, so `customerIdentity` is fine. Default: `off`, because for `id` it would report `orderId` too |
+| `allow` | Patterns of names that don't have to be registered |
+| `flag` | Patterns of names that you don't want, each with your `message`, and if you like a `severity` and the registered name to use `instead` |
+
+A name that is registered is always fine, also if a pattern fits it. So if `customerIDType` is right, register it. Other names get one finding: the first of `insteadOf`, `flag`, `extended` and `unregistered` that has something to say.
+
+**Patterns** are regular expressions, such as `^tmp` or `/^tmp/i`. An entry has one of `pattern`, `any` (one of them fits) and `all` (each of them fits), and can have `except` (none of them fits) and `in` (only `property` or only `parameter`). With `flags` and `passes` you test an entry: Apiward tells you if it doesn't report the first ones, or reports one of the others.
+
+**APIs that exist** can have hundreds of names that nobody has registered. Start with a [baseline](configuration.md#baselines), which accepts them, or with `unregistered: info`. All findings belong to the rule `apiward/dictionary`. If you give it a severity under `rules`, that one counts for all of them.
+
 ## In a pipeline
 
-The exit code is `1` if names differ that may not, and `3` if a file can't be read. `--format json` has all differences, also those that are allowed, with their `reason`.
+For the dictionary file, `apiward check` is enough. For `apiward dictionary`, the exit code is `1` if names differ that may not, and `3` if a file can't be read. `--format json` has all differences, also those that are allowed, with their `reason`.
 
 A tool can compare names and types, but not whether two teams mean the same by a word. For the style of names in each API, [write a rule](rules.md) with the function `casing`.
 

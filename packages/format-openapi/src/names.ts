@@ -1,5 +1,5 @@
 /** The properties and parameters of an API with their types, for `apiward dictionary`. */
-import { encodePointer, get, isArray, isObject, isString, keysTo, type ApiGraph, type ApiNames, type Document, type NamedValue, type Node, type PointerSegment, type Step, type Target } from "@apiward/engine";
+import { get, isArray, isObject, isString, keysTo, type ApiGraph, type ApiNames, type Document, type NamedValue, type Node, type Step, type Target } from "@apiward/engine";
 import { isMappedFile, isUnchecked, splitRef } from "./assemble.ts";
 import type { Family } from "./types.ts";
 import { walkParts } from "./walk.ts";
@@ -80,11 +80,10 @@ export function namesOf(graph: ApiGraph, family: Family, version: string): ApiNa
   const out = new Map<string, Omit<NamedValue, "count"> & { count: number }>();
   const add = (name: string, where: NamedValue["in"], start: Target, step: Step, schema: Node | undefined) => {
     const found = typesOf(start.doc, schema);
-    if (found?.length === 0) return; // only null
     const key = JSON.stringify([where, name, found]);
     const before = out.get(key);
     if (before !== undefined) before.count++;
-    else out.set(key, { name, in: where, ...(found !== undefined ? { types: found } : {}), count: 1, place: () => ({ uri: start.doc.uri, pointer: encodePointer([...start.pointer, ...keysTo(step)].map(short)) }) });
+    else out.set(key, { name, in: where, ...(found !== undefined ? { types: found } : {}), count: 1, place: () => ({ uri: start.doc.uri, path: [...start.pointer, ...keysTo(step)] }) });
   };
 
   let lost: string | undefined;
@@ -119,5 +118,3 @@ function both(a: readonly string[] | undefined, b: readonly string[] | undefined
   const found = a.flatMap((x) => b.flatMap((y) => (x === y || (x.startsWith("string") && y === "string") || (x === "integer" && y === "number") ? [x] : (y.startsWith("string") && x === "string") || (y === "integer" && x === "number") ? [y] : [])));
   return found.length > 0 ? unique(found) : a;
 }
-const LONGEST_KEY = 200;
-const short = (key: PointerSegment): PointerSegment => (typeof key === "string" && key.length > LONGEST_KEY ? `${key.slice(0, LONGEST_KEY)}…` : key);

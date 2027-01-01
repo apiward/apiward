@@ -66,9 +66,9 @@ for (const [from, to] of [
   mkdirSync(dirname(join(OUT, to)), { recursive: true });
   cpSync(src, join(OUT, to));
 }
-// Permanent URL for editors (D9): https://cdn.jsdelivr.net/npm/apiward/schema/config-v1.json
+// Permanent URLs for editors (D9), such as https://cdn.jsdelivr.net/npm/apiward/schema/config-v1.json
 mkdirSync(join(OUT, "schema"), { recursive: true });
-cpSync(join(ROOT, "packages/engine/src/project/config-v1.json"), join(OUT, "schema", "config-v1.json"));
+for (const name of ["config-v1.json", "dictionary-v1.json"]) cpSync(join(ROOT, "packages/engine/src/project", name), join(OUT, "schema", name));
 
 // The documentation for web pages, in one file: https://cdn.jsdelivr.net/npm/apiward/docs/apiward-docs.js
 const docs = buildDocs(join(OUT, "docs"));
@@ -95,6 +95,7 @@ const manifest = {
     "./graphql": "./format-graphql/src/index.js",
     "./docs": { types: "./docs/apiward-docs.d.ts", default: "./docs/apiward-docs.js" },
     "./schema/config-v1.json": "./schema/config-v1.json",
+    "./schema/dictionary-v1.json": "./schema/dictionary-v1.json",
     "./package.json": "./package.json",
   },
   files: ["cli", "engine", "format-openapi", "format-graphql", "mock", "docs", "schema", "LICENSE", "README.md"],

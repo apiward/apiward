@@ -84,6 +84,8 @@ export interface ProjectConfig {
   readonly access?: readonly AccessClass[];
   /** For `apiward dictionary`: names that may differ between APIs, with the reasons. */
   readonly mayDiffer?: Readonly<Record<string, string>>;
+  /** Absolute URI of the file with the registered names. */
+  readonly dictionary?: string;
   /** They are below `names`, as the field was called in 0.68. */
   readonly usesNames?: true;
   readonly rulesets: Readonly<Record<string, RuleSet>>;
@@ -111,13 +113,8 @@ export interface ConfigError {
   readonly start?: Position;
 }
 
-let validator: CompiledSchema | undefined;
-
-/**
- * Parse and validate `.apiward.yaml` / `.apiward.json` text (FR-IN-7, configuration.md). With `settingsOnly`, an
- * API needs no files: the service gets them with each request.
- */
-export function loadConfig(text: string, uri: string, options: { readonly settingsOnly?: boolean } = {}): { config?: ProjectConfig; errors: ConfigError[] } {
+/** A file with settings, if it is as its schema says. */
+export function readSettings(text: string, uri: string, schema: CompiledSchema, what: string): { doc?: Document; errors: ConfigError[] } {
   const parsed = /\.json$/i.test(uri) ? parseJson(text, uri) : parseYaml(text, uri);
   const doc = parsed.doc;
   const errors: ConfigError[] = parsed.diagnostics.map((d) => ({
@@ -129,11 +126,10 @@ export function loadConfig(text: string, uri: string, options: { readonly settin
   if (doc === undefined || errors.length > 0) return { errors };
 
   if (doc.root.kind !== "object") {
-    return { errors: [{ uri, pointer: "", message: "the config must be a mapping (key: value pairs)", start: positionAt(doc, doc.root.range.start) }] };
+    return { errors: [{ uri, pointer: "", message: `the ${what} must be a mapping (key: value pairs)`, start: positionAt(doc, doc.root.range.start) }] };
   }
 
-  validator ??= compileSchema(configSchema, { dialect: "2020-12", baseUri: configSchema.$id });
-  for (const err of validator.validate(doc.root)) {
+  for (const err of schema.validate(doc.root)) {
     errors.push({
       uri,
       pointer: pointerOf(err.instancePointer),
@@ -143,6 +139,19 @@ export function loadConfig(text: string, uri: string, options: { readonly settin
     });
   }
   if (errors.length > 0) return { errors: dedupe(errors) };
+  return { doc, errors };
+}
+
+let validator: CompiledSchema | undefined;
+
+/**
+ * Parse and validate `.apiward.yaml` / `.apiward.json` text (FR-IN-7, configuration.md). With `settingsOnly`, an
+ * API needs no files: the service gets them with each request.
+ */
+export function loadConfig(text: string, uri: string, options: { readonly settingsOnly?: boolean } = {}): { config?: ProjectConfig; errors: ConfigError[] } {
+  validator ??= compileSchema(configSchema, { dialect: "2020-12", baseUri: configSchema.$id });
+  const { doc, errors } = readSettings(text, uri, validator, "config");
+  if (doc === undefined) return { errors };
 
   const raw = toValue(doc.root) as RawConfig;
   const root = uri.slice(0, uri.lastIndexOf("/") + 1);
@@ -185,6 +194,7 @@ export function loadConfig(text: string, uri: string, options: { readonly settin
   if (cycle !== undefined) errors.push(errorAt(doc, ["apis", cycle[0] as string, "supersedes"], `supersedes forms a cycle: ${cycle.join(" → ")}`));
   if (errors.length > 0) return { errors };
 
+  const dictionary = raw.dictionary?.file ?? raw.names?.file;
   const mayDiffer = raw.names?.mayDiffer === undefined ? raw.dictionary?.mayDiffer : { ...raw.names.mayDiffer, ...raw.dictionary?.mayDiffer };
   return {
     errors: [],
@@ -199,6 +209,7 @@ export function loadConfig(text: string, uri: string, options: { readonly settin
       rules: raw.rules ?? {},
       ...(raw.gate !== undefined ? { gate: gateFrom(raw.gate) } : {}),
       ...(mayDiffer !== undefined ? { mayDiffer } : {}),
+      ...(dictionary !== undefined ? { dictionary: resolveUri(root, dictionary) } : {}),
       ...(raw.names !== undefined ? { usesNames: true as const } : {}),
       ...(raw.access !== undefined ? { access: classes.map(([name, c]) => ({ name, ...c })) } : {}),
       rulesets: Object.fromEntries(
@@ -299,6 +310,7 @@ interface RawApi {
 }
 
 interface RawDictionary {
+  file?: string;
   mayDiffer?: Record<string, string>;
 }
 
@@ -335,7 +347,7 @@ function lineageCycle(apis: readonly ApiConfig[]): string[] | undefined {
   return undefined;
 }
 
-function errorAt(doc: Document, path: readonly PointerSegment[], message: string): ConfigError {
+export function errorAt(doc: Document, path: readonly PointerSegment[], message: string): ConfigError {
   const node: Node | undefined = at(doc.root, path);
   return { uri: doc.uri, pointer: pointerOf(path), message, ...(node ? { start: positionAt(doc, node.range.start) } : {}) };
 }

@@ -8,6 +8,9 @@ import { openapiPack } from "@apiward/format-openapi";
 import type { PackSet, RuleLayer } from "./packs.ts";
 import {
   ACCESS_POLICY,
+  DICTIONARY,
+  dictionaryRule,
+  loadDictionary,
   accessPolicy,
   at,
   compileRules,
@@ -117,7 +120,7 @@ export interface ProjectRun {
   readonly modules: { readonly id?: string; readonly module: string; readonly options?: Record<string, unknown>; /** The file whose `rules` name it, for one with an ID. */ readonly declaredIn?: string }[];
   /** Notes about severities that do nothing, if it takes the IDs of the packs' rules in TypeScript to know. */
   readonly unused?: (loaded: readonly string[]) => string[];
-  /** Files of the rule packs in use. */
+  /** Files of the rule packs in use, and the data dictionary. */
   readonly packFiles: readonly string[];
 }
 
@@ -175,6 +178,13 @@ export async function prepareProject(
   }
 
   if (config.access !== undefined) byId.set(ACCESS_POLICY.id, { ...accessPolicy(config.access, openapiPack.access), tier: 1, baseUri: config.uri, source: config.uri });
+  if (config.dictionary !== undefined) {
+    const file = await readOptional(host, config.dictionary, config.root);
+    const loaded = file.text === undefined ? undefined : loadDictionary(file.text, config.dictionary);
+    if (loaded === undefined) errors.push(errorIn(config.doc, config.uri, ["dictionary", "file"], `dictionary.file: ${file.error ?? "there is no such file"}`));
+    else if (loaded.dictionary === undefined) errors.push(...loaded.errors);
+    else byId.set(DICTIONARY.id, { ...dictionaryRule(loaded.dictionary, openapiPack.names), tier: 1, baseUri: config.uri, source: config.dictionary });
+  }
 
   const apis: ApiSpec[] = [];
   for (const api of selected) {
@@ -216,7 +226,7 @@ export async function prepareProject(
     overrides,
     overridesFrom,
     modules,
-    packFiles: [...new Set([...(packSet?.layers ?? []).map((l) => l.uri), ...(packSet?.files ?? [])])],
+    packFiles: [...new Set([...(config.dictionary !== undefined ? [config.dictionary] : []), ...(packSet?.layers ?? []).map((l) => l.uri), ...(packSet?.files ?? [])])],
   };
 }
 

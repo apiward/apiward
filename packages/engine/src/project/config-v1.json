@@ -27,6 +27,7 @@
       "description": "Names that all APIs of the project share, for apiward dictionary",
       "additionalProperties": false,
       "properties": {
+        "file": { "type": "string", "minLength": 1, "description": "The file with the registered names, relative to this one" },
         "mayDiffer": {
           "type": "object",
           "description": "Names that may mean something else in another API, each with the reason",

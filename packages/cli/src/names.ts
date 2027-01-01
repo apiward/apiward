@@ -1,5 +1,5 @@
 /** `apiward dictionary`: names that mean one thing in an API and something else in another. */
-import { visible, type ApiConfig, type ApiSpec, type FormatPack, type Host, type NamedValue } from "@apiward/engine";
+import { bitsOf, encodePointer, fittingBits, plainName, plainTypes, visible, type ApiConfig, type ApiSpec, type FormatPack, type Host, type NamedValue } from "@apiward/engine";
 import { pickPack } from "./diff.ts";
 
 export interface Variant {
@@ -31,23 +31,15 @@ export interface NamesReport {
 const MOST_GROUPS = 1000;
 const NOT_READ = "not an API description that Apiward can read; apiward check says more";
 
-/** `customer_id` and `customerId` are the same name, but `p99_9` isn't `p999`. */
-const plainly = (name: string) => name.replace(/(?<!\d)[_\-. ]|[_\-. ](?!\d)/g, "").toLowerCase() || name;
-
-/** Formats of texts that exclude each other. Others can overlap, such as `uri` and `url`, or are known only to the team. */
-const FORMATS = ["date", "date-time", "time", "duration", "uuid", "ipv4", "ipv6", "email", "uri"].map((format) => `string (${format})`);
-/** Each type has a bit, so that many can be compared. */
-const TYPES = ["string", "integer", "number", "boolean", "object", "array", ...FORMATS];
-/** Without a format that can't contradict another one. */
-const plainType = (type: string) => (type.startsWith("string (") && !FORMATS.includes(type) ? "string" : type);
-const plainTypes = ({ types = [] }: Use) => [...new Set(types.map(plainType))].sort();
-const bitsOf = (types: readonly string[]) => types.reduce((all, type) => all | (1 << TYPES.indexOf(type)), 0);
-const [STRING, TEXTS, NUMBERS] = [bitsOf(["string"]), bitsOf(["string", ...FORMATS]), bitsOf(["integer", "number"])];
-/** All types that fit these. Without a format, a text can have any. */
-const fitting = (bits: number) => bits | ((bits & STRING) !== 0 ? TEXTS : (bits & TEXTS) !== 0 ? STRING : 0) | ((bits & NUMBERS) !== 0 ? NUMBERS : 0);
-
 /** `family`: the first version of the API. */
 type Use = NamedValue & { readonly api: string; readonly family: string };
+
+const LONGEST_KEY = 200;
+/** Keys can be long, and thousands of names can be below one. */
+function placeOf(use: Use): { readonly uri: string; readonly pointer: string } {
+  const { uri, path } = use.place();
+  return { uri, pointer: encodePointer(path.map((key) => (typeof key === "string" && key.length > LONGEST_KEY ? `${key.slice(0, LONGEST_KEY)}…` : key))) };
+}
 
 function variantsOf(uses: readonly Use[], is: (use: Use) => string): Variant[] {
   const found = new Map<string, Map<string, { api: string; count: number; use: Use }>>();
@@ -59,7 +51,7 @@ function variantsOf(uses: readonly Use[], is: (use: Use) => string): Variant[] {
     else apis.set(use.api, { api: use.api, count: use.count, use });
   }
   const all = [...found].sort(([a, x], [b, y]) => y.size - x.size || (a < b ? -1 : 1));
-  return all.map(([text, apis]) => ({ is: text, apis: [...apis.values()].map(({ api, count, use }) => ({ api, count, ...use.place() })) }));
+  return all.map(([text, apis]) => ({ is: text, apis: [...apis.values()].map(({ api, count, use }) => ({ api, count, ...placeOf(use) })) }));
 }
 
 /** Whether the types in two APIs contradict each other. What one API does by itself is its own matter. */
@@ -67,14 +59,14 @@ function contradicts(uses: readonly Use[]): boolean {
   // The only family of these types, or undefined if there are several
   const groups = new Map<number, string | undefined>();
   for (const use of uses) {
-    const bits = bitsOf(plainTypes(use));
+    const bits = bitsOf(plainTypes(use.types));
     if (!groups.has(bits)) groups.set(bits, use.family);
     else if (groups.get(bits) !== use.family) groups.set(bits, undefined);
     if (groups.size > MOST_GROUPS) return true;
   }
   const all = [...groups];
   return all.some(([a, family], i) => {
-    const fits = fitting(a);
+    const fits = fittingBits(a);
     for (let k = i + 1; k < all.length; k++) {
       const [b, other] = all[k] as [number, string | undefined];
       if ((fits & b) === 0 && (family === undefined || family !== other)) return true;
@@ -86,12 +78,12 @@ function contradicts(uses: readonly Use[]): boolean {
 export function compareNames(all: readonly { readonly api: string; readonly family?: string; readonly names: readonly NamedValue[] }[], mayDiffer: Readonly<Record<string, string>> = {}): Pick<NamesReport, "shared" | "differences" | "unused"> {
   const byName = new Map<string, Use[]>();
   for (const { api, family = api, names } of all) for (const value of names) {
-    const key = plainly(value.name);
+    const key = plainName(value.name);
     const uses = byName.get(key);
     if (uses === undefined) byName.set(key, [{ ...value, api, family }]);
     else uses.push({ ...value, api, family });
   }
-  const reasons = new Map(Object.entries(mayDiffer).map(([name, reason]) => [plainly(name), reason]));
+  const reasons = new Map(Object.entries(mayDiffer).map(([name, reason]) => [plainName(name), reason]));
   const used = new Set<string>();
   let shared = 0;
   const differences: Difference[] = [];
@@ -103,8 +95,8 @@ export function compareNames(all: readonly { readonly api: string; readonly fami
       if (reason !== undefined) used.add(key);
       differences.push({ name: (kind === "spelling" ? variants[0]?.is : mostly(uses)) ?? key, kind, variants, ...(reason !== undefined ? { reason } : {}) });
     };
-    const typed = uses.filter((u) => u.types !== undefined);
-    if (contradicts(typed)) found("type", variantsOf(typed, (u) => plainTypes(u).join(" or ")));
+    const typed = uses.filter((u) => u.types !== undefined && u.types.length > 0);
+    if (contradicts(typed)) found("type", variantsOf(typed, (u) => plainTypes(u.types).join(" or ")));
     // A team can write parameters in another way than properties
     for (const where of ["property", "parameter"] as const) {
       const own = uses.filter((u) => u.in === where);
@@ -112,7 +104,7 @@ export function compareNames(all: readonly { readonly api: string; readonly fami
     }
   }
   const isBefore = (a: Difference, b: Difference) => a.name.toLowerCase() < b.name.toLowerCase() || (a.name.toLowerCase() === b.name.toLowerCase() && a.kind > b.kind);
-  return { shared, differences: differences.sort((a, b) => (isBefore(a, b) ? -1 : 1)), unused: Object.keys(mayDiffer).filter((name) => !used.has(plainly(name))) };
+  return { shared, differences: differences.sort((a, b) => (isBefore(a, b) ? -1 : 1)), unused: Object.keys(mayDiffer).filter((name) => !used.has(plainName(name))) };
 }
 
 /** The name as most APIs write it. */
