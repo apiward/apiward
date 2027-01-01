@@ -415,17 +415,18 @@ function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 
-/** The entries of `access` and `require` that are for certain APIs: for another name, they can say something else. */
-export function entriesForApis({ access = [], require = [] }: Pick<ProjectConfig, "access" | "require">): { readonly setting: "access" | "require"; readonly entries: readonly string[] }[] {
+/** The entries of `access` and `require` that are for certain APIs: for another name, they can say something else. With a format, only those for it. */
+export function entriesForApis({ access = [], require = [] }: Pick<ProjectConfig, "access" | "require">, format?: string): { readonly setting: "access" | "require"; readonly entries: readonly string[] }[] {
   return [
     { setting: "access" as const, entries: access.filter((c) => c.apis !== undefined).map((c) => c.name) },
-    { setting: "require" as const, entries: require.filter((r) => r.severity !== "off" && (r.only?.apis ?? r.except?.apis) !== undefined).map((r) => r.name) },
+    { setting: "require" as const, entries: require.filter((r) => r.severity !== "off" && (format === undefined || isEntryForGraphql(r) === (format === "graphql")) && (r.only?.apis ?? r.except?.apis) !== undefined).map((r) => r.name) },
   ].filter((e) => e.entries.length > 0);
 }
 
 /** What to tell about entries of `require` that fitted no operation, once all APIs of these parts of the config were checked. */
 export function idleEntries(parts: readonly ProjectConfig[], rules: readonly Rule[], result: CheckResult): string[] {
-  const others = new Set(result.apis.filter((a) => a.format === "graphql").map((a) => a.api));
-  const apis = parts.flatMap((c) => c.apis.map((a) => ({ id: a.id, isGraphql: formatOf(a) === "graphql" || others.has(a.id) })));
+  const read = new Map(result.apis.map((a) => [a.api, a.format]));
+  const format = (a: ApiConfig) => read.get(a.id) ?? a.format ?? (formatOf(a) === "graphql" ? "graphql" : undefined);
+  const apis = parts.flatMap((c) => c.apis.map((a) => { const is = format(a); return { id: a.id, isGraphql: is === undefined ? undefined : is === "graphql" }; }));
   return unusedRequirements(rules, apis).map((name) => `require.${name} in ${(parts[0]?.uri ?? "").replace(/^.*\//, "")} checks nothing: no operation fits it`);
 }

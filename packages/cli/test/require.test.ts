@@ -364,6 +364,15 @@ type Order { id: ID! }
       assert.equal(/mutation a needs the argument a/.test(out), !idle, out);
       assert.doesNotMatch(out, /require\.rest in/);
     }
+    // Nobody knows what wasn't read
+    write("unread.json", "{");
+    write(".apiward.yaml", "extends: []\napis: { a: { entry: a.json }, u: { entry: unread.json } }\nrequire: { gql: { in: [mutation], argument: [a] } }\n");
+    for (const args of [[], ["--api", "a"]]) assert.doesNotMatch(run(...args).out, /require\.gql in/);
+    // A mandatory rule that has nothing for this kind of API
+    for (const [entry, other, name] of [["in: [mutation], argument: [a]", "a: { entry: a.json", "OpenAPI"], ["field: [x-owner]", "a: { files: [s.graphql]", "GraphQL"]] as const) {
+      write(".apiward.yaml", `extends: []\napis: { ${other}, gate: { mandatory: [apiward/required] } } }\nrequire: { e: { ${entry} } }\n`);
+      assert.match(run().out, new RegExp(`"apiward/required" checks nothing for ${name}`));
+    }
     config("gate: { mandatory: [apiward/required] }\n");
     assert.match(run().out, /checks nothing without require in the config/);
   });

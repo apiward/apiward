@@ -298,7 +298,7 @@ async function checkSource(source: Source, name: string | undefined, rules: Rule
 function namedClasses(source: Source, { run, config, context }: Rules) {
   const runs = (meta: RuleMeta) => severityFor(run.overrides.get(meta.id) ?? meta.severity, context) !== "off";
   const about = { access: { code: POLICY, runs: source.pack.access !== undefined && runs(ACCESS_POLICY) }, require: { code: REQUIRE, runs: source.pack.attributes !== undefined && runs(REQUIRED) } };
-  return config === undefined ? [] : entriesForApis(config).flatMap((e) => (about[e.setting].runs ? [{ ...e, code: about[e.setting].code }] : []));
+  return config === undefined ? [] : entriesForApis(config, source.pack.id).flatMap((e) => (about[e.setting].runs ? [{ ...e, code: about[e.setting].code }] : []));
 }
 
 /** `all`: the rules of the project, with the ones in TypeScript started. */

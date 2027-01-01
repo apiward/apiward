@@ -90,7 +90,11 @@ export function verifyGates(config: ProjectConfig, run: ProjectRun, custom: read
     const known = new Map(settings);
     // The project's gate can be for APIs that aren't listed or not checked this time
     const own = at[0] === "apis" ? config.apis.find((a) => a.id === api?.id) : undefined;
-    if (own !== undefined && formatOf(own) === "graphql") for (const { meta } of PROJECT_RULES) if (custom.find((r) => r.meta.id === meta.id)?.meta.formats?.includes("graphql") !== true) known.delete(meta.id);
+    const format = own === undefined ? undefined : formatOf(own);
+    for (const { meta } of PROJECT_RULES) {
+      const rule = custom.find((r) => r.meta.id === meta.id);
+      if (format !== undefined && rule?.meta.formats?.includes(format) !== true && (rule !== undefined || format === "graphql")) known.delete(meta.id);
+    }
     if (at[0] === "apis" ? limited(config.apis.find((a) => a.id === api?.id)) : config.apis.some(limited)) known.set(TOOLS_LIMIT.id, TOOLS_LIMIT.severity);
     if (gate.requireBase && !gate.mandatory.includes(BREAKING_CHANGES)) {
       errors.push({ uri: config.uri, pointer: [...at, "requireBase"].map((s) => `/${s}`).join(""), message: `${[...at, "requireBase"].join(".")}: this needs ${BREAKING_CHANGES} in mandatory` });
@@ -104,7 +108,7 @@ export function verifyGates(config: ProjectConfig, run: ProjectRun, custom: read
         const pack = [...packs].find(([, rules]) => [...rules.keys()].some((id) => covers(entry, id)))?.[0];
         if (covers(entry, TOOLS_LIMIT.id)) return void say(`"${entry}" checks nothing without tools.maxCharacters in ${at[0] === "apis" ? "this API" : "an API"}`);
         const own = PROJECT_RULES.find((r) => covers(entry, r.meta.id));
-        if (own !== undefined) return void say(`"${entry}" checks nothing ${config[own.field] === undefined ? `without ${own.needs} in the config` : "for GraphQL"}`);
+        if (own !== undefined) return void say(`"${entry}" checks nothing ${config[own.field] === undefined ? `without ${own.needs} in the config` : `for ${format === "graphql" ? "GraphQL" : "OpenAPI"}`}`);
         return void say(
           pack !== undefined ? `"${entry}" isn't in use; add apiward:${pack} to extends` : `there is no rule "${entry}"; see apiward explain for the built-in ones, or use ${SPECIFICATION} or ${BREAKING_CHANGES}`,
         );

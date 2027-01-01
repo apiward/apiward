@@ -98,11 +98,11 @@ export interface RequireRule extends Rule {
 export const isForGraphql = ({ in: sources }: Pick<Requirement, "in">): boolean => sources?.some((s) => (ROOT_TYPES as readonly string[]).includes(s)) ?? false;
 
 /** The entries whose `only` or `in` fitted no operation of `apis`. None before all of these were checked. */
-export function unusedRequirements(rules: readonly Rule[], apis: readonly { readonly id: string; readonly isGraphql: boolean }[]): string[] {
+export function unusedRequirements(rules: readonly Rule[], apis: readonly { readonly id: string; /** Undefined if only the file says it, and it wasn't read. */ readonly isGraphql: boolean | undefined }[]): string[] {
   const used = rules.flatMap((r) => ("used" in r ? [(r as RequireRule).used] : []));
-  const wasChecked = (r: Requirement) => apis.every((a) => a.isGraphql !== isForGraphql(r) || used.some((u) => u.apis.has(a.id)));
+  const wasChecked = (r: Requirement) => apis.every((a) => a.isGraphql === !isForGraphql(r) || used.some((u) => u.apis.has(a.id)));
   // Other notes are about `apis` that fit none, and about OpenAPI entries where all is GraphQL
-  const hasApi = (r: Requirement) => apis.some(({ id, isGraphql }) => (isForGraphql(r) || !isGraphql) && (r.only?.apis?.some((pattern) => fitsName(pattern, id)) ?? true));
+  const hasApi = (r: Requirement) => apis.some(({ id, isGraphql }) => (isForGraphql(r) || isGraphql !== true) && (r.only?.apis?.some((pattern) => fitsName(pattern, id)) ?? true));
   const entries = new Map(used.flatMap((u) => u.requirements).map((r) => [r.name, r]));
   return [...entries.values()].filter((r) => (r.only !== undefined || r.in !== undefined) && hasApi(r) && wasChecked(r) && !used.some((u) => u.names.has(r.name))).map((r) => r.name);
 }
@@ -118,7 +118,7 @@ export function requireRule(requirements: readonly Requirement[], packs: readonl
   const used = { requirements: all, apis: new Set<string>(), names: new Set<string>() };
   return {
     used,
-    meta: all.some(isForGraphql) ? REQUIRED : { ...REQUIRED, formats: ["openapi"] },
+    meta: { ...REQUIRED, formats: [...(all.length === 0 || !all.every(isForGraphql) ? ["openapi"] : []), ...(all.some(isForGraphql) ? ["graphql"] : [])] },
     create: (ctx) => ({
       visit: {},
       end: () => {
