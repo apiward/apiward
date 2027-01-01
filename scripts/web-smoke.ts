@@ -210,11 +210,15 @@ try {
   await cursor("/pets/{petId}");
   await evaluate(`${toDocs}.click()`);
   await shows("GET /pets/{petId}");
-  await evaluate(`[...${D}.querySelectorAll('.address button')].find(b => b.textContent === 'Open in editor').click()`);
+  await evaluate(`(${D}.querySelector('[data-layout=client]').click(), [...${D}.querySelectorAll('.tabs button, .parts button, [data-part=docs]')].find(b => b.dataset.part === 'docs')?.click())`);
+  const inEditor = `[...${D}.querySelectorAll('.all button')].find(b => b.textContent === 'Open in editor')`;
+  expect(await evaluate<boolean>(`${inEditor}.offsetParent !== null`), "the layout of a client leads to the text too");
+  await evaluate(`(${D}.querySelector('[data-layout=docs]').click(), ${inEditor}.click())`);
   const lineNow = "(() => { const t = document.getElementById('text'); return t.value.slice(t.value.lastIndexOf('\\n', t.selectionStart - 1) + 1).split('\\n')[0].trim(); })()";
   await waitFor("!document.getElementById('main').hidden", "the editor");
   expect((await evaluate<string>(lineNow)) === "get:", "goes from an operation in the docs to its text", await evaluate(lineNow));
-  await evaluate(`${toDocs}.click()`);
+  expect(!(await evaluate<string>("location.search")).includes("docs"), "the address says that the editor is open", await evaluate("location.search"));
+  await evaluate("history.back()");
   await shows("GET /pets/{petId}");
   await pick("GET /pets");
   const typed = await evaluate<string>(`(() => { const b = ${D}.querySelector('.responses .type.link'); b.click(); return b.title; })()`);

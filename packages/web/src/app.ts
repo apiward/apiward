@@ -161,7 +161,7 @@ const mockAsk = ((mock: object) =>
   })) as unknown as MockAsk;
 const inEditor: Required<Pick<Page, "show" | "fixes">> = {
   show(place) {
-    if (state.mode === "docs") setMode("check");
+    toEditor();
     focusSpot(place, "");
   },
   fixes(place: Mistake) {
@@ -205,10 +205,10 @@ const docsView = new DocsView(el.docs.attachShadow({ mode: "open" }), docsSource
     return `npx apiward mock${entry === "" ? "" : ` ${/^[\w./-]+$/.test(entry) && !entry.startsWith("-") ? entry : "openapi.yaml"}`}`;
   },
   written(api, what) {
-    void docsAsk<{ path: string; line: number } | undefined>({ lineOf: { api, what } }).catch(() => undefined).then((place) => {
+    void docsAsk<Place | undefined>({ lineOf: { api, what } }).catch(() => undefined).then((place) => {
       if (place === undefined || state.files[place.path] === undefined) return toast("It can't be shown in the editor");
-      setMode("check");
-      select(place.path, place.line);
+      toEditor();
+      goTo(place);
     });
   },
   extra: h("div", { class: "examples", role: "group", "aria-label": "Examples" }, h("span", { class: "small muted" }, "Examples:"), ...examples),
@@ -548,18 +548,23 @@ function select(path: string, line?: number) {
 }
 
 // ---------- editor ----------
+/** The file in the editor. */
+let shown: string | undefined;
 function renderEditor(line?: number) {
   const path = state.selected;
   const text = path === undefined ? "" : (state.files[path] ?? "");
   el.editorTitle.textContent = path === undefined ? "No file" : display(path);
   el.editorTitle.title = path ?? "";
+  // After a check it is often the same one, and stays where it is
+  const isNew = el.text.value !== text || shown !== path;
+  shown = path;
   if (el.text.value !== text) el.text.value = text;
   el.text.readOnly = path === undefined || /^https?:/.test(path);
   el.text.placeholder = path === undefined ? "Paste an OpenAPI document or GraphQL schema here, or drop files on the left" : "";
   renderGutter();
   if (line !== undefined) jumpTo(line);
   else {
-    el.text.scrollTop = 0;
+    if (isNew) el.text.scrollTop = 0;
     showCursor();
   }
 }
@@ -1355,6 +1360,12 @@ document.addEventListener("drop", async (e) => {
   else load(files);
 });
 
+/** To a place in the text. The browser's Back button leads to the docs again. */
+function toEditor() {
+  if (state.mode !== "docs") return;
+  setMode("check");
+  history.pushState({ of: description }, "", address());
+}
 /** With the browser's Back button to where one was. */
 function switchTo(mode: State["mode"]) {
   if (mode === state.mode) return;
