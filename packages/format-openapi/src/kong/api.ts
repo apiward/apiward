@@ -20,6 +20,8 @@ export interface Api {
   readonly ctx: RuleContext;
   readonly root: Place;
   readonly operations: readonly Operation[];
+  /** How many more there are than a rule looks at. */
+  readonly left: number;
 }
 
 type Run = (api: Api) => void;
@@ -33,7 +35,7 @@ export function rule(name: string, category: Category, severity: Severity, why: 
         const doc = ctx.graph.entry;
         if (doc === undefined) return;
         const root = { doc, pointer: [], node: doc.root };
-        run({ ctx, root, operations: operations(ctx, root) });
+        run({ ctx, root, ...operationsIn(ctx, root) });
       },
     }),
   };
@@ -70,13 +72,22 @@ export function child(p: Place, ...keys: PointerSegment[]): Place | undefined {
 /** Far more than any real API has. Paths can share operations, so a short file can have endlessly many. */
 const MOST_OPERATIONS = 50_000;
 
-function operations(ctx: RuleContext, root: Place): Operation[] {
+const known = new WeakMap<ApiGraph, Pick<Api, "operations" | "left">>();
+
+/** The same for all rules. */
+function operationsIn(ctx: RuleContext, root: Place): Pick<Api, "operations" | "left"> {
+  let found = known.get(ctx.graph);
+  if (found === undefined) known.set(ctx.graph, (found = findOperations(ctx, root)));
+  return found;
+}
+
+function findOperations(ctx: RuleContext, root: Place): Pick<Api, "operations" | "left"> {
   const paths = get(root.node, "paths");
-  if (!isObject(paths)) return [];
+  if (!isObject(paths)) return { operations: [], left: 0 };
   let room = MOST_OPERATIONS;
   let left = 0;
   const shared = new Map<Node, ReturnType<typeof operationsOf>>();
-  const found = paths.entries
+  const operations = paths.entries
     .filter((e) => e.key.startsWith("/"))
     .flatMap((e) => {
       const item = follow(ctx, { doc: root.doc, pointer: ["paths", e.key], node: e.value });
@@ -88,8 +99,7 @@ function operations(ctx: RuleContext, root: Place): Operation[] {
       return own
         .map((o) => ({ doc: item.doc, pointer: [...item.pointer, ...o.path], node: o.node, method: o.method, path: e.key, item }));
     });
-  if (left > 0) say(ctx, root, `The API is too large, so ${left.toLocaleString("en-US")} of its operations aren't looked at`);
-  return found;
+  return { operations, left };
 }
 
 export const label = (o: Operation) => `${o.method} ${o.path}`;

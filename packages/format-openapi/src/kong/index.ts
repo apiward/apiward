@@ -37,7 +37,9 @@ const pathsRequired = rule(
   "error",
   "Since OpenAPI 3.1 `paths` may be left out, such as for webhooks only, but decK stops without it.",
   "Add `paths`, or leave this API out of Kong.",
-  ({ ctx, root }) => {
+  ({ ctx, root, left }) => {
+    // Here, as one of the rules has to say it
+    if (left > 0) say(ctx, root, `The API is too large for the rules about Kong, so ${left.toLocaleString("en-US")} of its operations aren't looked at`, "paths");
     if (child(root, "paths") === undefined) say(ctx, root, "There are no `paths`, so there is nothing that Kong can import", get(root.node, "info") && "info");
   },
 );

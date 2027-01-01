@@ -188,5 +188,6 @@ A route from decK has the whole path, so `strip_path: true` removes all of it, a
 
 - **The settings inside `config`.** They depend on the plugin and on your version of Kong. `deck gateway validate` asks your Kong.
 - **Plugins that your Kong doesn't have.** `deck gateway validate` says so.
+- **Operations beyond the first 50,000.** `kong/paths-required` says how many are left out.
 
 To check descriptions in a pipeline before they reach Kong, go on with [Checking APIs before they reach a gateway](gateways.md).
