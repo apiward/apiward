@@ -11,6 +11,19 @@ For a finished page, see the [live example](https://apiward.github.io/apiward-de
   <img src="images/docs-light.png" alt="The documentation of an API: its operations on the left, the body and the responses of one in the middle, and on the right a form with the mock's answer">
 </picture>
 
+## Find something
+
+The search on the left finds operations by their path and title, and everything inside of them: parameters, fields, statuses, allowed values and descriptions. Each result says where it is, such as `200 · items · customerId`, and opens the operation at that place. In an operation, **Open all fields** shows what is nested.
+
+| Key | What it does |
+|---|---|
+| `/` | Goes to the search, when the documentation has the focus |
+| `↓` `↑` | Go through the results, or through the operations |
+| `Enter` | Opens a result, or the first one from the search |
+| `Escape` | Clears the search |
+
+The search has limits for extremely large APIs, more than twice the size of Stripe's. If it can't read all of one, the page says so.
+
 ## Try it on your computer
 
 All you need is a page and a description. Save this as `index.html` in a new folder:

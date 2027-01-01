@@ -17,8 +17,8 @@ const OUT = join(ROOT, "build", "docs");
 
 /** In milliseconds. What people notice: 100 ms feels immediate, and a frame has 16. */
 const BUDGET = {
-  fast: { ready: 1000, open: 100, find: 50 },
-  slow: { ready: 3000, open: 200, find: 100 },
+  fast: { ready: 1000, open: 100, find: 50, first: 1000, inside: 300 },
+  slow: { ready: 3000, open: 200, find: 100, first: 4000, inside: 600 },
 };
 const MOST_NODES = 6000;
 const MOST_KB = 170;
@@ -28,6 +28,8 @@ interface Measured {
   readonly ready: number;
   readonly open: readonly number[];
   readonly find: readonly number[];
+  /** Until the places inside operations are there, with the pause after the last letter. The first one reads all texts. */
+  readonly inside: readonly number[];
   readonly nodes: number;
 }
 
@@ -73,7 +75,16 @@ const MEASURE = `(async () => {
     drawn();
     took(find, i, performance.now() - t);
   }
-  return { operations: names.length, ready, open, find, nodes };
+  const inside = [];
+  for (const word of ["number", "url", "description", "object id"]) {
+    const t = performance.now();
+    box.value = word;
+    box.dispatchEvent(new Event("input"));
+    while (root.querySelector(".inside .op") === null) await rest();
+    drawn();
+    inside.push(performance.now() - t);
+  }
+  return { operations: names.length, ready, open, find, inside, nodes };
 })()`;
 
 const at = (list: readonly number[], part: number) => [...list].sort((a, b) => a - b)[Math.min(list.length - 1, Math.floor(list.length * part))] as number;
@@ -90,7 +101,7 @@ const say = (value: number, budget: number) => {
   return `${Math.round(value)} ms${value > budget ? ` ✖ (budget ${budget})` : ""}`;
 };
 try {
-  process.stdout.write(`Script: ${kb} kB compressed (budget ${MOST_KB})\n\n| description | operations | processor | shown after | open an operation (median, 95%) | find, for each letter (95%) | elements |\n|---|---:|---|---:|---:|---:|---:|\n`);
+  process.stdout.write(`Script: ${kb} kB compressed (budget ${MOST_KB})\n\n| description | operations | processor | shown after | open an operation (median, 95%) | find, for each letter (95%) | find inside operations (first, later) | elements |\n|---|---:|---|---:|---:|---:|---:|---:|\n`);
   for (const name of ["stripe", "github"]) {
     if (!existsSync(join(SPECS, `${name}.json`))) throw new Error(`missing ${name}.json; run "npm run bench:fetch" first`);
     for (const speed of ["fast", "slow"] as const) {
@@ -101,7 +112,7 @@ try {
       const m = await chrome.evaluate<Measured>(MEASURE);
       const b = BUDGET[speed];
       if (m.nodes > MOST_NODES) over = true;
-      process.stdout.write(`| ${name} | ${m.operations} | ${speed === "fast" ? "this one" : "4 times slower, phone size"} | ${say(m.ready, b.ready)} | ${Math.round(at(m.open, 0.5))} ms, ${say(at(m.open, 0.95), b.open)} | ${say(at(m.find, 0.95), b.find)} | ${m.nodes}${m.nodes > MOST_NODES ? ` ✖ (budget ${MOST_NODES})` : ""} |\n`);
+      process.stdout.write(`| ${name} | ${m.operations} | ${speed === "fast" ? "this one" : "4 times slower, phone size"} | ${say(m.ready, b.ready)} | ${Math.round(at(m.open, 0.5))} ms, ${say(at(m.open, 0.95), b.open)} | ${say(at(m.find, 0.95), b.find)} | ${say(m.inside[0] ?? 0, b.first)}, ${say(Math.max(...m.inside.slice(1)), b.inside)} | ${m.nodes}${m.nodes > MOST_NODES ? ` ✖ (budget ${MOST_NODES})` : ""} |\n`);
     }
   }
 } finally {

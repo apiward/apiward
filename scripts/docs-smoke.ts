@@ -50,6 +50,21 @@ document.getElementById("mine").focus();
 document.getElementById("docs").spec = ${JSON.stringify(HOSTILE).replaceAll("<", "\\u003c")};
 document.getElementById("docs").operation = "GET /a";
 </script><script type="module" src="/apiward-docs.js"></script></body></html>`;
+const FIND = (() => {
+  let schema: object = { type: "object", properties: { treasure: { type: "string" } } };
+  for (let i = 4; i > 0; i--) schema = { type: "object", properties: { [`l${i}`]: schema, treasury: { type: "integer" } } };
+  const json = (schema: object) => ({ description: "x", content: { "application/json": { schema } } });
+  const tree = { type: "object", properties: { left: { $ref: "#/components/schemas/Tree" }, right: { $ref: "#/components/schemas/Tree" } } };
+  return {
+    openapi: "3.1.0",
+    info: { title: "Find", version: "1" },
+    paths: { "/a": { get: { tags: ["one"], responses: { 200: json({ type: "string" }), 404: json(schema) } } }, "/b": { get: { tags: ["two"], summary: "Second", responses: { 200: json({ $ref: "#/components/schemas/Tree" }), 400: { description: "No treasure here" } } } }, "/big": { get: { tags: ["two"], responses: { 200: json({ $ref: "#/components/schemas/Big" }) } } }, "/long": { get: { tags: ["two"], responses: { 200: { ...json({ type: "object", properties: Object.fromEntries(Array.from({ length: 100 }, (_, i) => [`long${i}`, { type: "string", description: "text" }])) }), description: "A shelf of amber" } } } }, "/many": { get: { tags: ["two"], responses: { 200: json({ type: "object", properties: Object.fromEntries(Array.from({ length: 400 }, (_, i) => [`f${i}`, { type: "string", description: i === 390 ? "A rare pearl, f390 of them" : "x" }])) }) } } } },
+    components: { schemas: { Tree: tree, Big: { type: "object", properties: Object.fromEntries(Array.from({ length: 400 }, (_, i) => [`b${i}`, { $ref: "#/components/schemas/Big" }])) } } },
+  };
+})();
+PAGES["/find"] = `<!doctype html><html><body style="margin:0"><apiward-docs id="docs" style="height: 100vh"></apiward-docs><script>
+document.getElementById("docs").spec = ${JSON.stringify(FIND)};
+</script><script type="module" src="/apiward-docs.js"></script></body></html>`;
 // The whole pages of the guide, as people copy them: the first one to try, and the one with addresses
 const [first = "", guide = ""] = [...readFileSync(join(ROOT, "docs/embed.md"), "utf8").matchAll(/```html\n(<!doctype html>[\s\S]*?)```/g)].map((m) => (m[1] as string).replace(/https:\/\/cdn\.jsdelivr\.net\/npm\/apiward@[\d.]+\/docs\/apiward-docs\.js/, "/apiward-docs.js"));
 PAGES["/first/"] = first.replace('src="openapi.yaml"', 'src="/coffee-3.1.yaml"');
@@ -75,7 +90,7 @@ const waitFor = async (expression: string, what: string) => {
     if (r.exceptionDetails === undefined && Boolean(r.result.value)) return;
     await new Promise((r) => setTimeout(r, 100));
   }
-  throw new Error(`timed out waiting for ${what}; the docs: ${await evaluate<string>(`${root}?.querySelector('.article')?.textContent ?? "none"`)}; errors: ${errors.join(" | ")}`);
+  throw new Error(`timed out waiting for ${what}; the list: ${await evaluate<string>(`${root}?.querySelector(".nav-list")?.textContent ?? "none"`)}; the docs: ${await evaluate<string>(`${root}?.querySelector('.article')?.textContent ?? "none"`)}; errors: ${errors.join(" | ")}`);
 };
 // Before a browser: a server imports it, and TypeScript reads its types
 const loaded = (await import(pathToFileURL(join(OUT, "apiward-docs.js")).href)) as object;
@@ -123,6 +138,101 @@ try {
   await says(`Something is missing here, as a $ref can't be followed: ${[0, 1, 2, 3, 4].map((i) => gone(i).$ref).join(", ")} and 2 more.`);
   expect(true, "says what is missing behind references that lead nowhere");
   errors.length = 0;
+
+  await page("Page.navigate", { url: `${origin}/find` });
+  await waitFor(heading, "the docs to search in");
+  const press = async (key: string, code = key, text?: string) => {
+    for (const type of ["keyDown", "keyUp"]) await page("Input.dispatchKeyEvent", { type, key, code, ...(key === "Enter" ? { windowsVirtualKeyCode: 13 } : {}), ...(type === "keyDown" && text !== undefined ? { text } : {}) });
+  };
+  const focused = (what: string) => evaluate<boolean>(`${root}.activeElement?.matches(${JSON.stringify(what)}) === true`);
+  await evaluate(`${root}.querySelector('h1').focus()`);
+  await press("/", "Slash", "/");
+  expect(await focused("input[type=search]"), "/ goes to the search");
+  await page("Input.insertText", { text: "treasure" });
+  await waitFor(`${root}.querySelectorAll('.inside .op').length === 2`, "what is inside operations");
+  expect((await evaluate<string>(`${root}.querySelector('.inside .place').textContent`)) === "404 · l1 · l2 · l3 · l4 · treasure", "says where it is", await evaluate(`${root}.querySelector('.inside').textContent`));
+  await press("ArrowDown");
+  expect(await focused(".inside .op"), "the arrows go through the results");
+  await press("Enter", "Enter", "\r");
+  await waitFor(`CSS.highlights.get('apiward-found')?.size === 1`, "the place that was found");
+  const place = await evaluate<{ text: string; isOn: boolean; code: string }>(`(() => { const r = [...CSS.highlights.get('apiward-found')][0]; const box = r.getBoundingClientRect(); return { text: r.toString(), isOn: box.height > 0 && box.top >= 0 && box.bottom <= innerHeight, code: ${root}.querySelector('.responses > .codes [aria-pressed=true]').textContent }; })()`);
+  expect(place.text === "treasure" && place.isOn && place.code === "404", "opens the place, with everything on the way", place);
+  await evaluate(`${root}.querySelector('input[type=search]').focus()`);
+  expect(!(await evaluate<boolean>(`${root}.querySelector('.docs').classList.contains('open')`)), "/ doesn't open the list of small pages in a wide one");
+  await press("Escape");
+  const now = () => evaluate<string>(`document.querySelector('apiward-docs').operation ?? "overview"`);
+  const opened1 = await now();
+  await press("Enter", "Enter", "\r");
+  expect(opened1 === "GET /a" && (await now()) === "GET /a", "Enter without a search leaves the page", [opened1, await now()]);
+  expect(await evaluate<boolean>(`${root}.querySelector('input[type=search]').value === '' && ${root}.querySelectorAll('.nav-list > details').length === 2`), "Escape clears the search");
+  const groups = () => evaluate<string>(`[${root}.querySelectorAll('.nav-list > details[open]').length, ${root}.querySelector('[data-groups]').textContent].join()`);
+  const before = await groups();
+  await evaluate(`${root}.querySelector('[data-groups]').click()`);
+  const after = await groups();
+  expect(before === "2,Close all groups" && after === "0,Open all groups", "opens and closes all groups", [before, after]);
+  await evaluate(`${root}.querySelector('.nav-list > details:first-of-type summary').focus()`);
+  await press("ArrowDown");
+  expect(await evaluate<boolean>(`${root}.activeElement === ${root}.querySelectorAll('.nav-list > details > summary')[1]`), "the arrows skip what is in closed groups");
+  const search = (text: string) => evaluate(`(() => { const s = ${root}.querySelector('input[type=search]'); s.value = ${JSON.stringify(text)}; s.dispatchEvent(new Event('input')); })()`);
+  await search("4");
+  await waitFor(`${root}.querySelector('.inside .place') !== null`, "what one letter finds");
+  // In the layout of a client, what was found is on a part that isn't shown at first
+  await evaluate(`${root}.querySelector('[data-layout=client]').click()`);
+  await search("treasure");
+  await waitFor(`${root}.querySelectorAll('.inside .op').length === 2`, "the results again");
+  await evaluate(`CSS.highlights.clear(), ${root}.querySelector('.inside .op').click()`);
+  await waitFor(`CSS.highlights.get('apiward-found')?.size === 1`, "the place in the layout of a client");
+  expect(await evaluate<boolean>(`[...CSS.highlights.get('apiward-found')][0].getBoundingClientRect().height > 0`), "shows the place in the layout of a client too");
+  await evaluate(`${root}.querySelector('[data-layout=docs]').click()`);
+  // Enter comes before the results, and one of the words is also in the name
+  await evaluate(`CSS.highlights.clear(), ${root}.querySelector('input[type=search]').focus()`);
+  await search("f390 pearl");
+  await press("Enter", "Enter", "\r");
+  await waitFor(`CSS.highlights.get('apiward-found')?.size === 3`, "the text of one of very many fields");
+  expect((await now()) === "GET /many", "Enter waits for the results, and the text that was found is open", await now());
+  await search("shelf of amber");
+  await waitFor(`${root}.querySelector('.inside .place')?.textContent === '200'`, "the text of a long response");
+  await evaluate(`CSS.highlights.clear(), ${root}.querySelector('.inside .op').click()`);
+  await waitFor(`CSS.highlights.get('apiward-found')?.size > 2`, "the text above many fields");
+  expect(await evaluate<boolean>(`(() => { const p = [...${root}.querySelectorAll('.responses .md p')].find((e) => e.textContent.includes('amber')).getBoundingClientRect(); return p.top >= 0 && p.bottom <= innerHeight; })()`), "goes to the words, not to the middle of a long response");
+  // By its path and by what is inside: the list stays at the one that was clicked
+  await search("long");
+  await waitFor(`${root}.querySelectorAll('.nav-list .op').length === 2`, "an operation that is listed twice");
+  const scrolled = await evaluate<number[]>(`(() => { const list = ${root}.querySelector('.nav-list'); list.style.flex = 'none'; list.style.height = '90px'; const last = list.querySelector('.inside .op'); list.scrollTop = last.offsetTop - list.offsetTop; const before = list.scrollTop; last.click(); return [before, list.scrollTop, (list.style.flex = list.style.height = '', 0)]; })()`);
+  expect((scrolled[0] as number) > 0 && scrolled[0] === scrolled[1], "the list stays where it is when a result is opened", scrolled);
+  await evaluate("document.querySelector('apiward-docs').operation = 'GET /big'");
+  await waitFor(`${heading} === '/big'`, "the large schema");
+  await evaluate(`${root}.querySelector('[data-fields=open]').click()`);
+  await waitFor(`${root}.querySelector('.all [role=status]').textContent !== ''`, "some of the fields");
+  const rows = await evaluate<number>(`${root}.querySelectorAll('.article [data-at]').length`);
+  expect(rows > 1000 && rows < 8000, "stops when very many fields are open", rows);
+  await search("treasure");
+  await waitFor(`${root}.querySelectorAll('.inside .op').length === 2`, "the results once more");
+  await evaluate("document.querySelector('apiward-docs').operation = 'GET /a'");
+  await waitFor(`${heading} === '/a'`, "the first operation");
+  const shownFields = () => evaluate<string>(`[...${root}.querySelectorAll('[data-fields]')].filter((b) => b.offsetParent !== null).map((b) => b.dataset.fields).join()`);
+  const answer = (code: string) => evaluate(`${root}.querySelector('.responses [data-code="${code}"]').click()`);
+  await answer("200");
+  const plain = await shownFields();
+  await answer("404");
+  expect(plain === "" && (await shownFields()) === "open", "offers to open fields where there are some", [plain, await shownFields()]);
+  // The second of two that are opened at once stays
+  await evaluate(`CSS.highlights.clear(), ${root}.querySelector('.inside .op').click(), document.querySelector('apiward-docs').operation = 'GET /b'`);
+  await waitFor(`${heading} === 'Second'`, "the second operation");
+  await new Promise((r) => setTimeout(r, 200));
+  expect(await evaluate<boolean>(`!CSS.highlights.has('apiward-found') && ${heading} === 'Second'`), "what was opened last stays as it is");
+  await evaluate(`${root}.querySelector('[data-fields=open]').click()`);
+  await waitFor(`${root}.querySelector('.all [role=status]').textContent !== ''`, "all fields");
+  const opened = await evaluate<number>(`${root}.querySelectorAll('details.more[open]').length`);
+  await evaluate(`${root}.querySelector('[data-fields=close]').click()`);
+  const closedAll = await evaluate<number>(`${root}.querySelectorAll('details.more[open]').length`);
+  await evaluate(`${root}.querySelector('[data-fields=open]').click()`);
+  await waitFor(`${root}.querySelector('.all [role=status]').textContent !== ''`, "all fields again");
+  const again = await evaluate<number>(`${root}.querySelectorAll('details.more[open]').length`);
+  expect(closedAll === 0 && again === opened, "opens as many again after closing them", [closedAll, again, opened]);
+  await evaluate(`${root}.querySelector('[data-fields=close]').click()`);
+  expect(opened >= 200 && opened < 500 && (await evaluate<number>(`${root}.querySelectorAll('details.more[open]').length`)) === 0, "opens all fields up to a limit, and closes them", opened);
+  expect(ours().length === 0, "no errors while searching", ours());
 
   await page("Page.navigate", { url: `${origin}/script` });
   await waitFor(`window.events?.[0]?.[0] === 'apiward-ready' && ${heading}`, "the docs from a script");
@@ -224,7 +334,7 @@ try {
   const names = `[...${root}.querySelectorAll('.nav-list > .op')].map(e => e.textContent).join()`;
   expect((await evaluate(names)) === "Overview,Getting started,When it fails,Gone", "lists the pages of the team, with their titles", await evaluate(names));
   const sections = `[...${root}.querySelectorAll('.section')].map(e => e.textContent + " " + e.nextElementSibling.tagName).join()`;
-  expect((await evaluate(sections)) === "Guides BUTTON,API reference DETAILS", "tells them from the operations", await evaluate(sections));
+  expect((await evaluate(sections)) === "Guides BUTTON,API reference BUTTON", "tells them from the operations", await evaluate(sections));
   const link = (text: string) => evaluate(`[...${root}.querySelectorAll('.own .to, .nav-list > .op')].find(e => e.textContent === ${JSON.stringify(text)}).click()`);
   await link("Getting started");
   await waitFor(`${heading} === 'Getting started' && ${root}.querySelector('.own img')?.naturalWidth === 9`, "a page with a picture");

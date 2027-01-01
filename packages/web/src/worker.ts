@@ -90,7 +90,7 @@ scope.onmessage = async (event) => {
   if ("docs" in event.data) {
     const { id, docs } = event.data;
     try {
-      return scope.postMessage({ id, ok: true, docs: answerDocs(await sessionNow(), docs) });
+      return scope.postMessage({ id, ok: true, docs: await answerDocs(await sessionNow(), docs) });
     } catch (err) {
       return scope.postMessage({ id, ok: false, error: err instanceof Error ? err.message : String(err) });
     }

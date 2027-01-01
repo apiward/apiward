@@ -184,6 +184,7 @@ const docsSource: DocsSource = {
   operation: (api, index) => docsAsk({ operation: { api, index } }),
   schema: (api, key) => docsAsk({ schema: { api, key } }),
   collection: (api, kind) => docsAsk({ collection: { api, kind } }),
+  find: (api, text) => docsAsk({ find: { api, text } }),
   mock: mockAsk,
 };
 /** Well-made descriptions, to try the docs with. */
