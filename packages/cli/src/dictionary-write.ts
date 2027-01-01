@@ -1,5 +1,5 @@
 /** `apiward dictionary write`: registers the names that the APIs have, for people to correct and to add the meanings. */
-import { at, bitsOf, fittingBits, loadDictionary, parseYaml, plainName, plainTypes, statusIn, visible, yamlFlow, yamlScalar, type Dictionary, type NamedValue } from "@apiward/engine";
+import { at, bitsOf, fittingBits, loadDictionary, parseYaml, plainName, plainTypes, statusIn, styleOf, USUAL_PLACES, visible, yamlFlow, yamlScalar, type Dictionary, type NamedValue, type NamePlace } from "@apiward/engine";
 import type { ApiWithNames } from "./names.ts";
 
 const MOST_TEXT = 300;
@@ -15,6 +15,8 @@ const HEAD = `# yaml-language-server: $schema=https://cdn.jsdelivr.net/npm/apiwa
 #   - { pattern: "^is[A-Z]", means: A yes or no }
 # flag:
 #   - { pattern: "(Str|Obj)$", message: Leave the technical type out of the name }
+# What it is for. Headers and cookies only count if they are here:
+# in: [property, parameter, header]
 `;
 
 export interface Written {
@@ -46,13 +48,22 @@ export function writeDictionary(all: readonly ApiWithNames[], mayDiffer: Readonl
   const differing = new Set(Object.keys(mayDiffer).map(plainName));
   const byName = new Map<string, { family: string; api: string; value: NamedValue }[]>();
   const statusOf = before === undefined ? () => "new" as const : statusIn(before.dictionary, mayDiffer);
-  // What is registered is always fine, so a name that is reported anywhere mustn't get there
-  const left = new Set<string>();
+  const places = before?.dictionary.in ?? USUAL_PLACES;
+  /** Where the check reports a name, which must go on. */
+  const left = new Map<string, Set<NamePlace>>();
+  const has = new Set<string>();
+  /** The case of a header doesn't matter, so the first one counts. */
+  const headers = new Map<string, string>();
   const tooLong = new Set<string>();
   for (const { api, family, names } of all) {
-    for (const value of names) {
+    for (const found of names) {
+      if (!places.includes(found.in)) continue;
+      const lower = found.name.toLowerCase();
+      if (found.in === "header" && !headers.has(lower)) headers.set(lower, found.name);
+      const value = found.in === "header" ? { ...found, name: headers.get(lower) ?? found.name } : found;
+      has.add(value.name);
       const status = statusOf(value);
-      if (status === "reported") left.add(value.name);
+      if (status === "reported") left.set(value.name, (left.get(value.name) ?? new Set()).add(value.in));
       if (value.name.length > LONGEST_NAME) tooLong.add(value.name);
       if (status !== "new" || value.name.length > LONGEST_NAME) continue;
       const uses = byName.get(value.name);
@@ -61,40 +72,44 @@ export function writeDictionary(all: readonly ApiWithNames[], mayDiffer: Readonl
     }
   }
 
-  for (const name of left) byName.delete(name);
-
-  // Properties and parameters can have different spellings, so a name stays if it is right for one of the two
+  // Properties, parameters, headers and cookies can have different spellings
   const spellings = new Map<string, Map<string, Set<string>>>();
   for (const [name, uses] of byName) {
     for (const { family, value } of uses) {
-      const key = `${value.in} ${plainName(name)}`;
+      const key = `${styleOf(value.in)} ${plainName(name)}`;
       const found = spellings.get(key) ?? new Map<string, Set<string>>();
       spellings.set(key, found.set(name, (found.get(name) ?? new Set()).add(family)));
     }
   }
-  const kept = new Set<string>();
-  const instead = new Map<string, string>();
+  /** Where a name is written in another way by most APIs, and how. */
+  const instead = new Map<string, Map<string, string>>();
   for (const [key, found] of spellings) {
     const families = new Set([...found.values()].flatMap((f) => [...f]));
+    const [style, plain] = [key.slice(0, key.indexOf(" ")), key.slice(key.indexOf(" ") + 1)];
     const [first, ...others] = [...found].sort(([a, x], [b, y]) => y.size - x.size || (a < b ? -1 : 1)).map(([name]) => name);
-    if (first === undefined) continue;
-    kept.add(first);
-    for (const other of others) {
-      if (families.size === 1 || differing.has(key.slice(key.indexOf(" ") + 1))) kept.add(other);
-      else instead.set(other, first);
-    }
+    if (first === undefined || families.size === 1 || differing.has(plain)) continue;
+    for (const other of others) instead.set(other, (instead.get(other) ?? new Map()).set(style, first));
   }
 
-  const entries = [...byName].filter(([name]) => kept.has(name)).sort(([a], [b]) => (a.toLowerCase() < b.toLowerCase() || (a.toLowerCase() === b.toLowerCase() && a < b) ? -1 : 1)).map(([name, uses]) => entryOf(name, uses, differing.has(plainName(name))));
-  const has = new Set(all.flatMap((a) => a.names.map((n) => n.name)));
+  // What is registered is fine wherever the dictionary says so, and a name can be right in some places only
+  const entries: Entry[] = [];
+  const registered = new Set<string>();
+  for (const [name, uses] of [...byName].sort(([a], [b]) => (a.toLowerCase() < b.toLowerCase() || (a.toLowerCase() === b.toLowerCase() && a < b) ? -1 : 1))) {
+    const right = uses.filter(({ value }) => instead.get(name)?.has(styleOf(value.in)) !== true && left.get(name)?.has(value.in) !== true);
+    if (right.length === 0) continue;
+    registered.add(name);
+    const only = left.has(name) || instead.has(name) ? places.filter((place) => right.some((u) => u.value.in === place)) : undefined;
+    entries.push(entryOf(name, right, differing.has(plainName(name)), only));
+  }
+  const inPlaces = (name: string, where: Iterable<string>) => (registered.has(name) || before?.dictionary.terms.has(name) === true ? `${name} as ${[...where].join(" and ")}` : name);
   const result: Written = {
     added: entries.map((e) => e.name),
     withoutMeaning: entries.filter((e) => !e.hasMeaning).length,
     contradicted: entries.filter((e) => e.isContradicted).map((e) => e.name),
-    respelled: [...instead].filter(([name]) => !kept.has(name)),
-    reported: [...left].filter((name) => before?.dictionary.terms.has(name) !== true),
+    respelled: [...instead].map(([name, by]) => [inPlaces(name, by.keys()), [...new Set(by.values())].join(" or ")] as const),
+    reported: [...left].map(([name, where]) => inPlaces(name, where)),
     tooLong: tooLong.size,
-    unused: before === undefined ? [] : [...before.dictionary.terms.keys()].filter((name) => !has.has(name)),
+    unused: before === undefined ? [] : [...before.dictionary.terms.keys()].filter((name) => !has.has(name) && !headers.has(name.toLowerCase())),
   };
   if (before !== undefined && entries.length === 0) return result;
   const text = before === undefined ? `${HEAD}\nterms:${entries.length === 0 ? " {}" : ""}\n${indented(entries, 2)}` : addTo(before, entries);
@@ -108,7 +123,7 @@ export function writeDictionary(all: readonly ApiWithNames[], mayDiffer: Readonl
 
 const indented = (entries: readonly Entry[], spaces: number, end = "\n") => entries.flatMap((e) => e.lines).map((line) => `${" ".repeat(spaces)}${line}${end}`).join("");
 
-function entryOf(name: string, uses: readonly { readonly family: string; readonly api: string; readonly value: NamedValue }[], mayDiffer: boolean): Entry {
+function entryOf(name: string, uses: readonly { readonly family: string; readonly api: string; readonly value: NamedValue }[], mayDiffer: boolean, only?: readonly NamePlace[]): Entry {
   const about = uses.find((u) => u.value.about !== undefined)?.value.about?.replace(/\s+/g, " ").trim();
   const means = about === undefined ? "" : about.length > MOST_TEXT ? `${about.slice(0, MOST_TEXT)}…` : about;
   // What one API does by itself is its own matter, so all its types count together
@@ -143,6 +158,7 @@ function entryOf(name: string, uses: readonly { readonly family: string; readonl
       `${yamlScalar(name)}:`,
       `  means: ${JSON.stringify(means)}`,
       ...(most === undefined || mayDiffer ? [] : [`  schema: ${yamlFlow(schemaOf(most.types))}`]),
+      ...(only === undefined ? [] : [`  in: [${only.join(", ")}]`]),
       ...[...against].map(([types, apis]) => `  # ${types} in ${some([...apis])}`),
     ],
     hasMeaning: means !== "",

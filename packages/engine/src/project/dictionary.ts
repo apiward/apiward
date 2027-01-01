@@ -1,19 +1,21 @@
 /** Reads the file of the data dictionary. */
 import { toRegExp } from "../custom/functions.ts";
-import type { Dictionary, Fits, Matcher, Setting, Term } from "../dictionary.ts";
-import type { NamedValue } from "../api-names.ts";
+import { PLACES, styleOf, USUAL_PLACES, type NamePlace } from "../api-names.ts";
+import { everywhere, type Dictionary, type Fits, type Matcher, type Setting, type Term } from "../dictionary.ts";
 import { toValue } from "../model.ts";
 import { compileSchema, Effort, type CompiledSchema } from "../schema/compile.ts";
 import { SELECT_STEPS, surely } from "../schema/match.ts";
 import { errorAt, readSettings, type ConfigError } from "./config.ts";
 import dictionarySchema from "./dictionary-v1.json" with { type: "json" };
 
+/** `parameter` is short for those in queries, paths and forms. */
+type RawPlace = NamePlace | "parameter";
 interface RawMatch {
   readonly pattern?: string;
   readonly any?: readonly string[];
   readonly all?: readonly string[];
   readonly except?: readonly string[];
-  readonly in?: readonly NamedValue["in"][];
+  readonly in?: readonly RawPlace[];
 }
 interface RawFlag extends RawMatch {
   readonly message: string;
@@ -27,7 +29,13 @@ interface RawTerm {
   readonly schema?: { readonly type: string | readonly string[]; readonly format?: string };
   readonly insteadOf?: readonly string[];
   readonly extended?: Setting;
+  readonly in?: readonly RawPlace[];
 }
+
+const placesOf = (raw: RawPlace): readonly NamePlace[] => (raw === "parameter" ? PLACES.filter((place) => styleOf(place) === raw) : [raw]);
+
+/** Whether there is a place where both count. */
+const overlap = (a: Term, b: Term) => a.in === undefined || b.in === undefined || a.in.some((place) => b.in?.includes(place));
 
 let validator: CompiledSchema | undefined;
 
@@ -36,21 +44,41 @@ export function loadDictionary(text: string, uri: string): { readonly dictionary
   validator ??= compileSchema(dictionarySchema, { dialect: "2020-12", baseUri: dictionarySchema.$id });
   const { doc, errors } = readSettings(text, uri, validator, "dictionary");
   if (doc === undefined) return { errors };
-  const raw = toValue(doc.root) as { unregistered?: Setting; terms?: Record<string, RawTerm>; flag?: readonly RawFlag[]; allow?: readonly RawMatch[] };
+  const raw = toValue(doc.root) as { in?: readonly RawPlace[]; unregistered?: Setting | Partial<Record<RawPlace, Setting>>; terms?: Record<string, RawTerm>; flag?: readonly RawFlag[]; allow?: readonly RawMatch[] };
   const say = (path: readonly (string | number)[], message: string) => void errors.push(errorAt(doc, path, `${path.join(".")}: ${message}`));
 
-  const terms = new Map<string, Term>();
-  for (const [name, { schema, extended = "off" }] of Object.entries(raw.terms ?? {})) {
-    const types = schema === undefined ? undefined : [schema.type].flat().map((type) => (type === "string" && schema.format !== undefined ? `string (${schema.format})` : type));
-    terms.set(name, { name, ...(types !== undefined ? { types } : {}), extended });
+  const places = raw.in === undefined ? USUAL_PLACES : [...new Set(raw.in.flatMap(placesOf))];
+  /** Something for a place that isn't looked at would do nothing. */
+  const isLookedAt = (place: RawPlace, path: readonly (string | number)[]) => {
+    if (!placesOf(place).some((p) => places.includes(p))) say(path, `the dictionary isn't for ${place}: add it to ${raw.in === undefined ? `in, as in: [property, parameter, ${place}]` : "in at the top"}`);
+  };
+  const placesIn = (list: readonly RawPlace[] | undefined, path: readonly (string | number)[]): { in?: readonly NamePlace[] } => {
+    list?.forEach((place, i) => isLookedAt(place, [...path, "in", i]));
+    return list === undefined ? {} : { in: [...new Set(list.flatMap(placesOf))] };
+  };
+  const unregistered = everywhere(typeof raw.unregistered === "string" ? raw.unregistered : "error");
+  if (typeof raw.unregistered === "object") {
+    // What is said for one of them counts more than the short form
+    for (const [key, setting] of Object.entries(raw.unregistered).sort(([a], [b]) => Number(b === "parameter") - Number(a === "parameter"))) {
+      isLookedAt(key as RawPlace, ["unregistered", key]);
+      for (const place of placesOf(key as RawPlace)) unregistered[place] = setting;
+    }
   }
-  const others = new Map<string, Term>();
-  for (const [name, { insteadOf = [] }] of Object.entries(raw.terms ?? {})) {
-    insteadOf.forEach((other, i) => {
-      const before = others.get(other);
-      if (terms.has(other)) say(["terms", name, "insteadOf", i], `${JSON.stringify(other)} is registered itself`);
-      else if (before !== undefined) say(["terms", name, "insteadOf", i], `${JSON.stringify(other)} is already another name of ${before.name}`);
-      else others.set(other, terms.get(name) as Term);
+
+  const terms = new Map<string, Term>();
+  for (const [name, { schema, insteadOf = [], extended = "off", in: list }] of Object.entries(raw.terms ?? {})) {
+    const types = schema === undefined ? undefined : [schema.type].flat().map((type) => (type === "string" && schema.format !== undefined ? `string (${schema.format})` : type));
+    terms.set(name, { name, ...placesIn(list, ["terms", name]), ...(types !== undefined ? { types } : {}), insteadOf, extended });
+  }
+  const others = new Map<string, Term[]>();
+  for (const term of terms.values()) {
+    term.insteadOf.forEach((other, i) => {
+      const path = ["terms", term.name, "insteadOf", i];
+      const registered = terms.get(other);
+      const before = others.get(other)?.find((t) => overlap(t, term));
+      if (registered !== undefined && overlap(registered, term)) say(path, `${JSON.stringify(other)} is registered itself`);
+      else if (before !== undefined) say(path, `${JSON.stringify(other)} is already another name of ${before.name}`);
+      else others.set(other, [...(others.get(other) ?? []), term]);
     });
   }
 
@@ -68,7 +96,7 @@ export function loadDictionary(text: string, uri: string): { readonly dictionary
     };
     const [wanted, except] = [compile(ways[0] as "pattern" | "any" | "all"), compile("except")];
     const fits: Fits = (name, steps) => (ways[0] === "all" ? wanted.every((re) => surely(re, name, steps)) : wanted.some((re) => surely(re, name, steps))) && !except.some((re) => surely(re, name, steps));
-    return { fits, ...(match.in !== undefined ? { in: match.in } : {}) };
+    return { fits, ...placesIn(match.in, path) };
   };
   const allow = (raw.allow ?? []).flatMap((a, i) => matcher(a, ["allow", i]) ?? []);
   const flag = (raw.flag ?? []).flatMap((f, i) => {
@@ -87,5 +115,5 @@ export function loadDictionary(text: string, uri: string): { readonly dictionary
     }
     return [{ ...found, message: `${f.message}${f.instead !== undefined ? `; use ${f.instead}` : ""}`, severity: f.severity ?? ("error" as const) }];
   });
-  return errors.length > 0 ? { errors } : { errors, dictionary: { unregistered: raw.unregistered ?? "error", terms, others, flag, allow } };
+  return errors.length > 0 ? { errors } : { errors, dictionary: { in: places, unregistered, terms, flag, allow } };
 }

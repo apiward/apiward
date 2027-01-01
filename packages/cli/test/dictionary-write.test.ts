@@ -93,9 +93,21 @@ describe("apiward dictionary write", () => {
   };
   const number = { type: "integer" };
 
-  it("doesn't register what the file reports, also if that is only for properties", () => {
+  it("registers a name only where the file doesn't report it", () => {
     api("p.json", { tmpId: text }, [{ name: "tmpId", in: "query", schema: text }]);
-    assert.match(from(["p"], "flag: [{ pattern: ^tmp, in: [property], message: No }]\n").out, /^Nothing to add to names\.yaml\n· 1 name left out, as apiward check reports it: tmpId\n/);
+    assert.match(from(["p"], "flag: [{ pattern: ^tmp, in: [property], message: No }]\n").out, /^Added 1 name to names\.yaml\n[^]*· 1 name left out, as apiward check reports it: tmpId as property\n/);
+    assert.deepEqual(terms(read("names.yaml")), { tmpId: { means: "", schema: text, in: ["query"] } });
+    assert.match(from(["p"], "flag: [{ pattern: ^tmp, message: No }]\n").out, /^Nothing to add to names\.yaml\n· 1 name left out, as apiward check reports it: tmpId\n/);
+  });
+
+  it("follows the places that the file is for", () => {
+    api("p.json", { id: text }, [{ name: "page", in: "query", schema: text }, { name: "X-Tenant", in: "header", schema: text }, { name: "x-tenant", in: "header", schema: text }, { name: "session", in: "cookie", schema: text }]);
+    from(["p"], "in: [property, header]\n");
+    assert.deepEqual(Object.keys(terms(read("names.yaml"))), ["id", "X-Tenant"]);
+    from(["p"], "in: [property, header, cookie]\nunregistered: { header: off }\n");
+    assert.deepEqual(Object.keys(terms(read("names.yaml"))), ["id", "session"]);
+    // What is registered for one place isn't written a second time for another
+    assert.match(from(["p"], "in: [property, header]\nterms:\n  id: { in: [header] }\n  x-TENANT: {}\n").out, /^Nothing to add to names\.yaml\n· 1 name left out, [^\n]*: id as property\n(?!·)/);
   });
 
   it("leaves the comments of the last term with it, and starts from no names", () => {
@@ -164,6 +176,6 @@ describe("apiward dictionary write", () => {
     const r = run("dictionary", "write", "evil.json", "--output", "evil.yaml");
     assert.equal(r.status, 0, r.all);
     const loaded = loadDictionary(read("evil.yaml"), "mem:///evil.yaml");
-    assert.deepEqual([loaded.errors, loaded.dictionary?.unregistered, loaded.dictionary?.allow.length, loaded.dictionary?.terms.size], [[], "error", 0, 3]);
+    assert.deepEqual([loaded.errors, loaded.dictionary?.unregistered.property, loaded.dictionary?.allow.length, loaded.dictionary?.terms.size], [[], "error", 0, 3]);
   });
 });

@@ -77,6 +77,42 @@ flag:
     assert.deepEqual(await found(dictionary, api({ nameStr: text, legacyStr: text, tmpfsSize: text, customerName: text, customerAge: text, offer: text }, [{ name: "customerFirstName", in: "query", schema: text }])), ["error nameStr: No technical types", "warn customerName: It has a name already; use displayName"]);
   });
 
+  const places = api({ userName: text, tmp_a: text }, [
+    { name: "user_name", in: "query", schema: text },
+    { name: "id", in: "path", required: true, schema: text },
+    { name: "x-tenant", in: "header", schema: { type: "integer" } },
+    { name: "Authorization", in: "header", schema: text },
+    { name: "sid", in: "cookie", schema: text },
+  ]);
+
+  it("is for the places that it names, and headers and cookies only then", async () => {
+    assert.deepEqual(await found("terms: { userName: {}, tmp_a: {}, user_name: {}, id: {} }\n", places), []);
+    assert.deepEqual(await found("in: [query]\n", places), ["error user_name isn't in the data dictionary"]);
+    assert.deepEqual(await found("in: [parameter]\nterms: { id: {} }\n", places), ["error user_name isn't in the data dictionary"]);
+    assert.deepEqual(await found("in: [header, cookie]\n", places), ["error x-tenant isn't in the data dictionary", "error sid isn't in the data dictionary"]);
+  });
+
+  it("can have a severity for each place, and terms and patterns that count in some", async () => {
+    assert.deepEqual(await found("in: [property, parameter, header]\nunregistered: { query: info, parameter: warn, header: off }\nterms: { tmp_a: {} }\n", places), ["info user_name isn't in the data dictionary", "warn id isn't in the data dictionary", "error userName isn't in the data dictionary"]);
+    const mixed = "in: [property, query]\nterms: { user_name: { in: [property] }, userName: { in: [query], insteadOf: [tmp_a] } }\nallow: [{ pattern: ^tmp, in: [query] }]\nflag: [{ pattern: _, in: [property], message: We write camelCase }]\n";
+    assert.deepEqual(await found(mixed, places), ["error user_name is in the data dictionary for property, but not for query", "error userName is in the data dictionary for query, but not for property", "error tmp_a: We write camelCase"]);
+  });
+
+  it("knows a header in any case, and those of answers, also behind a reference", async () => {
+    const headers = (dictionary: string) => found(`in: [header]\n${dictionary}`, places);
+    assert.deepEqual(await headers("terms: { X-Tenant: { schema: { type: integer } } }\n"), []);
+    assert.deepEqual(await headers("terms: { X-Tenant: { schema: { type: string } } }\n"), ["error x-tenant is integer here, and string in the data dictionary"]);
+    assert.deepEqual(await headers("terms: { Customer-Area: { insteadOf: [X-Tenant] } }\n"), ["error x-tenant is called Customer-Area in the data dictionary"]);
+    const answer = { ...api({}), paths: { "/t": { get: { responses: { 200: { description: "OK", headers: { "Content-Type": { schema: text }, "RateLimit": { $ref: "#/components/headers/Limit" } } } } } } }, components: { headers: { Limit: { schema: { type: "integer" } } } } };
+    const all = await issues("in: [header]\nterms: { ratelimit: { schema: { type: string } } }\n", answer);
+    assert.deepEqual(all.map((i) => [i.location.pointer, i.message]), [["/paths/~1t/get/responses/200/headers/RateLimit", "RateLimit is integer here, and string in the data dictionary"]]);
+  });
+
+  it("reads headers and forms of Swagger 2.0", async () => {
+    const old = { swagger: "2.0", info: { title: "A", version: "1" }, paths: { "/t": { post: { parameters: [{ name: "file", in: "formData", type: "file" }, { name: "X-A", in: "header", type: "string" }], responses: { 200: { description: "OK", headers: { "X-B": { type: "integer" } } } } } } } };
+    assert.deepEqual(await found("in: [form, header]\nterms: { X-A: { schema: { type: integer } }, X-B: { schema: { type: string } } }\n", old), ["error file isn't in the data dictionary", "error X-A is string here, and integer in the data dictionary", "error X-B is integer here, and string in the data dictionary"]);
+  });
+
   it("follows a severity that the config gives the rule", async () => {
     const set = await issues("terms: {}\n", named("x"), { overrides: new Map([["apiward/dictionary", "info"]]) });
     assert.deepEqual(set.map((i) => i.severity), ["info"]);
@@ -90,6 +126,10 @@ flag:
     assert.deepEqual(errors("flag: [{ pattern: ^a, message: x, instead: b }]\n"), ["flag.0.instead: \"b\" isn't registered in terms"]);
     assert.deepEqual(errors("flag: [{ pattern: ^a, message: x, flags: [ab, ba], passes: [ac, ca] }]\n"), ["flag.0.flags.1: \"ba\" isn't reported", 'flag.0.passes.0: "ac" is reported']);
     assert.match(errors(`flag: [{ pattern: "^(a+)+\\\\1$", message: x, passes: [${"a".repeat(60)}b] }]\n`)[0] ?? "", /^flag\.0\.passes\.0: .*takes too long/);
+    assert.deepEqual(errors("unregistered: { header: warn }\nterms: { a: { in: [query, cookie] } }\n"), ["unregistered.header: the dictionary isn't for header: add it to in, as in: [property, parameter, header]", "terms.a.in.1: the dictionary isn't for cookie: add it to in, as in: [property, parameter, cookie]"]);
+    assert.deepEqual(errors("in: [property]\nflag: [{ pattern: a, in: [parameter], message: x }]\n"), ["flag.0.in.0: the dictionary isn't for parameter: add it to in at the top"]);
+    assert.deepEqual(errors("in: [property, query]\nterms: { a: { in: [query], insteadOf: [b] }, b: { in: [property] }, c: { in: [property], insteadOf: [b] } }\n"), ['terms.c.insteadOf.0: "b" is registered itself']);
+    for (const wrong of ["unregistered: no-such\n", "unregistered: { query: loud }\n", "unregistered: { body: warn }\n", "in: [body]\n", "in: []\n"]) assert.equal(errors(wrong).length, 1, `${wrong}${errors(wrong).join("\n")}`);
     assert.match(errors("- a\n")[0] ?? "", /the dictionary must be a mapping/);
   });
 

@@ -1,5 +1,5 @@
 /** The data dictionary of a project, and the rule that it makes: names that aren't registered, that the team doesn't want, or that have another type. */
-import type { NamedValue } from "./api-names.ts";
+import { PLACES, type NamedValue, type NamePlace } from "./api-names.ts";
 import type { FormatPack } from "./format.ts";
 import { guide } from "./guide.ts";
 import { fingerprint, type Severity } from "./issue.ts";
@@ -10,23 +10,25 @@ import { Effort } from "./schema/compile.ts";
 import { SELECT_STEPS } from "./schema/match.ts";
 
 export type Setting = Severity | "off";
-type Kind = NamedValue["in"];
 
 export type Fits = (name: string, steps: Effort) => boolean;
 export interface Matcher {
   readonly fits: Fits;
-  readonly in?: readonly Kind[];
+  /** Undefined: everywhere. */
+  readonly in?: readonly NamePlace[];
 }
 export interface Term {
   readonly name: string;
+  readonly in?: readonly NamePlace[];
+  readonly insteadOf: readonly string[];
   readonly types?: readonly string[];
   readonly extended: Setting;
 }
 export interface Dictionary {
-  readonly unregistered: Setting;
+  /** The places that it is for. */
+  readonly in: readonly NamePlace[];
+  readonly unregistered: Readonly<Record<NamePlace, Setting>>;
   readonly terms: ReadonlyMap<string, Term>;
-  /** Other names of terms. */
-  readonly others: ReadonlyMap<string, Term>;
   readonly flag: readonly (Matcher & { readonly message: string; readonly severity: Setting })[];
   readonly allow: readonly Matcher[];
 }
@@ -49,12 +51,35 @@ interface Finding {
   readonly severity: Severity;
   /** Nothing is known about the name, also not in another spelling, unless that is allowed. */
   readonly isNew?: boolean;
+  /** The name is right, and only its type isn't. */
+  readonly isRegistered?: boolean;
 }
 
+type Check = (value: NamedValue) => Finding | undefined;
+
 /** Says what is wrong with a name. What is registered is always fine, and each name has one problem at most. */
-function checker({ unregistered, terms, others, flag, allow }: Dictionary, mayDiffer: MayDiffer = {}): (value: NamedValue) => Finding | undefined {
+function checker(dictionary: Dictionary, mayDiffer: MayDiffer = {}): Check {
   const steps = new Effort(SELECT_STEPS);
   const differing = new Set(Object.keys(mayDiffer).map(plainName));
+  const checks = new Map<NamePlace, Check>();
+  return (value) => {
+    if (!dictionary.in.includes(value.in)) return undefined;
+    let check = checks.get(value.in);
+    if (check === undefined) checks.set(value.in, (check = checkerFor(value.in, dictionary, differing, steps)));
+    return check(value);
+  };
+}
+
+/** Only with what the dictionary says for this place. */
+function checkerFor(place: NamePlace, dictionary: Dictionary, differing: ReadonlySet<string>, steps: Effort): Check {
+  const isHere = ({ in: places }: { readonly in?: readonly NamePlace[] }) => places === undefined || places.includes(place);
+  const unregistered = dictionary.unregistered[place];
+  const [flag, allow] = [dictionary.flag.filter((f) => f.severity !== "off" && isHere(f)), dictionary.allow.filter(isHere)];
+  const terms = new Map([...dictionary.terms].filter(([, term]) => isHere(term)));
+  const others = new Map([...terms.values()].flatMap((term) => term.insteadOf.map((other) => [other, term] as const)));
+  // The case of a header doesn't matter
+  const anyCase = (map: ReadonlyMap<string, Term>) => (place === "header" ? new Map([...map].map(([name, term]) => [name.toLowerCase(), term])) : undefined);
+  const [termsAnyCase, othersAnyCase] = [anyCase(terms), anyCase(others)];
   const found = (severity: Setting, message: string): Finding | undefined => (severity === "off" ? undefined : { severity, message });
   const spelled = new Map([...terms.keys()].map((name) => [plainName(name), name]));
   const extendable = new Map([...terms.values()].filter((t) => t.extended !== "off").map((t) => [wordsOf(t.name).join(" "), t]));
@@ -74,35 +99,41 @@ function checker({ unregistered, terms, others, flag, allow }: Dictionary, mayDi
     }
     return undefined;
   };
-  return ({ name, in: where, types = [] }) => {
+  return ({ name, types = [] }) => {
     const shown = cut(name);
-    const term = terms.get(name);
+    const term = terms.get(name) ?? termsAnyCase?.get(name.toLowerCase());
     if (term !== undefined) {
-      const fitting = bits.get(name);
+      const fitting = bits.get(term.name);
       if (fitting === undefined || types.length === 0 || differing.has(plainName(name)) || (fitting & bitsOf(plainTypes(types))) !== 0) return undefined;
-      return found("error", `${shown} is ${types.join(" or ")} here, and ${term.types?.join(" or ")} in the data dictionary`);
+      return { severity: "error", isRegistered: true, message: `${shown} is ${types.join(" or ")} here, and ${term.types?.join(" or ")} in the data dictionary` };
     }
-    const right = others.get(name);
+    const right = others.get(name) ?? othersAnyCase?.get(name.toLowerCase());
     if (right !== undefined) return found("error", `${shown} is called ${right.name} in the data dictionary`);
-    const here = (m: Matcher) => (m.in === undefined || m.in.includes(where)) && m.fits(name, steps);
-    const flagged = flag.find((f) => f.severity !== "off" && here(f));
+    const flagged = flag.find((f) => f.fits(name, steps));
     if (flagged !== undefined) return found(flagged.severity, `${shown}: ${flagged.message}`);
     const extended = within(name);
     if (extended !== undefined) return found(extended.extended, `${shown} adds to ${extended.name}, which is in the data dictionary; use that, or register the longer name`);
-    if (unregistered === "off" || allow.some(here)) return undefined;
+    if (unregistered === "off" || allow.some((a) => a.fits(name, steps))) return undefined;
+    const elsewhere = dictionary.terms.get(name)?.in;
+    if (elsewhere !== undefined) return { severity: unregistered, message: `${shown} is in the data dictionary for ${elsewhere.join(" and ")}, but not for ${place}` };
     const near = spelled.get(plainName(name));
     return { severity: unregistered, message: `${shown} isn't in the data dictionary${near !== undefined ? `, which has ${near}` : ""}`, isNew: near === undefined || differing.has(plainName(name)) };
   };
 }
 
-/** What `dictionary write` has to know about a use of a name: it is still to be registered, it is fine, or the check reports it and has to go on doing so. */
+/** What `dictionary write` has to know about a use of a name: it is still to be registered, it is registered or needn't be, or the check reports it and has to go on doing so. */
 export function statusIn(dictionary: Dictionary, mayDiffer?: MayDiffer): (value: NamedValue) => "new" | "fine" | "reported" {
-  const check = checker({ ...dictionary, unregistered: "error" }, mayDiffer);
+  // Who turns it off for some places only wants the patterns and types there
+  const isOff = dictionary.in.every((place) => dictionary.unregistered[place] === "off") ? () => false : (place: NamePlace) => dictionary.unregistered[place] === "off";
+  const check = checker({ ...dictionary, unregistered: everywhere("error") }, mayDiffer);
   return (value) => {
     const found = check(value);
-    return found === undefined ? "fine" : found.isNew === true ? "new" : "reported";
+    if (found?.isNew === true && isOff(value.in)) return "fine";
+    return found === undefined || found.isRegistered === true ? "fine" : found.isNew === true ? "new" : "reported";
   };
 }
+
+export const everywhere = (setting: Setting): Record<NamePlace, Setting> => Object.fromEntries(PLACES.map((place) => [place, setting])) as Record<NamePlace, Setting>;
 
 /** Each place is reported, so that a waiver for one isn't one for the others, and a baseline still fits when one of them goes. */
 export function dictionaryRule(dictionary: Dictionary, read: FormatPack["names"], mayDiffer?: MayDiffer): Rule {
@@ -127,7 +158,7 @@ export function dictionaryRule(dictionary: Dictionary, read: FormatPack["names"]
             const { uri, path } = value.place(i);
             left -= path.reduce((n: number, key) => n + String(key).length, message.length);
             const doc = graph.documents.get(uri);
-            // A parameter is an item of a list
+            // A parameter is an item of a list, and the others have their names as keys
             const last = path.at(-1);
             const [start, key] = typeof last === "string" ? [path.slice(0, -1), last] : [path, undefined];
             const node = doc && at(doc.root, start);

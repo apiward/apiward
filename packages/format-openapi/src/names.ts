@@ -1,5 +1,5 @@
-/** The properties and parameters of an API with their types, for `apiward dictionary`. */
-import { get, isArray, isObject, isString, keysTo, type ApiGraph, type ApiNames, type Document, type NamedValue, type Node, type Step, type Target } from "@apiward/engine";
+/** The properties, parameters and headers of an API with their types, for `apiward dictionary`. */
+import { get, isArray, isObject, isString, keysTo, type ApiGraph, type ApiNames, type Document, type NamedValue, type Node, type NamePlace, type Step, type Target } from "@apiward/engine";
 import { isMappedFile, isUnchecked, splitRef } from "./assemble.ts";
 import type { Family } from "./types.ts";
 import { walkParts } from "./walk.ts";
@@ -13,6 +13,11 @@ const MOST_FOR_ONE = 500;
 const MOST_STEPS = 500_000;
 const TYPES: ReadonlySet<string> = new Set(["string", "number", "integer", "boolean", "object", "array", "null"]);
 const LONGEST_FORMAT = 50;
+/** From a header to the one that is meant. */
+const MOST_REFERENCES = 20;
+const PARAMETERS: Readonly<Record<string, NamePlace>> = { query: "query", path: "path", formData: "form", header: "header", cookie: "cookie" };
+/** OpenAPI 3 ignores these: other fields say what they have. */
+const SAID_ELSEWHERE: Readonly<Record<"request" | "answer", readonly string[]>> = { request: ["accept", "content-type", "authorization"], answer: ["content-type"] };
 
 export function namesOf(graph: ApiGraph, family: Family, version: string): ApiNames {
   const known = new Map<Node, readonly string[] | undefined>();
@@ -78,16 +83,32 @@ export function namesOf(graph: ApiGraph, family: Family, version: string): ApiNa
   };
 
   const out = new Map<string, { readonly value: Omit<NamedValue, "count" | "place" | "about"> & { about?: string }; readonly places: { readonly start: Target; readonly step: Step }[] }>();
-  const add = (name: string, where: NamedValue["in"], start: Target, step: Step, schema: Node | undefined) => {
-    const said = get(where === "parameter" ? step.node : schema, "description");
+  const add = (name: string, where: NamePlace, start: Target, step: Step, schema: Node | undefined, described: Node | undefined, doc = start.doc) => {
+    const said = get(described, "description");
     const about = isString(said) && said.value.trim() !== "" ? said.value : undefined;
-    const found = typesOf(start.doc, schema);
+    const found = typesOf(doc, schema);
     const key = JSON.stringify([where, name, found]);
     const before = out.get(key);
     if (before !== undefined) {
       before.places.push({ start, step });
       if (about !== undefined) before.value.about ??= about;
     } else out.set(key, { value: { name, in: where, ...(found !== undefined ? { types: found } : {}), ...(about !== undefined ? { about } : {}) }, places: [{ start, step }] });
+  };
+
+  /** Of a parameter or a header. 2.0 has the type in itself. */
+  const schemaOf = (node: Node): Node | undefined => {
+    const content = get(node, "content");
+    return family === "2.0" ? node : (get(node, "schema") ?? (isObject(content) ? get(content.entries[0]?.value, "schema") : undefined));
+  };
+  const referred = (doc: Document, node: Node): { readonly doc: Document; readonly node: Node } => {
+    let found = { doc, node };
+    for (let i = 0; i < MOST_REFERENCES; i++) {
+      const ref = get(found.node, "$ref");
+      const to = isString(ref) ? graph.resolve(found.doc, ref.value, found.node) : undefined;
+      if (to === undefined) break;
+      found = to;
+    }
+    return found;
   };
 
   let lost: string | undefined;
@@ -103,12 +124,20 @@ export function namesOf(graph: ApiGraph, family: Family, version: string): ApiNa
       const { node } = step;
       if (!isObject(node)) return;
       // Those of `patternProperties` are patterns
-      if (type === "PropertyMap" && step.key === "properties") for (const e of node.entries) add(e.key, "property", start, { node: e.value, key: e.key, up: step }, e.value);
+      if (type === "PropertyMap" && step.key === "properties") for (const e of node.entries) add(e.key, "property", start, { node: e.value, key: e.key, up: step }, e.value, e.value);
+      // Those of `components` are named for references, and not as they are sent
+      if (type === "HeaderMap" && !(step.up?.key === "components" && step.up.up?.up === undefined)) {
+        for (const e of node.entries) {
+          if (family !== "2.0" && SAID_ELSEWHERE.answer.includes(e.key.toLowerCase())) continue;
+          const header = referred(start.doc, e.value);
+          add(e.key, "header", start, { node: e.value, key: e.key, up: step }, schemaOf(header.node), header.node, header.doc);
+        }
+      }
+      if (type !== "Parameter") return;
       const [name, place] = [get(node, "name"), get(node, "in")];
-      if (type !== "Parameter" || !isString(name) || !isString(place) || !["query", "path", "formData"].includes(place.value)) return;
-      const content = get(node, "content");
-      // 2.0 has the type in the parameter itself
-      add(name.value, "parameter", start, step, family === "2.0" ? node : (get(node, "schema") ?? (isObject(content) ? get(content.entries[0]?.value, "schema") : undefined)));
+      const where = isString(place) && Object.hasOwn(PARAMETERS, place.value) ? PARAMETERS[place.value] : undefined;
+      if (!isString(name) || where === undefined || (where === "header" && family !== "2.0" && SAID_ELSEWHERE.request.includes(name.value.toLowerCase()))) return;
+      add(name.value, where, start, step, schemaOf(node), node);
     },
   });
   const names = [...out.values()].map(({ value, places }): NamedValue => ({
