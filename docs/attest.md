@@ -47,7 +47,7 @@ gh attestation verify apiward-manifest.json --repo apiward/apiward \
 The [GitHub Action](ci.md#github-actions) writes the manifest in the same step that checks the APIs, with its input `attest`. In the workflow of a release:
 
 ```yaml
-- uses: apiward/apiward/action@v0.72
+- uses: apiward/apiward/action@v0.73
   id: apiward
   with:
     base: v1.4.0   # the last release
