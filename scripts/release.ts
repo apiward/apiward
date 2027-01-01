@@ -5,6 +5,7 @@
 //   npm run release patch              0.2.2 → 0.2.3 (or: minor, major, 1.0.0-rc.1)
 //   npm run release patch -- --dry-run   show what would change; writes nothing
 //   npm run release patch -- --no-checks  leave the checks to the pull request (start-release.yml)
+//   npm run release patch -- --allow-slower  release even if it is slower than the last version, or needs more memory
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -44,8 +45,8 @@ export function setVersion(path: string, text: string, from: string, to: string)
 
 /** An option that isn't known, such as --help or a mistyped --dry-run, must not release anything. */
 export function checkOptions(args: readonly string[]): void {
-  const unknown = args.find((a) => a.startsWith("-") && !["--dry-run", "--no-checks"].includes(a) && !a.startsWith("--trailer="));
-  if (unknown !== undefined) throw new Error(`there is no option ${unknown}; there are --dry-run, --no-checks and --trailer=...`);
+  const unknown = args.find((a) => a.startsWith("-") && !["--dry-run", "--no-checks", "--allow-slower"].includes(a) && !a.startsWith("--trailer="));
+  if (unknown !== undefined) throw new Error(`there is no option ${unknown}; there are --dry-run, --no-checks, --allow-slower and --trailer=...`);
 }
 
 function main(args: readonly string[]): void {
@@ -76,7 +77,10 @@ function main(args: readonly string[]): void {
   try {
     for (const f of changed) writeFileSync(`${ROOT}${f.path}`, f.after);
     npm("install", "--package-lock-only", "--ignore-scripts", "--no-audit", "--no-fund", "--loglevel=error");
-    if (!args.includes("--no-checks")) npm("run", "--silent", "ci");
+    if (!args.includes("--no-checks")) {
+      npm("run", "--silent", "ci");
+      if (!args.includes("--allow-slower")) npm("run", "--silent", "bench:compare");
+    }
   } catch {
     git("restore", ".");
     throw new Error("the checks failed, so nothing was released and the version is unchanged");

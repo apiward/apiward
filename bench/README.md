@@ -36,6 +36,12 @@ After the budgets, `npm run bench` shows the time of each stage of `check` and `
 - Stages have no budgets. They vary too much between computers and with what else is running, so compare two versions on the same one. The budgets above come from a run of their own, without these measurements.
 - The measuring is all in [`stages.ts`](stages.ts), which passes its own host, format pack and rule to the engine. Apiward itself has no code for it.
 
+## Is it slower than the last version?
+
+`npm run bench:compare` runs the last version from npm and this one in turn: starting, `check` and `diff` of both specs, and `check` of a large GraphQL schema. It fails if a median is more than 10% worse, in time (and 10 ms) or memory (and 20 MB), and is so again when measured with more runs. It takes about a minute. `--with 0.75.0` compares with another version.
+
+`npm run release` runs it after the other checks. If a version has a good reason to be slower, such as new checks, release it with `--allow-slower`, and say in the release notes what it costs.
+
 ## Which code it is
 
 `npm run bench:profile -- check bench/specs/github.json` shows where the processor time of any command goes: by layer, such as the schema validator or garbage collection, by rule, and by function. It reads the profile that Node takes itself, so Apiward has no code for it. `--runs 9` before the command takes more runs than 5.

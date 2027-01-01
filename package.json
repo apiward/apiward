@@ -17,6 +17,7 @@
     "bench:rules": "node bench/rules.ts",
     "bench:layers": "node bench/layers.ts",
     "bench:profile": "node bench/profile.ts",
+    "bench:compare": "node bench/compare.ts",
     "bench:ui": "node bench/ui.ts",
     "release": "node scripts/release.ts",
     "deprecate": "node scripts/deprecate.ts",
