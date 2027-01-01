@@ -8,6 +8,7 @@ import { after, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { loadDictionary, type Dictionary } from "@apiward/engine";
 import { showTerms } from "../src/dictionary-show.ts";
+import { quick } from "./slow-input.ts";
 
 const MAIN = fileURLToPath(new URL("../src/main.ts", import.meta.url));
 const dir = mkdtempSync(join(tmpdir(), "apiward-show-"));
@@ -45,10 +46,22 @@ describe("apiward dictionary show", () => {
     assert.deepEqual(names("nothing"), []);
   });
 
-  it("says what the check would say about a name, if no place can have it", () => {
+  it("says what the check would say about a name, and where", () => {
     const problems = (...words: string[]) => showTerms(dictionary, words, { free: "differs" }).problems.map((p) => p.message);
     assert.deepEqual(problems("custId", "nameStr", "colour", "colour"), ["custId is called customerID in the data dictionary", "nameStr: Leave the type out", "colour isn't in the data dictionary"]);
-    assert.deepEqual(problems("customerID", "isPaid", "X-Tenant", "x-tenant", "limit"), []);
+    assert.deepEqual(problems("customerID", "isPaid", "X-Tenant", "limit"), []);
+    const of = (text: string, name: string) => showTerms(loadDictionary(text, "mem:///d.yaml").dictionary as Dictionary, [name]).problems;
+    assert.deepEqual(showTerms(dictionary, ["customerid"]).problems, [{ name: "customerid", message: "customerid isn't in the data dictionary, which has customerID", in: ["property", "query", "path", "form"] }], "only headers don't care about the case");
+    assert.deepEqual(of("in: [property, header]\nunregistered: { header: off }\n", "colour"), [{ name: "colour", message: "colour isn't in the data dictionary", in: ["property"] }]);
+  });
+
+  it("says if a pattern takes too long, and is quick with many names in a large dictionary", () => {
+    const slow = loadDictionary("flag:\n  - { pattern: '(.*)(.*)(.*)(.*)(.*)\\1x$', message: No }\n", "mem:///d.yaml").dictionary as Dictionary;
+    assert.match(showTerms(slow, ["a".repeat(3000)]).problems[0]?.message ?? "", /takes too long/);
+    const terms = Array.from({ length: 20_000 }, (_, i) => `  name${i}Of: { extended: error, insteadOf: [other${i}] }`).join("\n");
+    const large = loadDictionary(`in: [property, parameter, header, cookie]\nterms:\n${terms}\n`, "mem:///d.yaml").dictionary as Dictionary;
+    const words = Array.from({ length: 100 }, (_, i) => `other${i}`);
+    assert.ok(quick("100 names in a dictionary of 20,000", () => showTerms(large, words), 5000).problems.length >= 100);
   });
 
   it("prints them, and ends with 3 if there is no dictionary that can be read", () => {

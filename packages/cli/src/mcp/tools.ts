@@ -139,7 +139,7 @@ const dictionary: Tool = {
   name: "dictionary",
   title: "Look up names",
   description:
-    "The names that this project's APIs share, from its data dictionary, with their meanings and types. Use it before you add a property, parameter or header: `check` reports names that aren't registered. With `names`, it lists the registered names that have one of these words in the name or the meaning, and says in `problems` which of them can't be used as they are, and why.",
+    "The names that this project's APIs share, from its data dictionary, with their meanings and types. Use it before you add a property, parameter or header: `check` reports names that aren't registered. With `names`, it lists the registered names that have one of these words in the name or the meaning, and says in `problems` which of them can't be used as they are, and why. A problem with `in` is only one in these places.",
   properties: {
     names: { type: "array", items: { type: "string" }, maxItems: 100, description: "Names that you want to use, or words to look for, such as customerId or invoice. Without it: all names." },
     limit,

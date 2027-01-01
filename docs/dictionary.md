@@ -206,6 +206,8 @@ customerID  string (uuid)
 1 name found in dictionary.yaml
 ```
 
+If a name is only wrong in some places, such as in properties but not in headers, they are behind the message.
+
 [Editors](editors.md) show the meaning when you point at a name, and [AI agents](mcp.md#tools) can look names up before they write.
 
 ### Write it from your APIs
