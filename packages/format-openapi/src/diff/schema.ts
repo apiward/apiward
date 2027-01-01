@@ -38,6 +38,8 @@ const MAX_LAYERS = 2000;
 /** So many parts a schema may have on average, and so many more all schemas together: thousands can share a long chain. */
 const USUAL_LAYERS = 64;
 const SPARE_LAYERS = 2_000_000;
+/** So many calls of `hasChanges` inside each other are usual. */
+const USUAL_NESTING = 10;
 /** Pairs of schemas to look at. To match variants and `allOf` members, each can be compared with every other one.
  * More for a large description: Microsoft Graph (26 MB) needs 300,000. */
 const MIN_STEPS = 400_000;
@@ -975,6 +977,8 @@ export class SchemaDiffer {
 
   private readonly alike = new PairMemo<boolean>();
   private spareAlike = 1_000_000;
+  /** How many calls of `hasChanges` are waiting for the answer of another one. */
+  private asked = 0;
 
   /**
    * Whether two schemas are written the same way, with everything that they lead to. Then nothing below them changed,
@@ -1008,7 +1012,15 @@ export class SchemaDiffer {
 
   /** True if anything below this pair changed. */
   hasChanges(b0: Located, a0: Located, dir: Dir, ignore?: ReadonlySet<string>): boolean {
-    if (this.isAlike(b0, a0)) return false;
+    // It costs a little, and is only needed where one question leads to the next
+    if (this.asked >= USUAL_NESTING && this.isAlike(b0, a0)) return false;
+    this.asked++;
+    const changed = this.findsChanges(b0, a0, dir, ignore);
+    this.asked--;
+    return changed;
+  }
+
+  private findsChanges(b0: Located, a0: Located, dir: Dir, ignore: ReadonlySet<string> | undefined): boolean {
     const items: Item[] = [{ b: b0, a: a0, from: undefined, everywhere: ignore }];
     const same: { readonly r: PairResult; readonly known: Verdicts }[] = [];
     const seen = new PairGuard();
