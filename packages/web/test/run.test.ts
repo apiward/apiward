@@ -486,6 +486,13 @@ describe("playground upgrade", () => {
     assert.equal(await about("terms: { limit: { meens: 1 } }\n"), undefined, "a mistake in it");
   });
 
+  it("says that a dictionary does nothing for GraphQL alone", async () => {
+    const notes = async (places: string) => (await run({ files: { ".apiward.yaml": "extends: []\ndictionary: { file: d.yaml }\napis: { g: { entry: g.graphql } }\n", "d.yaml": `${places}terms: {}\n`, "g.graphql": "type Query { a(b: Int): Int }\n" }, recommended: false, useConfig: true, today: "2026-12-22" }, packs, "test"));
+    assert.match((await notes("")).notes.join(), /all APIs are GraphQL, and the dictionary isn't for GraphQL/);
+    const asked = await notes("in: [argument]\n");
+    assert.deepEqual([asked.notes.filter((n) => n.includes("dictionary")), asked.issues.map((i) => i.message)], [[], ["b isn't in the data dictionary"]]);
+  });
+
   it("can ask for an example whose name has a comma", async () => {
     const spec = { openapi: "3.1.0", info: { title: "A", version: "1" }, paths: { "/a": { get: { responses: { 200: { description: "OK", content: { "application/json": { examples: { one: { value: 1 }, "none, empty; &": { value: 2 } } } } } } } } } };
     const input: RunInput = { files: { "a.json": JSON.stringify(spec) }, recommended: true, useConfig: true, today: "2026-12-22" };

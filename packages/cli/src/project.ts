@@ -4,12 +4,14 @@ import { readFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
+import { graphqlPack } from "@apiward/format-graphql";
 import { openapiPack } from "@apiward/format-openapi";
 import type { PackSet, RuleLayer } from "./packs.ts";
 import {
   ACCESS_POLICY,
   DICTIONARY,
   dictionaryRule,
+  idleDictionary,
   loadDictionary,
   accessPolicy,
   REQUIRED,
@@ -186,7 +188,10 @@ export async function prepareProject(
     const loaded = file.text === undefined ? undefined : loadDictionary(file.text, config.dictionary);
     if (loaded === undefined) errors.push(errorIn(config.doc, config.uri, ["dictionary", "file"], `dictionary.file: ${file.error ?? "there is no such file"}`));
     else if (loaded.dictionary === undefined) errors.push(...loaded.errors);
-    else byId.set(DICTIONARY.id, { ...dictionaryRule(loaded.dictionary, openapiPack.names, config.mayDiffer), tier: 1, baseUri: config.uri, source: config.dictionary });
+    else {
+      byId.set(DICTIONARY.id, { ...dictionaryRule(loaded.dictionary, [openapiPack, graphqlPack], config.mayDiffer), tier: 1, baseUri: config.uri, source: config.dictionary });
+      notes.push(...idleDictionary(config, loaded.dictionary));
+    }
   }
 
   const apis: ApiSpec[] = [];

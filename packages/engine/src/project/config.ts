@@ -1,4 +1,6 @@
 import type { AccessClass } from "../access-policy.ts";
+import { isForGraphql } from "../api-names.ts";
+import type { Dictionary } from "../dictionary.ts";
 import { PARAMETER_PLACES, unusedRequirements, type Requirement } from "../require.ts";
 import { fitsName } from "../operation-filter.ts";
 import { resolveUri } from "../host.ts";
@@ -107,6 +109,8 @@ export interface ProjectConfig {
   readonly require?: readonly Requirement[];
   /** Names in the access policy that fit no API here. */
   readonly unmatched: readonly string[];
+  /** All APIs of the project are GraphQL, also those of other rule sets. */
+  readonly onlyGraphql: boolean;
 }
 
 /** A problem in the config file itself (exit code 3). */
@@ -205,6 +209,7 @@ export function loadConfig(text: string, uri: string, options: { readonly settin
   if (errors.length > 0) return { errors };
 
   const dictionary = raw.dictionary?.file ?? raw.names?.file;
+  const onlyGraphql = options.settingsOnly !== true && apis.length > 0 && apis.every((a) => formatOf(a) === "graphql");
   const mayDiffer = raw.names?.mayDiffer === undefined ? raw.dictionary?.mayDiffer : { ...raw.names.mayDiffer, ...raw.dictionary?.mayDiffer };
   return {
     errors: [],
@@ -231,9 +236,10 @@ export function loadConfig(text: string, uri: string, options: { readonly settin
       remote: { allow: raw.remote?.allow ?? false, hosts: raw.remote?.hosts ?? [] },
       output: raw.output ?? {},
       doc,
+      onlyGraphql,
       unmatched: [
         // The service can be asked about others
-        ...([["dictionary.file", "the dictionary", dictionary], ["require", "it", raw.require]] as const).flatMap(([setting, it, value]) => (value !== undefined && options.settingsOnly !== true && apis.length > 0 && apis.every((a) => formatOf(a) === "graphql") ? [`${setting}: all APIs are GraphQL, and ${it} only checks OpenAPI so far`] : [])),
+        ...(raw.require !== undefined && onlyGraphql ? ["require: all APIs are GraphQL, and it only checks OpenAPI so far"] : []),
         ...[
           ...classes.map(([name, c]) => ["access", name, c.apis] as const),
           ...required.flatMap(([name, r]) => [["require", name, r.only?.apis] as const, ["require", name, r.except?.apis] as const]),
@@ -267,6 +273,10 @@ export function viewsOf(config: ProjectConfig): ProjectConfig[] {
 export function viewPointer(view: ProjectConfig): string[] {
   return view.ruleset === undefined ? [] : ["rulesets", view.ruleset];
 }
+
+/** What to tell about a dictionary that has nothing to check in this project. */
+export const idleDictionary = (config: Pick<ProjectConfig, "uri" | "onlyGraphql">, dictionary: Dictionary): string[] =>
+  config.onlyGraphql && !isForGraphql(dictionary.in) ? [`dictionary.file in ${config.uri.replace(/^.*\//, "")}: all APIs are GraphQL, and the dictionary isn't for GraphQL: add field and argument to its in`] : [];
 
 /** What to tell about fields that are accepted and do nothing yet, and names of APIs that aren't there. */
 export function unusedFields(config: ProjectConfig): string[] {

@@ -1,5 +1,5 @@
 /** The data dictionary of a project, and the rule that it makes: names that aren't registered, that the team doesn't want, or that have another type. */
-import { PLACES, styleOf, type NamedValue, type NamePlace } from "./api-names.ts";
+import { isForGraphql, PLACES, styleOf, type NamedValue, type NamePlace } from "./api-names.ts";
 import type { Meaning } from "./docs.ts";
 import type { FormatPack } from "./format.ts";
 import { guide } from "./guide.ts";
@@ -43,7 +43,7 @@ export const DICTIONARY: RuleMeta = {
   id: "apiward/dictionary",
   category: "design",
   severity: "error",
-  formats: ["openapi"],
+  formats: ["openapi", "graphql"],
   why: "When each API has its own name or type for the same thing, everybody who uses several of them has to translate, and mixes them up.",
   howToFix: "Use the name and the type of the data dictionary. If this is something new, register it there with its meaning, so that other APIs can use it too.",
   docs: guide("dictionary", "register-the-names"),
@@ -90,11 +90,13 @@ function checkerFor(place: NamePlace, dictionary: Dictionary, differing: Readonl
   const anyCase = (map: ReadonlyMap<string, Term>) => (place === "header" ? new Map([...map].map(([name, term]) => [name.toLowerCase(), term])) : undefined);
   const [termsAnyCase, othersAnyCase] = [anyCase(terms), anyCase(others)];
   const found = (severity: Setting, message: string): Finding | undefined => (severity === "off" ? undefined : { severity, message });
-  // A header is written in another way than a property with the same words, so only names that are meant for headers say how
-  const isOfOwnStyle = (place === "header" || place === "cookie") && dictionary.in.some((other) => styleOf(other) !== place);
+  // A header is written in another way than a property with the same words, and GraphQL often is, so only names that are meant for them say how
+  const style = styleOf(place);
+  const isOfOwnStyle = style !== "property" && style !== "parameter" && dictionary.in.some((other) => styleOf(other) !== style);
   const examples = [...terms.values()].filter((term) => !isOfOwnStyle || term.in !== undefined);
   const spelled = new Map(examples.map(({ name }) => [plainName(name), name]));
-  const extendable = new Map(examples.filter((t) => t.extended !== "off").map((t) => [wordsOf(t.name).join(" "), t]));
+  // The words are the same in any spelling, but those of a header have more around them
+  const extendable = new Map((style === "graphql" ? [...terms.values()] : examples).filter((t) => t.extended !== "off").map((t) => [wordsOf(t.name).join(" "), t]));
   const longest = [...extendable.keys()].reduce((most, words) => Math.max(most, words.split(" ").length), 0);
   const bits = new Map([...terms.values()].flatMap((t) => (t.types === undefined ? [] : [[t.name, fittingBits(bitsOf(plainTypes(t.types)))] as const])));
   /** The longest term that is in a longer name. */
@@ -227,9 +229,9 @@ export function statusIn(dictionary: Dictionary, mayDiffer?: MayDiffer): (value:
 export const everywhere = (setting: Setting): Record<NamePlace, Setting> => Object.fromEntries(PLACES.map((place) => [place, setting])) as Record<NamePlace, Setting>;
 
 /** Each place is reported, so that a waiver for one isn't one for the others, and a baseline still fits when one of them goes. */
-export function dictionaryRule(dictionary: Dictionary, read: FormatPack["names"], mayDiffer?: MayDiffer): Rule {
+export function dictionaryRule(dictionary: Dictionary, packs: readonly Pick<FormatPack, "id" | "names">[], mayDiffer?: MayDiffer): Rule {
   return {
-    meta: DICTIONARY,
+    meta: isForGraphql(dictionary.in) ? DICTIONARY : { ...DICTIONARY, formats: ["openapi"] },
     create: (ctx) => ({
       visit: {},
       end: () => {
@@ -237,7 +239,7 @@ export function dictionaryRule(dictionary: Dictionary, read: FormatPack["names"]
         const check = checker(dictionary, mayDiffer);
         let left = MOST_REPORTED;
         const more = new Map<Severity, number>();
-        for (const value of read?.(graph, ctx.api.version).names ?? []) {
+        for (const value of packs.find((p) => p.id === ctx.api.format)?.names?.(graph, ctx.api.version).names ?? []) {
           const finding = check(value);
           if (finding === undefined) continue;
           const { message, severity } = finding;

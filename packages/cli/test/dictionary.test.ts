@@ -14,7 +14,7 @@ async function issues(dictionary: string, description: object, options: Partial<
   const loaded = loadDictionary(dictionary, "mem:///dictionary.yaml");
   assert.ok(loaded.dictionary !== undefined, JSON.stringify(loaded.errors));
   const host = new MemoryHost({ "mem:///a.json": JSON.stringify(description) });
-  const result = await check([{ id: "a", entry: "mem:///a.json" }], { packs: [openapiPack], host, rules: [dictionaryRule(loaded.dictionary, openapiPack.names)], ...options });
+  const result = await check([{ id: "a", entry: "mem:///a.json" }], { packs: [openapiPack], host, rules: [dictionaryRule(loaded.dictionary, [openapiPack])], ...options });
   return result.issues.filter((i) => i.ruleId === "apiward/dictionary");
 }
 const found = async (dictionary: string, description: object) => (await issues(dictionary, description)).map((i) => `${i.severity} ${i.message}`);
@@ -103,7 +103,7 @@ flag:
   it("finds the headers of an answer, also if it shares them with components", async () => {
     const shared = `components: { headers: &h { X-Bad: { schema: { type: string } } } }\nopenapi: 3.1.0\ninfo: { title: A, version: "1" }\npaths: { /t: { get: { responses: { "200": { description: OK, headers: *h } } } } }\n`;
     const loaded = loadDictionary("in: [header]\n", "mem:///d.yaml");
-    const { issues: all } = await check([{ id: "a", entry: "mem:///a.yaml" }], { packs: [openapiPack], host: new MemoryHost({ "mem:///a.yaml": shared }), rules: [dictionaryRule(loaded.dictionary!, openapiPack.names)] });
+    const { issues: all } = await check([{ id: "a", entry: "mem:///a.yaml" }], { packs: [openapiPack], host: new MemoryHost({ "mem:///a.yaml": shared }), rules: [dictionaryRule(loaded.dictionary!, [openapiPack])] });
     assert.deepEqual(all.map((i) => i.message), ["X-Bad isn't in the data dictionary"]);
   });
 
@@ -192,10 +192,17 @@ describe("apiward check with a data dictionary", () => {
     assert.equal(run("check").status, 0);
   });
 
-  it("says that it does nothing for GraphQL", () => {
-    write("g.graphql", "type Query { weird_name: String }\n");
+  it("says that it does nothing for GraphQL, unless it is asked to", () => {
+    write("g.graphql", "type Query { weird(big_id: ID): Weird }\ntype Weird { weird_name: String }\n");
+    write("dictionary.yaml", "terms: {}\n");
     write(".apiward.yaml", "extends: []\ndictionary: { file: dictionary.yaml }\napis:\n  g: { entry: g.graphql }\n");
-    assert.match(run("check").all, /dictionary\.file: all APIs are GraphQL, and the dictionary only checks OpenAPI so far in \.apiward\.yaml/);
+    assert.match(run("check").all, /dictionary\.file in \.apiward\.yaml: all APIs are GraphQL, and the dictionary isn't for GraphQL: add field and argument to its in/);
+    write("dictionary.yaml", "in: [field, argument]\nterms: { big_id: {} }\n");
+    write(".apiward.yaml", "extends: []\ndictionary: { file: dictionary.yaml }\napis:\n  g: { entry: g.graphql, gate: { mandatory: [apiward/dictionary] } }\n");
+    const asked = run("check");
+    assert.equal(asked.status, 1, asked.all);
+    assert.match(asked.all, /g\.graphql:2:14[^]*weird_name isn't in the data dictionary/);
+    assert.doesNotMatch(asked.all, /big_id|all APIs are/);
     // Not if it does something for others, whichever APIs are checked this time
     write("dictionary.yaml", "terms: { customerId: {}, other: {} }\n");
     write(".apiward.yaml", "extends: []\ndictionary: { file: dictionary.yaml }\ngate: { mandatory: [apiward/dictionary] }\nrulesets: { own: { extends: [] } }\napis:\n  a: { entry: a.json }\n  g: { entry: g.graphql, ruleset: own }\n");

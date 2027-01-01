@@ -750,8 +750,8 @@ async function runDictionaryWrite(files: string[], opts: CheckFlags): Promise<nu
   const loaded = there.text === undefined ? undefined : loadDictionary(there.text, uri);
   if (loaded !== undefined && loaded.dictionary === undefined) throw new ConfigProblem(loaded.errors);
   const { collectNames } = await import("./names.ts");
-  const { about, all } = await collectNames(apis, packs, host, config);
-  for (const { api, note, failed } of about) if (note !== undefined) process.stderr.write(visible(`${failed === true ? "✖ " : ""}${api}: ${note}\n`));
+  const { about, all } = await collectNames(apis, packs, host, config, loaded?.dictionary?.in);
+  for (const { api, note, failed } of about) if (note !== undefined) process.stderr.write(`${visible(`${failed === true ? "✖ " : ""}${api}: ${note}`)}\n`);
   if (about.some((a) => a.failed)) throw new UsageError("nothing was written, because not all APIs could be read");
   const { writeDictionary, writtenText } = await import("./dictionary-write.ts");
   let written;

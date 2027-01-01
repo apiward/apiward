@@ -52,7 +52,7 @@ const issuesOf = async ({ host }: Pick<Input, "host">, rule: ReturnType<typeof d
 
 /** By the functions of a format pack. Undefined where a feature doesn't look. */
 const FINDS = {
-  names: async (input: Input) => (await issuesOf(input, dictionaryRule(dictionary, pack.names))).some((i) => i.message.includes(NAME)),
+  names: async (input: Input) => (await issuesOf(input, dictionaryRule(dictionary, [pack]))).some((i) => i.message.includes(NAME)),
   attributes: async (input: Input) => {
     const entry = input.place.request ? { name: "a" } : { name: "a", responses: ["2XX", "default"] };
     const has = async (property: string) => (await issuesOf(input, requireRule([{ ...entry, property: [property] }], pack.attributes))).length === 0;

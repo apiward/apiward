@@ -1,6 +1,7 @@
 /** `apiward dictionary`: names that mean one thing in an API and something else in another. */
-import { bitsOf, encodePointer, fittingBits, plainName, plainTypes, styleOf, USUAL_PLACES, visible, type ApiConfig, type ApiSpec, type FormatPack, type Host, type NamedValue } from "@apiward/engine";
+import { bitsOf, encodePointer, fittingBits, formatOf, isForGraphql, plainName, plainTypes, styleOf, USUAL_PLACES, visible, type ApiConfig, type ApiSpec, type FormatPack, type Host, type NamedValue, type NamePlace } from "@apiward/engine";
 import { pickPack } from "./diff.ts";
+import { expandGlobs } from "./project.ts";
 
 export interface Variant {
   /** Such as "string (uuid)" or "integer or string"; for spellings, the name. */
@@ -29,6 +30,7 @@ export interface NamesReport {
 
 /** Combinations of types, of one name. With more of them, it differs anyway. */
 const MOST_GROUPS = 1000;
+const NOT_ASKED = "GraphQL, whose names only count with a data dictionary that has field and argument in its in";
 const NOT_READ = "not an API description that Apiward can read; apiward check says more";
 
 /** `family`: the first version of the API. */
@@ -131,30 +133,41 @@ export interface ApiWithNames {
   readonly family: string;
   readonly names: readonly NamedValue[];
 }
-type Project = { readonly mayDiffer?: Readonly<Record<string, string>>; readonly apis?: readonly Pick<ApiConfig, "id" | "supersedes">[] };
+type Project = { /** Where the patterns in `files` start. */ readonly root?: string; readonly mayDiffer?: Readonly<Record<string, string>>; readonly apis?: readonly Pick<ApiConfig, "id" | "supersedes">[] };
 
 /** `project`: also with the APIs that weren't asked for, as they can be versions in between. */
-export async function collectNames(apis: readonly Pick<ApiSpec, "id" | "entry" | "format">[], packs: readonly FormatPack[], host: Host, project: Project = {}): Promise<{ readonly about: NamesReport["apis"]; readonly all: readonly ApiWithNames[] }> {
+export async function collectNames(apis: readonly Pick<ApiSpec, "id" | "entry" | "files" | "format">[], packs: readonly FormatPack[], host: Host, project: Project = {}, places: readonly NamePlace[] = USUAL_PLACES): Promise<{ readonly about: NamesReport["apis"]; readonly all: readonly ApiWithNames[] }> {
   const about: NamesReport["apis"][number][] = [];
   const all: ApiWithNames[] = [];
   const familyOf = familiesOf(project.apis ?? []);
-  for (const { id: api, entry, format } of apis) {
-    if (entry === undefined) {
-      about.push({ api, note: "only the names of OpenAPI descriptions are compared so far" });
+  for (const { id: api, entry, files: patterns, format } of apis) {
+    const skip = () => about.push({ api, note: NOT_ASKED });
+    if (patterns !== undefined && formatOf({ format, files: patterns }) === "graphql" && !isForGraphql(places)) {
+      skip();
+      continue;
+    }
+    const files = patterns === undefined || project.root === undefined ? patterns : await expandGlobs(project.root, patterns);
+    const first = entry ?? files?.[0];
+    if (first === undefined) {
+      about.push({ api, note: NOT_READ, failed: true });
       continue;
     }
     try {
-      await host.readText(entry);
+      await host.readText(first);
     } catch (err) {
       about.push({ api, note: (err as Error).message, failed: true });
       continue;
     }
-    const pack = await pickPack(packs, host, format, entry);
-    if (pack !== undefined && pack.names === undefined) {
-      about.push({ api, note: "only the names of OpenAPI descriptions are compared so far" });
+    const pack = await pickPack(packs, host, format, first);
+    if (pack?.id === "graphql" && !isForGraphql(places)) {
+      skip();
       continue;
     }
-    const graph = await pack?.assemble(entry, host);
+    if (files !== undefined && pack !== undefined && pack.assembleFiles === undefined) {
+      about.push({ api, note: `${pack.id} APIs need an entry file, not a file list`, failed: true });
+      continue;
+    }
+    const graph = await (files !== undefined ? pack?.assembleFiles?.(files, host) : pack?.assemble(first, host));
     const version = graph && pack?.version(graph);
     const found = graph === undefined || version === undefined || pack?.supports(version) !== true ? undefined : pack.names?.(graph, version);
     if (found === undefined) {
@@ -169,11 +182,11 @@ export async function collectNames(apis: readonly Pick<ApiSpec, "id" | "entry" |
   return { about, all };
 }
 
-export async function readNames(apis: readonly Pick<ApiSpec, "id" | "entry" | "format">[], packs: readonly FormatPack[], host: Host, project: Project = {}): Promise<NamesReport> {
+export async function readNames(apis: readonly Pick<ApiSpec, "id" | "entry" | "files" | "format">[], packs: readonly FormatPack[], host: Host, project: Project = {}): Promise<NamesReport> {
   const { about, all } = await collectNames(apis, packs, host, project);
   const compared = compareNames(all, project.mayDiffer);
   // Without all APIs, nobody can tell whether a name still differs
-  return { apis: about, ...compared, ...(about.some((a) => a.failed) ? { unused: [] } : {}) };
+  return { apis: about, ...compared, ...(about.some((a) => a.note !== undefined) ? { unused: [] } : {}) };
 }
 
 /** APIs that are named for a variant. */

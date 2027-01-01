@@ -43,7 +43,7 @@ import {
   type ApiGraph,
   ACCESS_POLICY,
   DICTIONARY,
-  dictionaryRule,
+  dictionaryRule, idleDictionary,
   loadDictionary,
   accessPolicy,
   REQUIRED,
@@ -372,7 +372,8 @@ export async function run(input: RunInput, packs: readonly FormatPack[], toolVer
         for (const e of loaded?.errors ?? []) configErrors.push({ path, ...(e.start ? { line: e.start.line, column: e.start.column } : {}), message: e.message });
         if (loaded?.dictionary !== undefined) {
           usedDictionary = path;
-          inDictionary = dictionaryRule(loaded.dictionary, openapiPack.names, config.mayDiffer);
+          notes.push(...idleDictionary(config, loaded.dictionary));
+          inDictionary = dictionaryRule(loaded.dictionary, packs, config.mayDiffer);
         }
       }
       groups = all.map((v) => {

@@ -17,6 +17,8 @@ const HEAD = `# yaml-language-server: $schema=https://cdn.jsdelivr.net/npm/apiwa
 #   - { pattern: "(Str|Obj)$", message: Leave the technical type out of the name }
 # What it is for. Headers and cookies only count if they are here:
 # in: [property, parameter, header]
+# With GraphQL:
+# in: [property, parameter, field, argument]
 `;
 
 export interface Written {
@@ -58,6 +60,13 @@ export function writeDictionary(all: readonly ApiWithNames[], mayDiffer: Readonl
   /** The case of a header doesn't matter, so the first one counts. */
   const headers = new Map<string, string>();
   const tooLong = new Set<string>();
+  /** For headers, cookies and GraphQL, where the check doesn't compare spellings with those of other places: names that are registered there and that an API has. */
+  const inUse = new Set<string>();
+  const headerTerms = new Map([...(before?.dictionary.terms.values() ?? [])].map((term) => [term.name.toLowerCase(), term]));
+  const isRegistered = ({ name, in: place }: NamedValue) => {
+    const term = place === "header" ? headerTerms.get(name.toLowerCase()) : before?.dictionary.terms.get(name);
+    return term !== undefined && (term.in === undefined || term.in.includes(place));
+  };
   for (const { api, family, names } of all) {
     for (const found of names) {
       if (!places.includes(found.in)) continue;
@@ -69,11 +78,22 @@ export function writeDictionary(all: readonly ApiWithNames[], mayDiffer: Readonl
       const status = statusOf(found);
       if (status === "reported") left.set(value.name, (left.get(value.name) ?? new Set()).add(value.in));
       if (value.name.length > LONGEST_NAME) tooLong.add(value.name);
+      if (!USUAL_PLACES.includes(value.in) && isRegistered(value)) inUse.add(`${styleOf(value.in)} ${plainName(value.name)}`);
       if (status !== "new" || value.name.length > LONGEST_NAME) continue;
       const uses = byName.get(value.name);
       if (uses === undefined) byName.set(value.name, [{ api, family, value }]);
       else uses.push({ api, family, value });
     }
+  }
+
+  // Another spelling of a registered name goes on being reported, if its own style has the registered one
+  for (const [name, uses] of byName) {
+    const wrong = uses.filter(({ value }) => !differing.has(plainName(name)) && inUse.has(`${styleOf(value.in)} ${plainName(name)}`));
+    if (wrong.length === 0) continue;
+    left.set(name, new Set([...(left.get(name) ?? []), ...wrong.map((u) => u.value.in)]));
+    const others = uses.filter((u) => !wrong.includes(u));
+    if (others.length > 0) byName.set(name, others);
+    else byName.delete(name);
   }
 
   // Properties, parameters, headers and cookies can have different spellings
@@ -112,8 +132,11 @@ export function writeDictionary(all: readonly ApiWithNames[], mayDiffer: Readonl
     const right = uses.filter(({ value }) => instead.get(name)?.has(value.in) !== true && left.get(name)?.has(value.in) !== true);
     if (right.length === 0) continue;
     registered.add(name);
-    const here = places.filter((place) => right.some((u) => u.value.in === place));
-    const isClear = has.get(name)?.size === here.length && !otherNames.has(name.toLowerCase()) && !isAmbiguous(name) && here.some((place) => USUAL_PLACES.includes(place));
+    const used = places.filter((place) => right.some((u) => u.value.in === place));
+    // An argument often has the name of a field, to filter by it
+    const isOnlyGraphql = used.every((place) => styleOf(place) === "graphql");
+    const here = isOnlyGraphql ? places.filter((place) => styleOf(place) === "graphql" && (used.includes(place) || has.get(name)?.has(place) !== true)) : used;
+    const isClear = isOnlyGraphql ? here.length === places.length && !otherNames.has(name.toLowerCase()) : has.get(name)?.size === here.length && !otherNames.has(name.toLowerCase()) && !isAmbiguous(name) && here.some((place) => USUAL_PLACES.includes(place));
     entries.push(entryOf(name, right, differing.has(plainName(name)), isClear ? undefined : here));
   }
   const inPlaces = (name: string, where: Iterable<string>) => (registered.has(name) || before?.dictionary.terms.has(name) === true ? `${name} as ${[...where].join(" and ")}` : name);

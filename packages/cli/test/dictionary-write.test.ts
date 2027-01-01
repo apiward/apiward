@@ -1,6 +1,6 @@
 /** `apiward dictionary write`: the data dictionary made from the APIs, and what happens to one that is there. */
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { loadDictionary, parseYaml, toValue } from "@apiward/engine";
@@ -190,11 +190,92 @@ describe("apiward dictionary write", () => {
   });
 
   it("only calls a name unused if it has seen all APIs", () => {
-    write("g.graphql", "type Query { b: String }\n");
     const old = "terms:\n  a: {}\n  b: {}\n";
     assert.match(from(["p"], old).out, /^names\.yaml has all names already\n· 1 name in no API any more: b\n/);
-    write(".apiward.yaml", "extends: []\napis:\n  p: { entry: p.json }\n  g: { entry: g.graphql }\n");
-    assert.doesNotMatch(run("dictionary", "write", "--output", "names.yaml").out, /any more/);
+    assert.doesNotMatch(run("dictionary", "write", "--api", "p", "--output", "names.yaml").out, /any more/);
+  });
+
+  it("doesn't call a name unused if an API refers to another server", () => {
+    write("p.json", JSON.stringify({ openapi: "3.1.0", info: { title: "A", version: "1" }, paths: {}, components: { schemas: { A: { properties: { a: { $ref: "https://a.test/b.json" } } } } } }));
+    assert.doesNotMatch(from(["p"], "terms:\n  a: {}\n  amount: {}\n").out, /any more/);
+  });
+
+  it("leaves out wrong spellings in GraphQL, once an API has the right one", () => {
+    write("g.graphql", "type A { customerId: ID }\n");
+    write("h.graphql", "type B { customer_id: ID, other: ID }\n");
+    write(".apiward.yaml", "extends: []\ndictionary: { file: names.yaml }\napis:\n  g: { entry: g.graphql }\n  h: { entry: h.graphql }\n");
+    write("names.yaml", "in: [property, field]\nterms:\n  customerId: {}\n");
+    assert.match(run("dictionary", "write").out, /^Added 1 name to names\.yaml\n[^]*· 1 name left out, as apiward check reports it: customer_id\n/);
+    assert.match(run("check").all, /customer_id isn't in the data dictionary/);
+    // The order of the terms doesn't matter
+    write("names.yaml", "in: [property, field]\nterms:\n  customerId: { in: [field] }\n  customer_id: { in: [property] }\n  other: {}\n");
+    write("h.graphql", "type B { CustomerId: ID }\n");
+    assert.match(run("check").all, /CustomerId isn't in the data dictionary, which has customerId/);
+  });
+
+  it("only takes a name for a wrong spelling where the right one is registered", () => {
+    const at = (name: string, place: string) => ({ name, in: place, schema: text, ...(place === "path" ? { required: true } : {}) });
+    api("p.json", {}, [at("customerId", "query"), at("customer_id", "path")]);
+    assert.match(from(["p"], "terms:\n  customerId: { in: [query] }\n").out, /^Added 1 name /);
+    // The case of a header doesn't matter
+    api("p.json", {}, [at("request-id", "header"), at("RequestId", "header")]);
+    assert.match(from(["p"], "in: [property, header]\nterms:\n  Request-Id: {}\n").out, /1 name left out, as apiward check reports it: RequestId\n/);
+    write("g.graphql", "type A { customer_id(customerId: ID): ID }\n");
+    write(".apiward.yaml", "extends: []\ndictionary: { file: names.yaml }\napis:\n  g: { entry: g.graphql }\n");
+    write("names.yaml", "in: [property, field, argument]\nunregistered: { argument: off }\nterms:\n  customerId: { in: [property] }\n");
+    assert.match(run("dictionary", "write").out, /^Added 1 name /);
+  });
+
+  it("registers a field of GraphQL for arguments too, which filter by it", () => {
+    write("g.graphql", "type Order { status: String }\ntype Query { orders: [Order] }\n");
+    write(".apiward.yaml", "extends: []\ndictionary: { file: names.yaml }\napis:\n  g: { entry: g.graphql }\n");
+    for (const places of ["field, argument", "property, field, argument"]) {
+      write("g.graphql", "type Order { status: String }\ntype Query { orders: [Order] }\n");
+      write("names.yaml", `in: [${places}]\nterms: {}\n`);
+      assert.equal(run("dictionary", "write").status, 0);
+      assert.equal(/status:\n[^]*in: \[field, argument\]/.test(read("names.yaml")), places.startsWith("property"), read("names.yaml"));
+      write("g.graphql", "type Order { status: String }\ntype Query { orders(status: String): [Order] }\n");
+      assert.equal(run("check").status, 0);
+    }
+  });
+
+  it("doesn't read only the first of several OpenAPI files", () => {
+    api("p.json", { a: text });
+    write(".apiward.yaml", "extends: []\ndictionary: { file: names.yaml }\napis:\n  p: { files: [p.json], format: openapi }\n");
+    write("names.yaml", "terms: {}\n");
+    assert.match(run("dictionary", "write").err, /p: openapi APIs need an entry file, not a file list\napiward: nothing was written/);
+  });
+
+  it("says that GraphQL is left out, and needs none of it then", () => {
+    api("p.json", { a: text });
+    write("g.graphql", "type A { b: }}}\n");
+    write(".apiward.yaml", "extends: []\ndictionary: { file: names.yaml, mayDiffer: { a: x } }\napis:\n  p: { entry: p.json }\n  g: { entry: g.graphql }\n  h: { files: [none/*.graphql], format: graphql }\n");
+    write("names.yaml", "terms: {}\n");
+    const r = run("dictionary", "write");
+    assert.match(r.out, /^Added 1 name /, r.err);
+    assert.match(r.err, /g: GraphQL, whose names only count with a data dictionary that has field and argument in its in\nh: GraphQL/);
+    const compared = run("dictionary");
+    assert.equal(compared.status, 0, compared.err);
+    assert.doesNotMatch(compared.out, /doesn't need/, "GraphQL can need it");
+    write("names.yaml", "in: [field]\nterms: {}\n");
+    assert.match(run("dictionary", "write").err, /nothing was written/);
+  });
+
+  it("writes the names of GraphQL if the file is for them, also in their own spelling", () => {
+    api("p.json", { customer_id: text, size: number });
+    mkdirSync(join(dir, "g"));
+    write("g/a.graphql", "type Query { customer(customerId: ID!): Customer }\n");
+    write("g/b.graphql", 'type Customer { "Who buys" customerId: ID, size: Int, tags: [String] }\n');
+    write("names.yaml", "in: [property, parameter, field, argument]\nterms:\n  customer_id: {}\n");
+    write(".apiward.yaml", "extends: []\ndictionary: { file: names.yaml }\napis:\n  p: { entry: p.json }\n  g: { files: [\"g/*.graphql\"], format: graphql }\n");
+    assert.match(run("check").all, /customerId isn't in the data dictionary/);
+    assert.match(run("dictionary", "write").out, /^Added 3 names to names\.yaml\n/);
+    const now = read("names.yaml");
+    assert.match(now, /  customerId:\n    means: "Who buys"\n    in: \[field, argument\]\n/);
+    assert.match(now, /  size:\n    means: ""\n    schema: \{ type: integer \}\n/);
+    assert.match(now, /  tags:\n    means: ""\n    schema: \{ type: array \}\n    in: \[field, argument\]\n/);
+    assert.equal(run("check").status, 0);
+    assert.match(run("dictionary").out, /g: GraphQL, whose names only count with a data dictionary/);
   });
 
   it("lists what except leaves out for nothing, if it has seen all APIs", () => {
@@ -214,7 +295,7 @@ describe("apiward dictionary write", () => {
   it("writes nothing if an API can't be read", () => {
     const r = run("dictionary", "write", "a.json", "none.json", "--output", "new.yaml");
     assert.equal(r.status, 3);
-    assert.match(r.err, /none\.json: [^]*nothing was written/);
+    assert.match(r.err, /none\.json: [^\n]*\napiward: nothing was written/);
     assert.equal(existsSync(join(dir, "new.yaml")), false);
   });
 
