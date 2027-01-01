@@ -3,6 +3,7 @@
  * review them. The comparison says which parts belong together; schemas are followed here, as it leaves their texts out.
  */
 import { get, getString, isArray, isObject, isString, toValue, type ApiGraph, type Located, type Node, type RawChange } from "@apiward/engine";
+import { dynamicTargets } from "../assemble.ts";
 import { refOf } from "./schema.ts";
 
 /** One version. In OpenAPI 3.1 and later, a description next to a `$ref` counts instead of the one it leads to. */
@@ -237,13 +238,12 @@ export class DescriptionDiffer {
         }
       }
     }
-    const dynamic = ({ graph }: Version, from: Located) => {
-      const ref = getString(from.node, "$dynamicRef");
-      return ref === undefined ? undefined : graph.resolve(from.doc, ref, from.node);
-    };
-    const [x, y] = [dynamic(this.before, b), dynamic(this.after, a)];
-    const name = y && nameOf(y);
-    if (x !== undefined && y !== undefined) this.left.push({ b: x, a: y, named: name ?? named, path: name === undefined ? path : [] });
+    const [xs, ys] = [dynamicTargets(this.before.graph, b.doc, b.node)?.targets ?? [], dynamicTargets(this.after.graph, a.doc, a.node)?.targets ?? []];
+    const [x, y] = [xs[0], ys[0]];
+    for (const [p, q] of xs.length === 1 && ys.length === 1 && x && y ? [[x, y] as const] : this.pairUp(xs, ys)) {
+      const name = nameOf(q);
+      this.left.push({ b: p, a: q, named: name ?? named, path: name === undefined ? path : [] });
+    }
     // Together, as `oneOf` can become `anyOf`
     if (!own) for (const [x, y] of this.pairUp(parts(b), parts(a))) next(x, y);
   }

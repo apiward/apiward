@@ -27,6 +27,7 @@ class Docs implements ApiDocs {
   private readonly schemas: SchemaDocs;
   private readonly found: readonly Found[];
   private readonly groups: readonly DocsGroup[];
+  private readonly maps: readonly ("paths" | "webhooks")[];
 
   constructor(places: Places, family: Family, version: string) {
     this.places = places;
@@ -35,8 +36,8 @@ class Docs implements ApiDocs {
     this.schemas = new SchemaDocs(places);
     const found = ({ path, items, operations }: ReturnType<typeof fewPathsIn>[number], webhook: boolean): Found[] =>
       operations.map(([method, place]) => ({ entry: { method, path, ...optional("title", text(place, "summary")), deprecated: flag(place, "deprecated"), webhook }, items, place }));
-    const hooks = family === "2.0" || family === "3.0" ? [] : fewPathsIn(places, family, "webhooks");
-    this.found = [...fewPathsIn(places, family).flatMap((p) => found(p, false)), ...hooks.flatMap((p) => found(p, true))];
+    this.maps = family === "2.0" || family === "3.0" ? ["paths"] : ["paths", "webhooks"];
+    this.found = this.maps.flatMap((key) => fewPathsIn(places, family, key).flatMap((p) => found(p, key === "webhooks")));
     this.groups = this.grouped();
   }
 
@@ -66,9 +67,10 @@ class Docs implements ApiDocs {
   }
 
   private lostPaths(): Pick<DocsOverview, "lost"> {
-    const lost = (["paths", "webhooks"] as const).flatMap((key) => {
+    const lost = this.maps.flatMap((key) => {
       const map = this.places.at(this.places.root, key);
-      return isObj(map?.value) ? Object.keys(map.value).filter((name) => !name.startsWith("x-") && this.lostRef(step(map, name)) !== undefined) : [];
+      const names = isObj(map?.value) ? Object.keys(map.value) : [];
+      return names.filter((name) => (key === "webhooks" || name.startsWith("/")) && this.lostRef(step(map as Place, name)) !== undefined);
     });
     return lost.length > 0 ? { lost } : {};
   }
@@ -82,18 +84,27 @@ class Docs implements ApiDocs {
   /** What of an operation can't be shown. A schema says it where it is. */
   private lostIn(items: readonly Place[], operation: Place): Pick<DocsOperation, "lost"> {
     const lost = new Set<string>();
-    const look = (place: Place | undefined) => {
+    /** What is there, if it can be read. */
+    const look = (place: Place | undefined): Place | undefined => {
       const ref = this.lostRef(place);
       if (ref !== undefined) lost.add(ref);
+      return place && this.places.at(place);
     };
-    const inside = (map: Place | undefined) => (typeof map?.value === "object" && map.value !== null ? Object.keys(map.value).map((key) => step(map, Array.isArray(map.value) ? Number(key) : key)) : []);
-    for (const owner of [operation, ...items]) for (const p of inside(step(owner, "parameters"))) look(p);
-    const body = step(operation, "requestBody");
-    for (const part of [body, ...inside(step(operation, "responses"))]) {
-      look(part);
-      const whole = part && this.places.at(part);
-      for (const key of whole === undefined ? [] : ["headers", "content"]) for (const p of inside(step(whole as Place, key))) look(p);
-    }
+    const inside = (owner: Place | undefined, key: string): (Place | undefined)[] => {
+      const map = owner && step(owner, key);
+      if (typeof map?.value !== "object" || map.value === null) return [];
+      if (Array.isArray(map.value)) return map.value.map((_, i) => step(map, i));
+      // In `responses` those are extensions
+      return Object.keys(map.value).flatMap((name) => (key === "responses" && name.startsWith("x-") ? [] : [step(map, name)]));
+    };
+    const withMedia = (place: Place | undefined) => {
+      const whole = look(place);
+      for (const media of inside(whole, "content")) look(media);
+      return whole;
+    };
+    for (const owner of [operation, ...items]) for (const p of inside(owner, "parameters")) withMedia(p);
+    withMedia(step(operation, "requestBody"));
+    for (const response of inside(operation, "responses")) for (const header of inside(withMedia(response), "headers")) withMedia(header);
     return lost.size > 0 ? { lost: [...lost] } : {};
   }
 

@@ -1602,7 +1602,9 @@ function paramSchema(graph: ApiGraph, p: Located): Located | undefined {
   if (e === undefined) return undefined;
   const media = derefPure(graph, loc(p, ["content", e.key], e.value));
   const cs = get(media.node, "schema");
-  return cs === undefined ? undefined : loc(media, ["schema"], cs);
+  if (cs !== undefined) return loc(media, ["schema"], cs);
+  // A reference that leads nowhere: comparing the schemas says so
+  return get(media.node, "$ref") === undefined ? undefined : media;
 }
 
 function label(op: Operation): string {

@@ -5,13 +5,14 @@ import { isObj, pointerText, step, type Obj, type Place, type Places } from "../
 /** What is deeper comes when it is opened: schemas can contain themselves. */
 const DEPTH = 2;
 const MOST_SCHEMAS = 300;
-const HAS_INSIDE = ["properties", "patternProperties", "additionalProperties", "items", "prefixItems", "oneOf", "anyOf", "if", "dependentSchemas"];
+const HAS_INSIDE = ["properties", "patternProperties", "additionalProperties", "items", "prefixItems", "oneOf", "anyOf", "if", "dependentSchemas", "$dynamicRef"];
 /** Properties in all schemas of an operation together. */
 const MOST_LISTED = 50_000;
 /** Of one schema, through `allOf` and `$ref`. */
 const MOST_PARTS = 200;
 const MOST_VALUES = 100;
 const LONGEST = 300;
+const MOST_REQUIRED = 300;
 
 interface Part extends Place {
   readonly value: Obj;
@@ -19,8 +20,10 @@ interface Part extends Place {
 
 interface Parts {
   readonly parts: readonly Part[];
-  /** A reference that leads nowhere. */
+  /** A reference that leads nowhere, with its key. */
   readonly lost?: string;
+  /** Where a `$dynamicRef` can lead, if that depends on where the schema is used. */
+  readonly several: readonly (readonly Place[])[];
 }
 
 export class SchemaDocs {
@@ -59,9 +62,9 @@ export class SchemaDocs {
   /** What is known without what is inside. */
   private own(schema: Place, lists: number): DocsSchema {
     this.left--;
-    if (typeof schema.value === "boolean") return { type: schema.value ? "any" : "nothing", facts: [] };
+    if (typeof schema.value === "boolean") return { type: schema.value ? "any" : "nothing", facts: schema.value ? [] : ["not allowed"] };
     const { parts, lost } = this.partsOf(schema);
-    if (lost !== undefined && parts.every((p) => "$ref" in p.value)) return { type: "unknown", facts: [], problem: `"$ref": ${JSON.stringify(lost)} leads nowhere` };
+    if (lost !== undefined && parts.every((p) => "$ref" in p.value || "$dynamicRef" in p.value)) return { type: "unknown", facts: [], problem: `${lost} leads nowhere` };
     const first = <T>(key: string, is: (v: unknown) => v is T): T | undefined => parts.map((p) => p.value[key]).find(is);
     const about = first("description", isText) ?? first("title", isText);
     const values = first("enum", Array.isArray) as readonly unknown[] | undefined;
@@ -74,12 +77,12 @@ export class SchemaDocs {
     return {
       type: this.typeOf(schema, 0),
       ...(about !== undefined ? { about } : {}),
-      facts: factsOf(parts),
+      facts: [...factsOf(parts), ...requiredOnly(parts)],
       ...(values !== undefined || fixed !== undefined ? { values: (values ?? [fixed?.value["const"]]).slice(0, MOST_VALUES).map(json) } : {}),
       ...(example !== undefined && typeof example !== "object" ? { example: String(example).slice(0, LONGEST) } : {}),
       ...(parts.some((p) => p.value["deprecated"] === true) ? { deprecated: true } : {}),
       ...(access !== undefined ? { access } : {}),
-      ...(lost !== undefined ? { problem: `"$ref": ${JSON.stringify(lost)} leads nowhere, so a part of this is missing` } : {}),
+      ...(lost !== undefined ? { problem: `${lost} leads nowhere, so a part of this is missing` } : {}),
       ...(items !== undefined && (items.about ?? items.values ?? items.example ?? items.items ?? items.problem ?? items.facts[0]) !== undefined ? { items } : {}),
     };
   }
@@ -103,9 +106,11 @@ export class SchemaDocs {
       const places = list.value.map((_, i) => step(list, i) as Place).filter((v) => !(isObj(v.value) && v.value["type"] === "null"));
       return places.length > 0 ? [{ how: key === "oneOf" ? "One of" : "Any of", list: places }] : [];
     }));
+    for (const list of this.partsOf(schema).several) choices.push({ how: "Depending on where it is used, one of", list: [...list] });
+    const conditions: typeof choices = [];
     for (const p of parts) {
       const more = (how: string, from: Place | undefined) => {
-        if (isObj(from?.value)) choices.push({ how, list: [from] });
+        if (isObj(from?.value) || from?.value === false) conditions.push({ how, list: [from] });
       };
       if ("if" in p.value) {
         more("If it fits a condition, also", step(p, "then"));
@@ -125,14 +130,18 @@ export class SchemaDocs {
           if (i < least) required.add(`[${i}]`);
         });
         if (items !== undefined && typeof items.value !== "boolean") properties.set("(each further item)", items);
-        return this.listed(schema, properties, choices, required, depth);
+        return this.listed(schema, properties, conditions, required, depth);
+      }
+      if (conditions.length > 0) {
+        if (items !== undefined && typeof items.value !== "boolean") properties.set("(each item)", items);
+        return this.listed(schema, properties, conditions, required, depth);
       }
       if (items === undefined || typeof items.value === "boolean") return {};
       // A list in a list in a list … ends with a key
       if (depth > DEPTH + 3 || this.left <= 0) return this.key(items);
       return this.inside(items, this.partsOf(items).parts, depth + 0.5);
     }
-    return this.listed(schema, properties, choices, required, depth);
+    return this.listed(schema, properties, [...choices, ...conditions], required, depth);
   }
 
   private listed(schema: Place, properties: ReadonlyMap<string, Place>, choices: readonly { readonly how: string; readonly list: readonly Place[] }[], required: ReadonlySet<unknown>, depth: number): Pick<DocsSchema, "properties" | "variants" | "more"> {
@@ -155,7 +164,7 @@ export class SchemaDocs {
 
   /** The schema and all that counts with it. */
   private partsOf(schema: Place): Parts {
-    if (!isObj(schema.value)) return { parts: [] };
+    if (!isObj(schema.value)) return { parts: [], several: [] };
     const known = this.known.get(schema.value);
     if (known !== undefined) return known;
     const found = this.findParts(schema);
@@ -167,6 +176,7 @@ export class SchemaDocs {
     const parts: Part[] = [];
     const seen = new Set<unknown>();
     const next: Place[] = [schema];
+    const several: (readonly Place[])[] = [];
     let lost: string | undefined;
     for (let place = next.shift(); place !== undefined && parts.length < MOST_PARTS; place = next.shift()) {
       const { value } = place;
@@ -178,28 +188,28 @@ export class SchemaDocs {
       const ref = value["$ref"];
       if (typeof ref === "string") {
         const target = this.places.resolve(place.uri, ref, place.pointer);
-        if (target === undefined) lost ??= ref;
+        if (target === undefined) lost ??= `"$ref": ${JSON.stringify(ref)}`;
         else inside.push(target);
       }
-      // Which one it is can depend on the way there. The first one says what it is like
-      const dynamic = value["$dynamicRef"];
-      const first = typeof dynamic === "string" ? this.places.resolve(place.uri, dynamic, place.pointer) : undefined;
-      if (first !== undefined) inside.push(first);
+      const dynamic = "$dynamicRef" in value ? this.places.dynamicOf(place) : undefined;
+      if (dynamic?.length === 0) lost ??= `"$dynamicRef": ${JSON.stringify(value["$dynamicRef"])}`;
+      else if (dynamic?.length === 1) inside.push(...dynamic);
+      else if (dynamic !== undefined) several.push(dynamic);
       const all = step(place, "allOf");
       if (Array.isArray(all?.value)) inside.push(...all.value.slice(0, MOST_PARTS).map((_, i) => step(all, i) as Place));
       next.unshift(...inside);
     }
-    return { parts, ...(lost !== undefined ? { lost } : {}) };
+    return { parts, several, ...(lost !== undefined ? { lost } : {}) };
   }
 
   private typeOf(schema: Place, depth: number): string {
     if (schema.value === true) return "any";
     if (schema.value === false) return "nothing";
-    const { parts } = this.partsOf(schema);
+    const { parts, several } = this.partsOf(schema);
     const given = parts.map((p) => p.value["type"]).find((t) => typeof t === "string" || Array.isArray(t));
     const types = (Array.isArray(given) ? given : [given]).filter(isText);
     const has = (key: string) => parts.some((p) => Object.hasOwn(p.value, key));
-    if (types.length === 0) types.push(has("properties") || has("additionalProperties") ? "object" : has("items") || has("prefixItems") ? "array" : has("oneOf") || has("anyOf") ? "" : has("enum") || has("const") ? "value" : "any");
+    if (types.length === 0) types.push(has("properties") || has("additionalProperties") || has("required") ? "object" : has("items") || has("prefixItems") ? "array" : has("oneOf") || has("anyOf") || several.length > 0 ? "" : has("enum") || has("const") ? "value" : "any");
     const name = parts.map(nameOf).find((n) => n !== undefined);
     const empty = types.includes("null") || parts.some((p) => p.value["nullable"] === true || ["oneOf", "anyOf"].some((k) => Array.isArray(p.value[k]) && (p.value[k] as unknown[]).some((v) => isObj(v) && v["type"] === "null")));
     const texts = types.filter((t) => t !== "null").map((t) => {
@@ -237,6 +247,13 @@ function decoded(text: string): string {
   } catch {
     return text;
   }
+}
+
+/** What is required without being described here, such as in a condition. */
+function requiredOnly(parts: readonly Part[]): string[] {
+  const names = parts.flatMap(({ value }) => (Array.isArray(value["required"]) ? value["required"].slice(0, MOST_REQUIRED) : [])).slice(0, MOST_REQUIRED);
+  const left = [...new Set(names.filter(isText))].filter((name) => !parts.some(({ value }) => isObj(value["properties"]) && Object.hasOwn(value["properties"], name)));
+  return left.length === 0 ? [] : [`requires ${left.slice(0, 10).map((name) => name.slice(0, LONGEST)).join(", ")}${left.length > 10 ? " and more" : ""}`];
 }
 
 function factsOf(parts: readonly Part[]): string[] {

@@ -83,6 +83,8 @@ export const lostPlaces: Readonly<Record<string, { readonly lost: Json; readonly
   "a media type": both((x) => body({ [JSON_TYPE]: x }), { schema: T }),
   "the schema of a body": both(withSchema, T),
   "a property": both((x) => withSchema({ type: "object", properties: { a: x } }), { type: "string" }),
+  "a $dynamicRef": both((x) => withSchema("$ref" in x ? { $dynamicRef: x["$ref"] } : x), T),
+  "the media type of a parameter": both((x) => ({ post: { parameters: [{ name: "a", in: "query", content: { [JSON_TYPE]: x } }], responses: OK } }), { schema: T }),
   "a member of allOf": both((x) => withSchema({ allOf: [x, { type: "object" }] }), T),
   "an answer": both((x) => ({ post: { responses: { 200: x } } }), { description: "OK", content: media(T) }),
   "the schema of an answer": both((x) => answer(media(x)), T),

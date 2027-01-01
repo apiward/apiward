@@ -1,6 +1,6 @@
 import { at, detailsOf, DiffProblem, encodePointer, get, isString, matchBy, MOST_DETAIL, PairGuard, PairMemo, toValue, type ApiGraph, type ArrayNode, type ChangeDetails, type Located, type Node, type ObjectNode } from "@apiward/engine";
 
-import { isMappedFile, isOpenApiGraph, isUnchecked, mappingTarget, splitRef } from "../assemble.ts";
+import { dynamicTargets, isMappedFile, isOpenApiGraph, isUnchecked, mappingTarget, splitRef } from "../assemble.ts";
 
 /** `answer`: what receivers of a webhook or callback answer. The API accepts it like a request, but it is a response. */
 export type Dir = "input" | "output" | "answer";
@@ -103,20 +103,17 @@ interface Dynamic {
 
 /** Where the `$dynamicRef` of a schema can lead. */
 function dynamicOf(graph: ApiGraph, loc: Located): Dynamic | undefined {
-  const ref = get(loc.node, "$dynamicRef");
-  if (ref?.kind !== "scalar" || typeof ref.value !== "string" || !isOpenApiGraph(graph)) return undefined;
-  const name = splitRef(ref.value).fragment;
-  const anchors = graph.dynamicAnchors(name);
-  if (anchors === undefined) return undefined;
+  const found = dynamicTargets(graph, loc.doc, loc.node);
+  if (found === undefined) return undefined;
+  const { targets, anchor } = found;
   const state = stateOf(graph);
   state.dynamic = true;
-  const other = state.other !== undefined && isOpenApiGraph(state.other) ? state.other.dynamicAnchors(name) : undefined;
-  const several = anchors.length > 1 || (other !== undefined && other.length > 1);
-  const target = graph.resolve(loc.doc, ref.value, ref);
-  // To a pointer or an `$anchor` it is the same as `$ref`
-  const dynamic = target === undefined ? splitRef(ref.value).uriPart === "" : toValue(get(target.node, "$dynamicAnchor") ?? target.node) === name;
-  if (dynamic && anchors.length > 0) return { key: name, targets: anchors, several };
-  return { key: target === undefined ? `${loc.doc.uri} ${ref.value}` : `${target.doc.uri}#${encodePointer(target.pointer)}`, targets: target === undefined ? [] : [target], several };
+  const ref = String(toValue(get(loc.node, "$dynamicRef") as Node));
+  const name = splitRef(ref).fragment;
+  const count = (g: ApiGraph | undefined) => (g !== undefined && isOpenApiGraph(g) ? (g.dynamicAnchors(name)?.length ?? 0) : 0);
+  const several = count(graph) > 1 || count(state.other) > 1;
+  const [target] = targets;
+  return { key: anchor ?? (target === undefined ? `${loc.doc.uri} ${ref}` : `${target.doc.uri}#${encodePointer(target.pointer)}`), targets, several };
 }
 
 const followed = new WeakMap<ApiGraph, WeakMap<Node, Located>>();

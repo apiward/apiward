@@ -33,11 +33,34 @@ describe("documentation of an API", () => {
     assert.equal((await shown({ $dynamicRef: "#node" }, { Node: { $dynamicAnchor: "node", type: "object", ...a } }))?.properties?.[0]?.name, "a");
   });
 
+  it("shows conditions next to the items of a list, and what they require or forbid", async () => {
+    const pet = { properties: { name: { type: "string" } } };
+    const list = await shown({ type: "array", items: pet, if: { minItems: 2 }, then: { description: "Many" } });
+    assert.deepEqual([list?.properties?.map((p) => [p.name, p.schema.properties?.[0]?.name]), list?.variants?.length], [[["(each item)", "name"]], 1]);
+    const bank = await shown({ type: "object", properties: { iban: {} }, if: {}, then: { required: ["iban"] }, else: false });
+    assert.deepEqual(bank?.variants?.map((v) => [v.list[0]?.type, v.list[0]?.facts]), [["object", ["requires iban"]], ["nothing", ["not allowed"]]]);
+  });
+
+  it("shows each schema that a $dynamicRef can mean, and says when there is none", async () => {
+    const one = (name: string) => ({ $defs: { T: { $dynamicAnchor: "T", type: "object", properties: { [name]: {} } } } });
+    const item = await shown({ $dynamicRef: "#T" }, { Pets: one("pet"), Orders: one("order") });
+    assert.equal(item?.properties, undefined);
+    assert.deepEqual(item?.variants?.map((v) => [v.how, v.list.map((s) => s.properties?.[0]?.name)]), [["Depending on where it is used, one of", ["pet", "order"]]]);
+    assert.match((await shown({ $dynamicRef: "#gone" }))?.problem ?? "", /"\$dynamicRef": "#gone" leads nowhere/);
+  });
+
+  it("doesn't call something missing that isn't shown anyway", async () => {
+    const gone = { $ref: "#/components/x/Gone" };
+    const of = (openapi: string) => docs({ openapi, info, paths: { "x-a": gone, "/a": { get: { responses: { 200: { description: "OK" }, "x-internal": gone } } } }, webhooks: { "x-sold": gone } });
+    const [three, later] = [await of("3.0.3"), await of("3.1.0")];
+    assert.deepEqual([three.overview().lost, three.operation(0)?.lost, later.overview().lost], [undefined, undefined, ["x-sold"]]);
+  });
+
   it("says which references lead nowhere, as what is behind them is missing", async () => {
     const gone = (name: string) => ({ $ref: `#/components/x/${name}` });
     const responses = { 200: { description: "OK", headers: { "X-A": gone("header") }, content: { "application/json": gone("media") } }, 400: gone("answer"), 404: { $ref: "#/components/responses/Shared" } };
     const api = await docs({ openapi: "3.2.0", info, paths: { "/a": { parameters: [gone("shared")], post: { parameters: [gone("parameter")], requestBody: gone("body"), responses } }, "/b": gone("path"), "/c": { get: { responses: { 200: { description: "OK" } } } } }, components: { responses: { Shared: { description: "x", headers: { "X-B": gone("inside") } } } } });
-    assert.deepEqual(api.operation(0)?.lost, ["parameter", "shared", "body", "header", "media", "answer", "inside"].map((name) => gone(name).$ref));
+    assert.deepEqual(api.operation(0)?.lost, ["parameter", "shared", "body", "media", "header", "answer", "inside"].map((name) => gone(name).$ref));
     assert.deepEqual([api.operation(1)?.lost, api.overview().lost], [undefined, ["/b"]]);
   });
 

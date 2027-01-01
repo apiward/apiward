@@ -1,5 +1,5 @@
 import { at, Effort, encodePointer, patternProblem, Schemas, toValue, type ApiGraph, type Document, type PointerSegment, type SchemaAt, type Target } from "@apiward/engine";
-import { isOpenApiGraph, referById, splitRef } from "../assemble.ts";
+import { dynamicTargets, isOpenApiGraph, referById, splitRef } from "../assemble.ts";
 import { asThree, NAMED } from "../rules/util.ts";
 import type { Family } from "../types.ts";
 
@@ -66,6 +66,19 @@ export class Places {
     return place;
   }
 
+  private readonly dynamic = new WeakMap<readonly Target[], readonly Place[]>();
+
+  /** Where the `$dynamicRef` of a schema can lead. The same list for all that lead to the same places. */
+  dynamicOf({ uri, pointer }: Place): readonly Place[] | undefined {
+    const doc = this.document(uri);
+    const node = doc && at(doc.root, pointer);
+    const targets = doc && node && dynamicTargets(this.graph, doc, node)?.targets;
+    if (targets === undefined) return undefined;
+    let found = this.dynamic.get(targets);
+    if (found === undefined) this.dynamic.set(targets, (found = targets.flatMap((t) => this.placeOf(t) ?? [])));
+    return found;
+  }
+
   private readonly places = new Map<string, Place | undefined>();
 
   /** Made once for each target: thousands of references can lead to one that is deep inside. By where it is, because a
@@ -109,6 +122,10 @@ export class Places {
       if (!isObj(value)) continue;
       const ref = named ? undefined : value["$ref"];
       if (typeof ref === "string" && this.resolve(uri, ref, this.withIds ? pointerOf(next) : undefined) === undefined) out.set(`${uri} ${ref}`, { uri, message: `"$ref": ${JSON.stringify(ref)} leads nowhere, so the mock doesn't have what it stands for` });
+      if (!named && "$dynamicRef" in value && this.dynamicOf({ uri, value, pointer: pointerOf(next) })?.length === 0) {
+        const text = JSON.stringify(value["$dynamicRef"]);
+        out.set(`${uri} dynamic ${text}`, { uri, message: `"$dynamicRef": ${text} leads nowhere, so the mock doesn't have what it stands for` });
+      }
       const pattern = named ? undefined : value["pattern"];
       const patterns = [...(typeof pattern === "string" ? [pattern] : []), ...(!named && this.family !== "2.0" && this.family !== "3.0" && isObj(value["patternProperties"]) ? Object.keys(value["patternProperties"]) : [])];
       for (const p of patterns) {

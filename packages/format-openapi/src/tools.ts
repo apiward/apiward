@@ -1,5 +1,6 @@
 /** What each operation takes as a tool of an AI agent: its name, texts and input schema, as compact JSON. */
 import { get, isArray, isObject, isString, type ApiGraph, type ApiTools, type Node, type RuleContext, type ToolSize } from "@apiward/engine";
+import { dynamicTargets } from "./assemble.ts";
 import { child, entries, follow, text, type Place } from "./kong/api.ts";
 import { costOf, operationsOfParts, partsOf, partsWithContent } from "./path-item.ts";
 import { familyOf } from "./types.ts";
@@ -98,8 +99,10 @@ export function toolsOf(graph: ApiGraph, version: string): ApiTools | undefined 
         else lost.add(p.node);
         size = t === undefined ? quoted(value.value) : quoted(`#/$defs/${nameOf(t)}`);
       } else if (name === "$dynamicRef" && isString(value)) {
-        const t = ctx.graph.resolve(p.doc, value.value, p.node);
-        if (t !== undefined) refs.push({ doc: t.doc, pointer: t.pointer, node: t.node });
+        const targets = dynamicTargets(ctx.graph, p.doc, p.node)?.targets ?? [];
+        step(targets.length);
+        for (const t of targets) refs.push({ doc: t.doc, pointer: t.pointer, node: t.node });
+        if (targets.length === 0) lost.add(p.node);
         size = quoted(value.value);
       } else if (name === "required" && isArray(value) && answers.size > 0) {
         step(value.items.length);
