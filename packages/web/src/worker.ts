@@ -1,13 +1,15 @@
 /** Runs the engine off the main thread. Messages: { id, input, old? } → { id, ok, output | oldError | error }, and { id, fix } → { id, ok, edit? }. A fix is one of the latest output.
  * { id, fixAll: input } → { id, ok, all | error }. { id, upgrade: { input, apis, to } } → { id, ok, upgraded | error }.
  * { id, mock: { list } | { form } | { send } } → { id, ok, apis | form | sent | error }, about what was checked last.
+ * { id, links: { what, path, line, column } } → { id, ok, links | error }, also about that.
  * { id, docs: { list } | { operation } | { schema } } → { id, ok, docs | error }, also about that. */
 import { RULE_FUNCTIONS } from "@apiward/engine";
 import { graphqlPack } from "@apiward/format-graphql";
 import { openapiPack } from "@apiward/format-openapi";
-import { answerDocs, type DocsWant, type MockSend, type Session } from "@apiward/docs";
-import { prepareMocks } from "./mock.ts";
-import { fixEdit, fixEverything, prepareOld, run, upgradeEverything, type ApiSummary, type OldVersion, type PreparedOld, type RunInput, type RunOutput } from "./run.ts";
+import { answerDocs, openSession, type DocsWant, type MockSend, type Session, type SessionApi } from "@apiward/docs";
+import { answerLinks, linksIn, type LinksWant } from "./links.ts";
+import { loadApis } from "./mock.ts";
+import { fixEdit, fixEverything, pathOf, prepareOld, run, upgradeEverything, type ApiSummary, type OldVersion, type PreparedOld, type RunInput, type RunOutput } from "./run.ts";
 
 interface Request {
   readonly id: number;
@@ -38,9 +40,14 @@ interface DocsRequest {
   readonly docs: DocsWant;
 }
 
+interface LinksRequest {
+  readonly id: number;
+  readonly links: LinksWant;
+}
+
 const scope = self as unknown as {
   postMessage(message: unknown): void;
-  onmessage: ((event: MessageEvent<Request | FixRequest | UpgradeRequest | MockRequest | DocsRequest | { readonly id: number; readonly fixAll: RunInput }>) => void) | null;
+  onmessage: ((event: MessageEvent<Request | FixRequest | UpgradeRequest | MockRequest | DocsRequest | LinksRequest | { readonly id: number; readonly fixAll: RunInput }>) => void) | null;
 };
 
 const packs = [openapiPack, graphqlPack];
@@ -49,11 +56,16 @@ let kept: { readonly id: number; readonly old: Promise<PreparedOld> } | undefine
 let latest: RunOutput | undefined;
 let latestInput: RunInput | undefined;
 /** Made when they are first needed. */
+let loaded: Promise<SessionApi[]> | undefined;
 let session: Promise<Session> | undefined;
+let links: Promise<ReturnType<typeof linksIn>> | undefined;
 
-function sessionNow(): Promise<Session> {
+function loadedNow(): Promise<SessionApi[]> {
   if (latest === undefined || latestInput === undefined) throw new Error("Nothing was checked yet");
-  return (session ??= prepareMocks(latestInput, latest.apis, packs, latest.fetched));
+  return (loaded ??= loadApis(latestInput, latest.apis, packs, latest.fetched));
+}
+function sessionNow(): Promise<Session> {
+  return (session ??= loadedNow().then((apis) => openSession(apis, pathOf)));
 }
 
 scope.onmessage = async (event) => {
@@ -87,6 +99,15 @@ scope.onmessage = async (event) => {
       return scope.postMessage({ id, ok: false, error: err instanceof Error ? err.message : String(err) });
     }
   }
+  if ("links" in event.data) {
+    const { id, links: want } = event.data;
+    try {
+      const graphs = (await loadedNow()).map((a) => a.graph);
+      return scope.postMessage({ id, ok: true, links: answerLinks(graphs, await (links ??= Promise.resolve(graphs).then(linksIn)), want) });
+    } catch (err) {
+      return scope.postMessage({ id, ok: false, error: err instanceof Error ? err.message : String(err) });
+    }
+  }
   if ("docs" in event.data) {
     const { id, docs } = event.data;
     try {
@@ -109,7 +130,7 @@ scope.onmessage = async (event) => {
     const output = await run(input, packs, version, prepared);
     latest = output;
     latestInput = input;
-    session = undefined;
+    loaded = session = links = undefined;
     scope.postMessage({ id, ok: true, output, oldError });
   } catch (err) {
     scope.postMessage({ id, ok: false, error: err instanceof Error ? (err.stack ?? err.message) : String(err) });

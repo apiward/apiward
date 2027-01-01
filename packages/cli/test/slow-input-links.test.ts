@@ -1,0 +1,34 @@
+import { MemoryHost } from "@apiward/engine";
+import { definitionAt, linksOf, openapiPack, usesOf } from "@apiward/format-openapi";
+import assert from "node:assert/strict";
+import { it } from "node:test";
+import { quick } from "./slow-input.ts";
+
+it("finds very many references that are very deep, without writing out where each of them is", async () => {
+  const count = 100_000;
+  const many = Array.from({ length: count }, (_, i) => `"p${i}":{"$ref":"#/components/schemas/A"}`).join(",");
+  const deep = '{"properties":{"x":'.repeat(400) + `{"properties":{${many}}}` + "}}".repeat(400);
+  const text = `{"openapi":"3.1.0","info":{"title":"A","version":"1"},"paths":{},"components":{"schemas":{"A":{"type":"string"},"Deep":${deep}}}}`;
+  const graph = await openapiPack.assemble("mem:///a.json", new MemoryHost({ "mem:///a.json": text }));
+  const before = process.memoryUsage().heapUsed;
+  const uses = quick("references", () => {
+    const links = linksOf(graph, "3.1.0");
+    return usesOf(links, definitionAt(links, "mem:///a.json", text.indexOf('"A":{') + 1)!);
+  });
+  assert.equal(uses.length, count);
+  // Their pointers would be 80 million steps
+  assert.ok(process.memoryUsage().heapUsed - before < 300_000_000);
+});
+
+it("finds the definition among very many deep ones that a $dynamicRef can lead to", async () => {
+  const count = 50_000;
+  const many = Array.from({ length: count }, (_, i) => `"p${i}":{"$dynamicAnchor":"a"}`).join(",");
+  const deep = '{"properties":{"x":'.repeat(400) + `{"properties":{${many}}}` + "}}".repeat(400);
+  const text = `{"openapi":"3.1.0","info":{"title":"A","version":"1"},"paths":{},"components":{"schemas":{"One":{"$dynamicRef":"#a"},"Deep":${deep}}}}`;
+  const graph = await openapiPack.assemble("mem:///a.json", new MemoryHost({ "mem:///a.json": text }));
+  const uses = quick("references", () => {
+    const links = linksOf(graph, "3.1.0");
+    return usesOf(links, definitionAt(links, "mem:///a.json", text.indexOf(`"p${count - 1}":{`) + 1)!);
+  });
+  assert.equal(uses.length, 1);
+});

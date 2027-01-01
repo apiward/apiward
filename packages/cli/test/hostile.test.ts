@@ -2,7 +2,7 @@ import {
   accessPolicy, ApiTooLarge, check, dictionaryRule, diffApis, loadDictionary, MemoryHost, requireRule,
   type ApiGraph, type CheckOptions, type FormatPack, type Rule,
 } from "@apiward/engine";
-import { openapiPack as pack, upgradeOpenApi } from "@apiward/format-openapi";
+import { definitionAt, linksOf, openapiPack as pack, upgradeOpenApi, usesOf } from "@apiward/format-openapi";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { openSession } from "@apiward/docs";
@@ -57,6 +57,11 @@ const FEATURES = {
 const MORE: Readonly<Record<string, (input: Input) => unknown>> = {
   ...Object.fromEntries(Object.keys(pack.optional ?? {}).map((name) => [`apiward:${name}`, rules({ optional: [name] })])),
   "diff with descriptions": ({ graph, changed }) => diffApis(graph, changed, pack, { descriptions: true, trace: true }),
+  "references in editors": ({ graph }) => {
+    const links = linksOf(graph, VERSION);
+    const target = definitionAt(links, URI, graph.entry!.text.length / 2);
+    return target && usesOf(links, target);
+  },
   "search in the docs": ({ graph }) => openSession([{ id: "a", pack, graph }], (uri) => uri).find("a", "no such text"),
   upgrade: ({ host }) => upgradeOpenApi(URI, host, "3.2"),
 };

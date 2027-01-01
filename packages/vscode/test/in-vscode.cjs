@@ -69,6 +69,9 @@ exports.run = async () => {
   assert.equal(target.uri.toString(), vscode.Uri.joinPath(root, "schemas.yaml").toString());
   assert.equal(target.range.start.line, 1);
 
+  const uses = await ask("vscode.executeReferenceProvider", uri, doc.positionAt(doc.getText().indexOf("schemas.yaml") + 2));
+  assert.ok(uses.some((u) => u.uri.toString() === uri.toString()), JSON.stringify(uses));
+
   await replace(doc, '"200"', '"201"');
   const [change] = await until(() => ours(uri).length > 0 && ours(uri), "a breaking change is shown");
   assert.equal(change.severity, vscode.DiagnosticSeverity.Warning);

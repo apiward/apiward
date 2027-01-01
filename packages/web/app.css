@@ -111,6 +111,11 @@ button.link:hover { text-decoration: underline; }
 
 /* Editor: textarea with a virtualized line-number gutter. */
 .editor-pane { overflow: hidden; }
+.editor-pane .pane-h { flex-wrap: wrap; }
+.uses { flex: none; max-height: 40%; overflow: auto; border-bottom: 1px solid var(--border); padding: 8px 12px; font-size: 12px; }
+.uses-h { display: flex; gap: 8px; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+.uses ul { list-style: none; margin: 0; padding: 0; }
+.uses li { padding: 2px 0; overflow-wrap: anywhere; }
 .editor { flex: 1; display: flex; min-height: 0; background: var(--code-bg); }
 .gutter { width: 56px; overflow: hidden; position: relative; border-right: 1px solid var(--border); flex: none; }
 #gutter-lines { position: relative; padding-top: 8px; }

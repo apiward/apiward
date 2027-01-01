@@ -206,6 +206,55 @@ try {
   await sampleOf("petstore");
   /** The cursor, at the first place with this text. */
   const cursor = (text: string) => callWith("function (text) { const t = document.getElementById('text'); const at = t.value.indexOf(text); t.setSelectionRange(at, at); }", text);
+  // References: to the definition, back, and all uses
+  const at = () => evaluate<string>("(() => { const t = document.getElementById('text'); const n = t.value.slice(0, t.selectionStart).split('\\n').length; return document.getElementById('editor-title').textContent + ': ' + t.value.split('\\n')[n - 1].trim(); })()");
+  const keyIn = (key: string, more: object = {}) => callWith("function ([key, more]) { document.getElementById('text').dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...more })); }", [key, more]);
+  await cursor("#/components/schemas/");
+  const fromRef = await at();
+  await evaluate("document.getElementById('text').dispatchEvent(new Event('keyup'))");
+  expect(await evaluate<boolean>("!document.getElementById('ref-go').hidden && document.getElementById('ref-back').hidden"), "offers to go to a definition on a reference");
+  await evaluate("document.getElementById('ref-go').click()");
+  await waitFor("!document.getElementById('ref-back').hidden", "the definition");
+  const named = /schemas\/(\w+)/.exec(fromRef)?.[1] ?? "?";
+  expect((await at()) === `petstore-3.0.yaml: ${named}:`, "goes to the definition of a reference", await at());
+  await keyIn("F12", { shiftKey: true });
+  await waitFor("!document.getElementById('uses').hidden", "the uses");
+  const uses = await evaluate<{ title: string; count: number }>("({ title: document.querySelector('#uses strong').textContent, count: document.querySelectorAll('#uses li').length })");
+  expect(uses.count > 0 && uses.title === `${uses.count} use${uses.count === 1 ? "" : "s"} of ${named}`, "lists the uses of a definition", JSON.stringify(uses));
+  await evaluate("document.querySelector('#uses li button').click()");
+  expect((await at()) === fromRef, "goes to a use", await at());
+  await evaluate("document.getElementById('ref-back').click()");
+  const once = await at();
+  await evaluate("document.getElementById('ref-back').click()");
+  expect(once === `petstore-3.0.yaml: ${named}:` && (await at()) === fromRef && (await evaluate<boolean>("document.getElementById('ref-back').hidden")), "goes back, step by step", JSON.stringify([once, await at()]));
+  // Two uses one after the other: back goes to the first one
+  await keyIn("F12", { shiftKey: true });
+  await waitFor("document.querySelectorAll('#uses li').length > 0 && !document.getElementById('uses').hidden", "the uses again");
+  const [one, two] = [await evaluate<string>("(document.querySelector('#uses li button').click(), document.getElementById('text').selectionStart + '')"), await evaluate<string>("([...document.querySelectorAll('#uses li button')].at(-1).click(), document.getElementById('ref-back').click(), document.getElementById('text').selectionStart + '')")];
+  expect(one === two, "goes back from one use to the one before", JSON.stringify([one, two]));
+  await evaluate("document.getElementById('ref-back').click()");
+  expect(await evaluate<boolean>("document.getElementById('ref-back').hidden && !document.getElementById('text').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', code: /Mac/.test(navigator.platform) ? 'Minus' : 'ArrowLeft', altKey: !/Mac/.test(navigator.platform), ctrlKey: /Mac/.test(navigator.platform), bubbles: true, cancelable: true }))"), "the key for back never leaves the page");
+  // The line that one came from is another one now, and the same text is elsewhere
+  await sampleOf("petstore");
+  await cursor("#/components/schemas/");
+  const first = await evaluate<number>("(() => { const t = document.getElementById('text'); return t.value.slice(0, t.selectionStart).split('\\n').length; })()");
+  await keyIn("F12");
+  await waitFor("!document.getElementById('ref-back').hidden", "the definition once more");
+  await evaluate("(() => { const t = document.getElementById('text'); t.value = t.value.replace('#/components/schemas/', '#/components/schemas/Other'); t.dispatchEvent(new Event('input')); document.getElementById('ref-back').click(); })()");
+  expect((await evaluate<string>("document.getElementById('cursor').textContent")).startsWith(`Ln ${first},`), "goes back to a line that was changed", await evaluate("document.getElementById('cursor').textContent"));
+  expect(await evaluate<boolean>("!document.getElementById('ref-go').hidden"), "offers the definition also without a key or a click");
+  await sampleOf("petstore");
+  // Back to the same line, after lines were added above it
+  await cursor("#/components/schemas/");
+  await keyIn("F12");
+  await waitFor("!document.getElementById('ref-back').hidden", "the definition again");
+  await evaluate("(() => { const t = document.getElementById('text'); t.value = '# one\\n# two\\n' + t.value; t.dispatchEvent(new Event('input')); document.getElementById('ref-back').click(); })()");
+  expect((await at()) === fromRef, "goes back to the same line after an edit above it", await at());
+  expect(await evaluate<boolean>("document.getElementById('uses').hidden"), "the list goes away when the text changes");
+  await sampleOf("petstore");
+  await cursor("title:");
+  await keyIn("F12");
+  await waitFor("document.getElementById('toast').textContent.includes('no reference')", "what it says elsewhere");
   await cursor("/pets/{petId}");
   await evaluate(`${toDocs}.click()`);
   await shows("GET /pets/{petId}");

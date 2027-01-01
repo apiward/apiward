@@ -19,7 +19,8 @@ It needs nothing else: Apiward is inside it and runs on VS Code's own Node.js. O
 | Folder with `.apiward.yaml` | The project's rules, baselines and waivers, on every file its APIs use. Mistakes in the configuration are shown in it |
 | Any other OpenAPI file | The specification's rules and `apiward:recommended` |
 | Breaking changes | Compared with the main branch, where you make them |
-| `$ref` | Go to Definition, also into other files. Hover to see the definition |
+| `$ref` | Go to Definition, also into other files. Hover to see the definition. The same for `$dynamicRef`, for what a `discriminator` or a security requirement names, and for an `operationRef` into a file that the API loads |
+| A schema, or anything else that is referred to | Find All References, in all files of every API of the project that uses the file |
 | Quick fixes | For the problems below, on the light bulb (<kbd>⌘.</kbd> or <kbd>Ctrl+.</kbd>) |
 | Rule names in `.apiward.yaml` | Hover to see what a rule checks, why, and how to fix it |
 
@@ -56,6 +57,16 @@ In a git repository, an edit that can break clients is underlined as you make it
 ### If you see no results
 
 Run **Apiward: Show Output** from the Command Palette. It says whether Apiward started, what your edits are compared with, and which mistakes are in the configuration. **Apiward: Restart Language Server** starts it again.
+
+## Playground
+
+The editor of the [playground](https://apiward.github.io/apiward/playground/) follows references in OpenAPI files too:
+
+| | Button | Keys |
+|---|---|---|
+| To the definition | **Go to definition**, with the cursor on a reference | <kbd>F12</kbd>, or <kbd>Ctrl</kbd> and a click (<kbd>⌘</kbd> on a Mac) |
+| Back, step by step | **← Back** | <kbd>Alt+←</kbd> (<kbd>Ctrl+-</kbd> on a Mac) |
+| All that refers to the definition at the cursor | **Find uses** | <kbd>Shift+F12</kbd> |
 
 ## Other editors
 

@@ -162,6 +162,12 @@ class Client {
     return found === null ? undefined : new vscode.Location(vscode.Uri.parse(found.uri), toRange(found.range));
   }
 
+  async references(doc: vscode.TextDocument, position: vscode.Position, context: vscode.ReferenceContext): Promise<vscode.Location[] | undefined> {
+    if (!this.synced.has(doc.uri.toString())) return undefined;
+    const found: { uri: string; range: LspRange }[] | null = await this.request("textDocument/references", { textDocument: { uri: doc.uri.toString() }, position: { line: position.line, character: position.character }, context: { includeDeclaration: context.includeDeclaration } });
+    return found?.map((f) => new vscode.Location(vscode.Uri.parse(f.uri), toRange(f.range)));
+  }
+
   async hover(doc: vscode.TextDocument, position: vscode.Position): Promise<vscode.Hover | undefined> {
     if (!this.synced.has(doc.uri.toString())) return undefined;
     const found = await this.request("textDocument/hover", { textDocument: { uri: doc.uri.toString() }, position: { line: position.line, character: position.character } });
@@ -230,6 +236,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     vscode.languages.registerHoverProvider(SPECS, { provideHover: (doc, position) => c.hover(doc, position) }),
     vscode.languages.registerCodeActionsProvider(SPECS, { provideCodeActions: (doc, range, ctx) => c.quickFixes(doc, range, ctx) }, { providedCodeActionKinds: [vscode.CodeActionKind.QuickFix] }),
     vscode.languages.registerDefinitionProvider(SPECS, { provideDefinition: (doc, position) => c.definition(doc, position) }),
+    vscode.languages.registerReferenceProvider(SPECS, { provideReferences: (doc, position, context) => c.references(doc, position, context) }),
     vscode.commands.registerCommand("apiward.restart", () => c.restart()),
     // Not in the command palette: runs after a quick fix that leaves something to write
     vscode.commands.registerCommand("apiward.fillIn", async (uri: string, at: LspRange["start"]) => {

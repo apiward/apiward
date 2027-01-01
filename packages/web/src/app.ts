@@ -4,6 +4,7 @@
  */
 import type { DocsSource, DocsWant, Mistake, MockAsk } from "@apiward/docs";
 import { DocsView, h, type Page } from "@apiward/docs/ui";
+import type { LinksFound, LinksWant, Spot as Place } from "./links.ts";
 import type { FixEdit, OldVersion, PlainChange, PlainIssue, RunInput, RunOutput, Upgraded } from "./run.ts";
 
 const VERSION = document.querySelector<HTMLMetaElement>('meta[name="apiward-version"]')?.content ?? "dev";
@@ -101,6 +102,10 @@ const el = {
   tabChanges: $("tab-changes"),
   tabProblems: $("tab-problems"),
   toDocs: $("to-docs"),
+  refBack: $("ref-back"),
+  refGo: $("ref-go"),
+  refUses: $("ref-uses"),
+  uses: $("uses"),
   changeFilters: $("change-filters"),
   issueFilters: $("issue-filters"),
   fixAll: $("fix-all"),
@@ -125,7 +130,7 @@ let nextId = 1;
 let latest = 0;
 let ready = false;
 let sentOld = 0;
-interface Reply { ok: boolean; output?: RunOutput; oldError?: string; error?: string; edit?: FixEdit; all?: FixedAll; upgraded?: Upgraded }
+interface Reply { ok: boolean; output?: RunOutput; oldError?: string; error?: string; edit?: FixEdit; all?: FixedAll; upgraded?: Upgraded; links?: LinksFound }
 const pending = new Map<number, (r: Reply) => void>();
 worker.onmessage = (e: MessageEvent<Partial<Reply> & { ready?: boolean; functions?: string[]; id?: number }>) => {
   if (e.data.ready) {
@@ -276,7 +281,8 @@ async function runCheck() {
   renderResults();
   renderTree();
   renderGutter();
-  el.toDocs.hidden = !hasDocs();
+  el.toDocs.hidden = el.refUses.hidden = !hasDocs();
+  showCursor();
   docsOld = true;
   showDocs();
   const total = Object.keys(state.files).length;
@@ -307,6 +313,7 @@ function load(files: Record<string, string>, options: { url?: string; select?: s
   for (const b of examples) b.setAttribute("aria-pressed", String(b.dataset["example"] === options.sample));
   delete state.fixed;
   delete state.upgraded;
+  forgetSteps();
   docsView.reset(options.operation, options.api);
   if (options.sample !== undefined) state.sample = options.sample;
   else delete state.sample;
@@ -544,7 +551,10 @@ function renderEditor(line?: number) {
   el.text.placeholder = path === undefined ? "Paste an OpenAPI document or GraphQL schema here, or drop files on the left" : "";
   renderGutter();
   if (line !== undefined) jumpTo(line);
-  else el.text.scrollTop = 0;
+  else {
+    el.text.scrollTop = 0;
+    showCursor();
+  }
 }
 
 function lineCount(text: string): number {
@@ -622,6 +632,7 @@ function jumpTo(line: number, column = 1) {
   el.text.scrollTop = Math.max(0, (line - 1) * LINE - el.text.clientHeight / 3);
   el.text.focus({ preventScroll: true });
   el.text.setSelectionRange(offset, offset);
+  showCursor();
   paintGutter();
   paintHighlight();
 }
@@ -837,11 +848,13 @@ async function applyAll() {
 }
 
 function replaceFiles(files: Record<string, string>) {
+  for (const [path, text] of Object.entries(files)) moveSteps(path, state.files[path] ?? "", text);
   state.files = files;
   state.edited = true;
   state.focus = undefined;
   delete state.fixed;
   delete state.upgraded?.undo;
+  el.uses.hidden = true;
   const top = el.text.scrollTop;
   renderEditor();
   el.text.scrollTop = top;
@@ -910,6 +923,7 @@ function restart() {
   state.focus = undefined;
   delete state.fixed;
   delete state.sample;
+  forgetSteps();
   history.replaceState(history.state, "", state.url ? address() : location.pathname);
   renderTree();
   renderEditor();
@@ -967,9 +981,12 @@ async function applyFix(issue: number, fix: number) {
   }
   if (!done || el.text.value !== text.slice(0, edit.start) + edit.text + text.slice(edit.end)) {
     // Windows line endings: the text box has others
-    state.files[edit.path] = text.slice(0, edit.start) + edit.text + text.slice(edit.end);
+    const after = text.slice(0, edit.start) + edit.text + text.slice(edit.end);
+    moveSteps(edit.path, text, after);
+    state.files[edit.path] = after;
     state.edited = true;
     delete state.upgraded?.undo;
+    el.uses.hidden = true;
     renderEditor(line);
     schedule(0);
   } else jumpTo(line);
@@ -1038,6 +1055,8 @@ el.text.addEventListener("input", () => {
     state.selected = path;
     renderTree();
   }
+  // A text box has no Windows line endings
+  moveSteps(path, (state.files[path] ?? "").replaceAll("\r\n", "\n"), el.text.value);
   state.files[path] = el.text.value;
   state.edited = true;
   delete state.sample;
@@ -1046,6 +1065,8 @@ el.text.addEventListener("input", () => {
   renderFixed();
   renderUpgrade();
   state.focus = undefined;
+  // Their lines can be others now
+  el.uses.hidden = true;
   renderGutter();
   schedule();
 });
@@ -1053,11 +1074,22 @@ el.text.addEventListener("scroll", () => {
   paintGutter();
   paintHighlight();
 });
-const showCursor = () => {
+/** The line that what is at the end of the text belongs to, if it is near. */
+function lineAbove(before: string): string {
+  const all = before.slice(-5000).split("\n");
+  const depth = (line: string) => /^[\s-]*/.exec(line)?.[0].length ?? 0;
+  const own = depth(all.pop() ?? "");
+  // Not one that has only a bracket
+  return all.findLast((line) => /\w/.test(line) && depth(line) < own) ?? "";
+}
+function showCursor() {
   const before = el.text.value.slice(0, el.text.selectionStart);
   const line = lineCount(before);
   el.cursor.textContent = `Ln ${line}, Col ${before.length - before.lastIndexOf("\n")}`;
-};
+  // Whether it leads somewhere is found out when somebody goes there. A line can be a whole file
+  const around = el.text.value.slice(Math.max(before.lastIndexOf("\n") + 1, before.length - 300), before.length + 300).split("\n", 1)[0] ?? "";
+  el.refGo.hidden = el.refUses.hidden || !(/\$ref|\$dynamicRef|operationRef|mapping|security|["' ]#\//i.test(around) || /^\s*["']?(mapping|security)["']?\s*:/.test(lineAbove(before)));
+}
 el.text.addEventListener("keyup", showCursor);
 el.text.addEventListener("click", showCursor);
 el.text.addEventListener("keydown", (e) => {
@@ -1068,6 +1100,130 @@ el.text.addEventListener("keydown", (e) => {
   }
 });
 new ResizeObserver(() => paintGutter()).observe(el.text);
+
+// ---------- references ----------
+/** Where the cursor was before each step to a definition or a use. */
+let steps: Place[] = [];
+
+let lastAsked = 0;
+
+function cursorAt(): Place | undefined {
+  const before = el.text.value.slice(0, el.text.selectionStart);
+  return state.selected === undefined ? undefined : { path: state.selected, line: lineCount(before), column: before.length - before.lastIndexOf("\n") };
+}
+
+async function askLinks(what: LinksWant["what"]): Promise<{ readonly found: LinksFound; readonly here: Place } | undefined> {
+  // The place is one in the text as it is now
+  if (state.edited) {
+    clearTimeout(timer);
+    await runCheck();
+  }
+  const here = cursorAt();
+  if (here === undefined) return undefined;
+  const id = (lastAsked = nextId++);
+  const reply = await new Promise<Reply>((resolve) => {
+    pending.set(id, resolve);
+    worker.postMessage({ id, links: { what, ...here } });
+  });
+  // Something else was opened, written or asked in the meantime
+  const { path, line, column } = cursorAt() ?? here;
+  if (state.edited || id !== lastAsked || path !== here.path || line !== here.line || column !== here.column) return undefined;
+  if (!reply.ok) return void toast(reply.error ?? "The references can't be found");
+  return { found: reply.links ?? {}, here };
+}
+
+function goTo(to: Place) {
+  if (state.files[to.path] === undefined) return toast(`${display(to.path)} isn't loaded`);
+  if (state.selected !== to.path) select(to.path, to.line);
+  jumpTo(to.line, to.column);
+}
+function step(from: Place, to: Place) {
+  steps.push(from);
+  el.refBack.hidden = false;
+  goTo(to);
+}
+function back() {
+  const to = steps.pop();
+  el.refBack.hidden = steps.length === 0;
+  if (to !== undefined) goTo(to);
+}
+/** After another text: the steps stay at their lines, wherever those are now. */
+function moveSteps(path: string, before: string, after: string) {
+  if (before === after || !steps.some((s) => s.path === path)) return;
+  const [old, now] = [before.split("\n"), after.split("\n")];
+  let [same, last] = [0, 0];
+  while (same < old.length && old[same] === now[same]) same++;
+  while (last < Math.min(old.length, now.length) - same && old.at(-1 - last) === now.at(-1 - last)) last++;
+  steps = steps.map((s) => {
+    if (s.path !== path || s.line <= same) return s;
+    if (s.line > old.length - last) return { ...s, line: s.line + now.length - old.length };
+    // In what changed: the line itself, or one of several that were changed together
+    if (old.length === now.length) return s;
+    const text = old[s.line - 1];
+    const found = now.slice(same, now.length - last).indexOf(text ?? "");
+    return { ...s, line: found === -1 ? Math.min(s.line, now.length) : same + found + 1 };
+  });
+}
+function forgetSteps() {
+  steps = [];
+  el.refBack.hidden = el.uses.hidden = true;
+}
+
+async function follow() {
+  const asked = await askLinks("definition");
+  if (asked === undefined) return;
+  const { found, here } = asked;
+  if (found.to === undefined) return toast(found.problem ?? "There is no reference at the cursor");
+  step(here, found.to);
+}
+
+async function findUses() {
+  const asked = await askLinks("uses");
+  if (asked === undefined) return;
+  const { found: { name, problem, uses = [], more }, here } = asked;
+  if (name === undefined) return toast(problem ?? "Nothing refers to what is at the cursor");
+  const close = h("button", { class: "btn small ghost", type: "button", "aria-label": "Close the uses" }, "✕");
+  close.addEventListener("click", () => {
+    el.uses.hidden = true;
+    el.text.focus({ preventScroll: true });
+  });
+  const list = uses.map((u) => {
+    const b = h("button", { class: "link mono", type: "button" }, `${display(u.path)}:${u.line}`);
+    b.addEventListener("click", () => step(cursorAt() ?? here, u));
+    return h("li", {}, b, " ", h("span", { class: "muted" }, u.where));
+  });
+  el.uses.replaceChildren(h("div", { class: "uses-h" }, h("strong", {}, `${plural(uses.length + (more ?? 0), "use")} of ${name}`), close), h("ul", {}, ...list), ...(more !== undefined ? [h("div", { class: "muted" }, `${more} more aren't listed.`)] : []));
+  el.uses.hidden = false;
+  el.uses.scrollTop = 0;
+  el.uses.querySelector<HTMLElement>("li button")?.focus({ preventScroll: true });
+}
+
+const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
+el.refGo.addEventListener("click", () => void follow());
+el.refUses.addEventListener("click", () => void findUses());
+el.refBack.addEventListener("click", back);
+el.text.addEventListener("click", (e) => {
+  // On a Mac, Ctrl and a click is the right button
+  if ((isMac ? e.metaKey : e.ctrlKey) && el.text.selectionStart === el.text.selectionEnd) void follow();
+});
+el.uses.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
+  el.uses.hidden = true;
+  el.text.focus({ preventScroll: true });
+});
+el.text.addEventListener("keydown", (e) => {
+  if (e.key === "F12" && !e.ctrlKey && !e.metaKey && !e.altKey && !el.refUses.hidden) {
+    e.preventDefault();
+    void (e.shiftKey ? findUses() : follow());
+  }
+});
+document.querySelector<HTMLElement>(".editor-pane")?.addEventListener("keydown", (e) => {
+  // As in VS Code. Alt and an arrow moves by words on a Mac
+  if (!(isMac ? e.ctrlKey && !e.shiftKey && e.code === "Minus" : e.altKey && e.key === "ArrowLeft")) return;
+  // Also without a step left: the browser would leave the page, and what was written is only here
+  e.preventDefault();
+  if (steps.length > 0) back();
+});
 
 el.rules.addEventListener("input", () => {
   state.rules = el.rules.value;
