@@ -244,6 +244,8 @@ export async function loadPacks(config: ProjectConfig, options: { readonly readO
  */
 export async function withProjectRules<T>(run: ProjectRun, fn: (rules: readonly Rule[]) => Promise<T>, options: { readonly timeoutMs?: number } = {}): Promise<T> {
   if (run.modules.length === 0) return fn(run.rules);
+  const outside = run.modules.filter((m) => !canReadRules(fileURLToPath(m.module)));
+  if (outside.length > 0) throw new ConfigProblem(outside.map((m) => ({ uri: m.module, pointer: "", message: "outside the project's folder, so it isn't read" })));
   const unsupported = sandboxUnsupported();
   if (unsupported !== undefined) {
     throw new ConfigProblem(
@@ -254,8 +256,6 @@ export async function withProjectRules<T>(run: ProjectRun, fn: (rules: readonly 
       })),
     );
   }
-  const outside = run.modules.filter((m) => !canReadRules(fileURLToPath(m.module)));
-  if (outside.length > 0) throw new ConfigProblem(outside.map((m) => ({ uri: m.module, pointer: "", message: "outside the project's folder, so it isn't read" })));
   const sandbox = createSandbox({ ...options, modules: run.modules.map((m) => m.module) });
   try {
     const described = await sandbox.describe([]);
