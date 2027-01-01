@@ -1,25 +1,23 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { after, before, beforeEach, describe, it } from "node:test";
-import { fileURLToPath } from "node:url";
+import { before, beforeEach, describe, it } from "node:test";
+import { folder, runIn } from "./folder.ts";
 
 /** `check --base`: leaving out an API that did change would be a miss. */
 
-const main = fileURLToPath(new URL("../src/main.ts", import.meta.url));
 let dir = "";
 const git = (...args: string[]) => execFileSync("git", args, { cwd: dir, stdio: "ignore" });
 const write = (path: string, text: string) => {
   mkdirSync(dirname(join(dir, path)), { recursive: true });
   writeFileSync(join(dir, path), text);
 };
-const run = (...args: string[]) => spawnSync(process.execPath, [main, "check", ...args], { cwd: dir, encoding: "utf8", env: { ...process.env, NO_COLOR: "1" } });
+const run = (...args: string[]) => runIn(dir, ["check", ...args]);
 const checked = (...args: string[]): string[] => {
   const r = run("--base", "HEAD", "--format", "json", ...args);
-  assert.ok(r.status === 0 || r.status === 1, r.stderr);
-  return (JSON.parse(r.stdout) as { apis: { api: string }[] }).apis.map((a) => a.api);
+  assert.ok(r.status === 0 || r.status === 1, r.err);
+  return (JSON.parse(r.out) as { apis: { api: string }[] }).apis.map((a) => a.api);
 };
 
 const spec = (schema: string) => `openapi: 3.1.0\ninfo: { title: A, version: "1" }\npaths: {}\ncomponents: { schemas: { X: ${schema} } }\n`;
@@ -32,7 +30,7 @@ apis:
 
 describe("check --base", () => {
   before(() => {
-    dir = mkdtempSync(join(tmpdir(), "apiward-affected-"));
+    dir = folder().dir;
     git("init", "-q");
     git("config", "user.email", "test@example.invalid");
     git("config", "user.name", "test");
@@ -46,7 +44,6 @@ describe("check --base", () => {
     write("graph/a.graphql", "type Query { a: Int }\n");
     write("graph/b.graphql", "type B { a: Int }\n");
   });
-  after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   beforeEach(() => {
     // Each test starts from a commit with everything in it
     git("add", "-A");
@@ -55,9 +52,9 @@ describe("check --base", () => {
 
   it("checks nothing when nothing changed, and says so", () => {
     const r = run("--base", "HEAD");
-    assert.equal(r.status, 0, r.stdout + r.stderr);
-    assert.match(r.stderr, /3 APIs were not checked, because nothing changed for them since HEAD: one, two, graph/);
-    assert.match(run("--base", "HEAD", "--format", "junit").stdout, /tests="1" failures="0"/);
+    assert.equal(r.status, 0, r.out + r.err);
+    assert.match(r.err, /3 APIs were not checked, because nothing changed for them since HEAD: one, two, graph/);
+    assert.match(run("--base", "HEAD", "--format", "junit").out, /tests="1" failures="0"/);
   });
 
   it("checks an API when a file that it uses changed", () => {
@@ -148,10 +145,10 @@ describe("check --base", () => {
     git("add", "-A");
     git("commit", "-qm", "broken");
     const r = run("--base", "HEAD");
-    assert.equal(r.status, 3, r.stdout + r.stderr);
-    assert.match(r.stdout + r.stderr, /kong\.yaml/);
-    assert.match(r.stdout + r.stderr, /graph: no files matched/);
-    assert.match(r.stderr, /1 API was not checked.*: two/);
+    assert.equal(r.status, 3, r.out + r.err);
+    assert.match(r.out + r.err, /kong\.yaml/);
+    assert.match(r.out + r.err, /graph: no files matched/);
+    assert.match(r.err, /1 API was not checked.*: two/);
     write("kong.yaml", "plugins: []\n");
     write(".apiward.yaml", CONFIG);
   });
@@ -166,9 +163,9 @@ describe("check --base", () => {
   });
 
   it("can't be combined with files, --fix or --watch, and needs a revision that exists", () => {
-    for (const args of [["one.yaml"], ["--fix"], ["--watch"]]) assert.match(run("--base", "HEAD", ...args).stderr, /check --base chooses from the APIs of the project/);
+    for (const args of [["one.yaml"], ["--fix"], ["--watch"]]) assert.match(run("--base", "HEAD", ...args).err, /check --base chooses from the APIs of the project/);
     const r = run("--base", "nowhere");
     assert.equal(r.status, 3);
-    assert.match(r.stderr, /"nowhere" is not a git revision here/);
+    assert.match(r.err, /"nowhere" is not a git revision here/);
   });
 });

@@ -1,13 +1,10 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { after, before, describe, it } from "node:test";
+import { before, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { sandboxUnsupported } from "../src/sandbox/index.ts";
-
-const main = fileURLToPath(new URL("../src/main.ts", import.meta.url));
+import { folder, MAIN, runIn } from "./folder.ts";
 
 function spec(withParam: boolean): string {
   return JSON.stringify({
@@ -26,33 +23,31 @@ function spec(withParam: boolean): string {
 }
 
 let dir = "";
-const run = (...args: string[]) =>
-  spawnSync(process.execPath, [main, ...args], { cwd: dir, encoding: "utf8", env: { ...process.env, NO_COLOR: "1" } });
+const run = (...args: string[]) => runIn(dir, args);
 
 describe("apiward CLI", () => {
   before(() => {
-    dir = mkdtempSync(join(tmpdir(), "apiward-cli-"));
+    dir = folder().dir;
     writeFileSync(join(dir, "clean.json"), spec(true));
     writeFileSync(join(dir, "bad.json"), spec(false));
   });
-  after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
 
   it("exits 0 on a clean spec", () => {
     const r = run("check", "clean.json", "--no-recommended");
-    assert.equal(r.status, 0, r.stdout + r.stderr);
-    assert.match(r.stdout, /No problems in 1 API/);
+    assert.equal(r.status, 0, r.out + r.err);
+    assert.match(r.out, /No problems in 1 API/);
   });
 
   it("says what a file is missing without a project, and that a project's rules aren't used", () => {
     const r = run("check", "clean.json");
-    assert.deepEqual([r.status, r.stderr], [0, ""]);
-    assert.match(r.stdout, /apiward\/operation-description/);
-    assert.equal(run("check", "clean.json", "--recommended").stdout, r.stdout, "the old option still works");
+    assert.deepEqual([r.status, r.err], [0, ""]);
+    assert.match(r.out, /apiward\/operation-description/);
+    assert.equal(run("check", "clean.json", "--recommended").out, r.out, "the old option still works");
     writeFileSync(join(dir, ".apiward.yaml"), "extends: []\napis: { a: { entry: clean.json, generated: true } }\nmock: {}\n");
-    assert.match(run("check", "clean.json").stderr, /^apiward: \.apiward\.yaml isn't used when files are named/);
+    assert.match(run("check", "clean.json").err, /^apiward: \.apiward\.yaml isn't used when files are named/);
     const project = run("check");
-    assert.equal(project.stderr, "apiward: mock in .apiward.yaml does nothing yet\napiward: apis.a.generated in .apiward.yaml does nothing yet\n");
-    assert.match(project.stdout, /No problems in 1 API/);
+    assert.equal(project.err, "apiward: mock in .apiward.yaml does nothing yet\napiward: apis.a.generated in .apiward.yaml does nothing yet\n");
+    assert.match(project.out, /No problems in 1 API/);
     assert.equal(run("check", "--no-recommended").status, 3);
     rmSync(join(dir, ".apiward.yaml"));
   });
@@ -63,16 +58,16 @@ describe("apiward CLI", () => {
     const rule = (severity: string) => `{ t/title: { message: No, severity: ${severity}, given: "$.info.title", then: { function: pattern, match: "^Z" } } }`;
     config(`extends: []\nrules: ${rule("error")}\napis:\n  other: { entry: ../bad.json }\n`);
     const named = run("check", "clean.json", "--config", "conf/strict.yaml");
-    assert.deepEqual([named.status, named.stderr], [1, ""], named.stdout);
-    assert.match(named.stdout, /t\/title/);
-    assert.ok(!named.stdout.includes("apiward/") && !named.stdout.includes("bad.json"), named.stdout);
-    assert.deepEqual(JSON.parse(run("check", "clean.json", "--config", "conf/strict.yaml", "--format", "json").stdout).apis.map((a: { api: string }) => a.api), ["clean.json"]);
+    assert.deepEqual([named.status, named.err], [1, ""], named.out);
+    assert.match(named.out, /t\/title/);
+    assert.ok(!named.out.includes("apiward/") && !named.out.includes("bad.json"), named.out);
+    assert.deepEqual(JSON.parse(run("check", "clean.json", "--config", "conf/strict.yaml", "--format", "json").out).apis.map((a: { api: string }) => a.api), ["clean.json"]);
 
     // The same as without the file, if it is an API of the project
     config(`extends: []\nrules: ${rule("error")}\napis:\n  mine: { entry: ../clean.json, rules: { t/title: warn } }\n  other: { entry: ../bad.json }\n`);
     const mine = run("check", "clean.json", "--config", "conf/strict.yaml");
-    assert.equal(mine.status, 0, mine.stdout + mine.stderr);
-    assert.equal(mine.stdout, run("check", "--api", "mine", "--config", "conf/strict.yaml").stdout);
+    assert.equal(mine.status, 0, mine.out + mine.err);
+    assert.equal(mine.out, run("check", "--api", "mine", "--config", "conf/strict.yaml").out);
 
     assert.equal(run("check", "clean.json", "--config", "nowhere.yaml").status, 3);
     assert.equal(run("check", "clean.json", "--config", "conf/strict.yaml", "--no-recommended").status, 3);
@@ -81,16 +76,16 @@ describe("apiward CLI", () => {
     mkdirSync(join(dir, "conf/sub"));
     for (const name of ["[v1] ~a.json", "sub/x.json"]) writeFileSync(join(dir, "conf", name), spec(true));
     config(`extends: []\nrules: ${rule("error")}\napis:\n  clean.json: { entry: ../bad.json }\n  odd: { entry: "[v1] ~a.json", rules: { t/title: off } }\n`);
-    const ids = (...files: string[]) => JSON.parse(run("check", ...files, "--config", "conf/strict.yaml", "--format", "json").stdout).apis.map((a: { api: string }) => a.api).sort();
+    const ids = (...files: string[]) => JSON.parse(run("check", ...files, "--config", "conf/strict.yaml", "--format", "json").out).apis.map((a: { api: string }) => a.api).sort();
     assert.deepEqual(ids("clean.json", "bad.json", "conf/[v1] ~a.json", "conf/sub/x.json"), ["./clean.json", "clean.json", "conf/sub/x.json", "odd"]);
     assert.equal(run("check", "conf/[v1] ~a.json", "--config", "conf/strict.yaml").status, 0);
 
     // Places are relative to this folder, and what the file refers to can be fixed
-    const sarif = run("check", "clean.json", "--config", "conf/strict.yaml", "--format", "sarif").stdout;
+    const sarif = run("check", "clean.json", "--config", "conf/strict.yaml", "--format", "sarif").out;
     assert.deepEqual(JSON.parse(sarif).runs[0].results.map((r: { locations: { physicalLocation: { artifactLocation: { uri: string } } }[] }) => r.locations[0]?.physicalLocation.artifactLocation.uri), ["clean.json"]);
-    const alone = JSON.parse(run("check", "clean.json", "--config", "conf/strict.yaml", "--format", "json").stdout).issues;
+    const alone = JSON.parse(run("check", "clean.json", "--config", "conf/strict.yaml", "--format", "json").out).issues;
     writeFileSync(join(dir, "same.yaml"), readFileSync(join(dir, "conf/strict.yaml"), "utf8").replace("../bad.json", "bad.json").replace('"[v1]', '"conf/[v1]'));
-    const near = JSON.parse(run("check", "clean.json", "--config", "same.yaml", "--format", "json").stdout).issues;
+    const near = JSON.parse(run("check", "clean.json", "--config", "same.yaml", "--format", "json").out).issues;
     assert.deepEqual(alone.map((i: { fingerprint: string }) => i.fingerprint), near.map((i: { fingerprint: string }) => i.fingerprint));
     rmSync(join(dir, "same.yaml"));
 
@@ -108,7 +103,7 @@ describe("apiward CLI", () => {
     writeFileSync(join(dir, "100%.json"), spec(true));
     config('extends: []\napis:\n  odd: { entry: "../100%.json" }\n');
     const odd = run("check", "100%.json", "--config", "conf/strict.yaml");
-    assert.deepEqual([odd.status, odd.stdout], [3, run("check", "--api", "odd", "--config", "conf/strict.yaml").stdout]);
+    assert.deepEqual([odd.status, odd.out], [3, run("check", "--api", "odd", "--config", "conf/strict.yaml").out]);
     rmSync(join(dir, "100%.json"));
 
     // One file of several stands for its API
@@ -116,7 +111,7 @@ describe("apiward CLI", () => {
     writeFileSync(join(dir, "conf/b.graphql"), "type B { id: ID }\n");
     config('extends: []\napis:\n  graph: { files: ["*.graphql"] }\n');
     const graph = run("check", "conf/a.graphql", "--config", "conf/strict.yaml");
-    assert.equal(graph.status, 0, graph.stdout + graph.stderr);
+    assert.equal(graph.status, 0, graph.out + graph.err);
     assert.deepEqual(ids("conf/a.graphql", "conf/b.graphql"), ["graph"]);
     rmSync(join(dir, "conf"), { recursive: true });
   });
@@ -128,7 +123,7 @@ describe("apiward CLI", () => {
     symlinkSync(join(dir, "real/a.yaml"), join(dir, "real/latest.yaml"));
     mkdirSync(join(dir, "real/conf"));
     writeFileSync(join(dir, "real/conf/c.yaml"), "extends: []\napis:\n  a: { entry: ../a.yaml }\n  latest: { entry: ../latest.yaml }\n");
-    const ids = (file: string) => JSON.parse(run("check", file, "--config", "real/conf/c.yaml", "--format", "json").stdout).apis.map((a: { api: string }) => a.api);
+    const ids = (file: string) => JSON.parse(run("check", file, "--config", "real/conf/c.yaml", "--format", "json").out).apis.map((a: { api: string }) => a.api);
     assert.deepEqual([ids("real/latest.yaml"), ids("link/a.yaml"), ids("link/latest.yaml")], [["latest"], ["a"], ["latest"]]);
 
     // Waivers too, whichever side has the link, and with characters that addresses write in another way
@@ -139,8 +134,8 @@ describe("apiward CLI", () => {
     const status = (file: string, folder: string) => run("check", file, "--config", `${folder}/w/c.yaml`).status;
     assert.deepEqual([status("real/[v1] o.json", "real"), status("real/[v1] o.json", "link"), status("link/[v1] o.json", "real"), status("link/p.json", "real")], [0, 0, 0, 1]);
     // In a folder that neither has the config nor this file
-    const fixed = spawnSync(process.execPath, [main, "check", "../a.yaml", "--fix", "--config", "c.yaml"], { cwd: join(dir, "real/conf"), encoding: "utf8", env: { ...process.env, NO_COLOR: "1" } });
-    assert.equal(fixed.status, 0, fixed.stdout + fixed.stderr);
+    const fixed = runIn(join(dir, "real/conf"), ["check", "../a.yaml", "--fix", "--config", "c.yaml"]);
+    assert.equal(fixed.status, 0, fixed.out + fixed.err);
     assert.match(readFileSync(join(dir, "real/a.yaml"), "utf8"), /summary: S/);
     for (const name of ["real", "link"]) rmSync(join(dir, name), { recursive: true });
   });
@@ -149,12 +144,12 @@ describe("apiward CLI", () => {
     const rules = (pattern: string) => writeFileSync(join(dir, ".apiward.yaml"), `extends: []\napis: { a: { entry: clean.json } }\nrules:\n  t/a:\n    message: M\n    given: "$..properties[?search(key(@), '${pattern}')]"\n    then: { function: truthy }\n`);
     rules("^am");
     const warned = run("check");
-    assert.equal(warned.status, 0, warned.stderr);
-    assert.match(warned.stderr, /^apiward: t\/a: .*"\^" in the pattern '\^am' is an ordinary character here/);
+    assert.equal(warned.status, 0, warned.err);
+    assert.match(warned.err, /^apiward: t\/a: .*"\^" in the pattern '\^am' is an ordinary character here/);
     rules("\\\\\\\\w+");
     const refused = run("check");
     assert.equal(refused.status, 3);
-    assert.match(refused.stderr, /\.apiward\.yaml:6.*t\/a: .*can never match/);
+    assert.match(refused.err, /\.apiward\.yaml:6.*t\/a: .*can never match/);
     rmSync(join(dir, ".apiward.yaml"));
   });
 
@@ -162,23 +157,23 @@ describe("apiward CLI", () => {
     writeFileSync(join(dir, ".apiward.yaml"), "extends: []\napis: { a: { entry: clean.json } }\nrules:\n  t/a: { module: ./a.js }\n");
     writeFileSync(join(dir, "a.js"), `export default { id: "t/a", given: "$..properties[?search(key(@), '^am')]", check() {} };`);
     const r = run("check");
-    assert.equal(r.status, 0, r.stderr);
-    assert.match(r.stderr, /^apiward: t\/a: .*ordinary character/);
-    assert.equal(r.stderr.trim().split("\n").length, 1, "once");
+    assert.equal(r.status, 0, r.err);
+    assert.match(r.err, /^apiward: t\/a: .*ordinary character/);
+    assert.equal(r.err.trim().split("\n").length, 1, "once");
     rmSync(join(dir, ".apiward.yaml"));
   });
 
   it("exits 1 and names the rule for an undeclared path parameter", () => {
     const r = run("check", "bad.json");
-    assert.equal(r.status, 1, r.stdout + r.stderr);
-    assert.match(r.stdout, /path-params-declared/);
-    assert.match(r.stdout, /bad\.json:\d+:\d+/);
+    assert.equal(r.status, 1, r.out + r.err);
+    assert.match(r.out, /path-params-declared/);
+    assert.match(r.out, /bad\.json:\d+:\d+/);
   });
 
   it("exits 3 for a missing file", () => {
     const r = run("check", "missing.json");
     assert.equal(r.status, 3);
-    assert.match(r.stdout, /file not found/);
+    assert.match(r.out, /file not found/);
   });
 
   it("upgrades a file in place, to another file, or not at all", () => {
@@ -187,39 +182,39 @@ describe("apiward CLI", () => {
     const read = (name: string) => readFileSync(join(dir, name), "utf8");
     writeFileSync(join(dir, "old.yaml"), old);
     const dry = run("upgrade", "old.yaml", "--dry-run");
-    assert.equal(dry.status, 0, dry.stdout + dry.stderr);
-    assert.match(dry.stdout, /^Would upgrade old\.yaml from 3\.0\.0 to 3\.1\.0\n\n {2}Compared with before: nothing changes for clients\.\n/);
+    assert.equal(dry.status, 0, dry.out + dry.err);
+    assert.match(dry.out, /^Would upgrade old\.yaml from 3\.0\.0 to 3\.1\.0\n\n {2}Compared with before: nothing changes for clients\.\n/);
     assert.equal(read("old.yaml"), old);
     assert.equal(run("upgrade", "old.yaml", "--output", "new.yaml").status, 0);
     assert.deepEqual([read("old.yaml"), read("new.yaml")], [old, now]);
     assert.equal(run("upgrade", "old.yaml", "--to", "3.2").status, 0);
     assert.equal(read("old.yaml"), now.replace("3.1.0", "3.2.0"));
     const again = run("upgrade", "old.yaml");
-    assert.deepEqual([again.status, again.stdout], [0, "old.yaml is OpenAPI 3.2.0 already\n\n"]);
+    assert.deepEqual([again.status, again.out], [0, "old.yaml is OpenAPI 3.2.0 already\n\n"]);
     assert.equal(run("upgrade", "old.yaml", "--to", "3.1").status, 3);
     assert.equal(run("upgrade", "old.yaml", "--to", "4").status, 3);
     assert.equal(run("upgrade", "missing.yaml").status, 3);
   });
 
   it("upgrades the APIs of a project, and says where rule IDs change", () => {
-    const project = mkdtempSync(join(dir, "project-"));
+    const project = folder().dir;
     const api = 'openapi: 3.0.0\ninfo: { title: T, version: "1" }\npaths: {}\ncomponents:\n  schemas:\n    A: { $ref: "shared.yaml#/S" }\n';
     writeFileSync(join(project, ".apiward.yaml"), "apis:\n  a: { entry: a.yaml }\n  b: { entry: b.yaml }\n  g: { files: [g.graphql] }\nrules:\n  oas3.0/examples-valid: warn\n");
     for (const f of ["a.yaml", "b.yaml"]) writeFileSync(join(project, f), api);
     writeFileSync(join(project, "shared.yaml"), "S: { type: string, nullable: true }\n");
     writeFileSync(join(project, "g.graphql"), "type Query { a: Int }\n");
-    const r = spawnSync(process.execPath, [main, "upgrade"], { cwd: project, encoding: "utf8" });
-    assert.equal(r.status, 0, r.stdout + r.stderr);
-    assert.match(r.stdout, /Upgraded a from 3\.0\.0 to 3\.1\.0 in 2 files[^]*Upgraded b from 3\.0\.0 to 3\.1\.0\n[^]*check the ones in \.apiward\.yaml/);
+    const r = runIn(project, ["upgrade"]);
+    assert.equal(r.status, 0, r.out + r.err);
+    assert.match(r.out, /Upgraded a from 3\.0\.0 to 3\.1\.0 in 2 files[^]*Upgraded b from 3\.0\.0 to 3\.1\.0\n[^]*check the ones in \.apiward\.yaml/);
     assert.equal(readFileSync(join(project, "shared.yaml"), "utf8"), 'S: { type: [string, "null"] }\n');
   });
 
   it("says which accepted problems moved with an upgrade from Swagger 2.0, and only then", () => {
     const upgraded = (text: string) => {
-      const project = mkdtempSync(join(dir, "project-"));
+      const project = folder().dir;
       writeFileSync(join(project, ".apiward.yaml"), "extends: []\napis: { a: { entry: a.yaml } }\n");
       writeFileSync(join(project, "a.yaml"), text);
-      const go = (...args: string[]) => spawnSync(process.execPath, [main, ...args], { cwd: project, encoding: "utf8" }).stdout;
+      const go = (...args: string[]) => runIn(project, args).out;
       go("baseline");
       return go("upgrade");
     };
@@ -230,7 +225,7 @@ describe("apiward CLI", () => {
 
   it("writes SARIF 2.1.0", () => {
     const r = run("check", "bad.json", "--format", "sarif");
-    const log = JSON.parse(r.stdout);
+    const log = JSON.parse(r.out);
     assert.equal(log.version, "2.1.0");
     assert.equal(log.runs[0].results[0].locations[0].physicalLocation.artifactLocation.uri, "bad.json");
   });
@@ -238,32 +233,32 @@ describe("apiward CLI", () => {
   it("writes JUnit XML", () => {
     const r = run("check", "bad.json", "clean.json", "--format", "junit");
     assert.equal(r.status, 1);
-    assert.match(r.stdout, /<failure type="oas3/);
-    assert.match(r.stdout, / file="bad\.json" line="\d+"/);
-    assert.match(r.stdout, /<testsuite name="clean\.json"/);
+    assert.match(r.out, /<failure type="oas3/);
+    assert.match(r.out, / file="bad\.json" line="\d+"/);
+    assert.match(r.out, /<testsuite name="clean\.json"/);
   });
 
   it("writes JSON to a file with --output", () => {
     const r = run("check", "clean.json", "--format", "json", "--output", "out.json");
     assert.equal(r.status, 0);
-    assert.equal(r.stdout, "");
+    assert.equal(r.out, "");
   });
 
   it("explains a rule", () => {
     const r = run("explain", "oas3.1/path-params-declared");
-    assert.equal(r.status, 0, r.stderr);
-    assert.match(r.stdout, /Why it matters/);
-    assert.doesNotMatch(r.stdout, /For GraphQL/);
+    assert.equal(r.status, 0, r.err);
+    assert.match(r.out, /Why it matters/);
+    assert.doesNotMatch(r.out, /For GraphQL/);
   });
 
   it("explains a rule for each format, and lists the rules of a pack", () => {
-    const money = run("explain", "agents/money-is-exact").stdout;
+    const money = run("explain", "agents/money-is-exact").out;
     assert.match(money, /`type: number`[^]*\nFor GraphQL\n\n {2}Why it matters: `Float`[^]*\n {2}How to fix: .*`Decimal`/);
     assert.equal(money.split("Docs: ").length, 2, "the same link isn't there twice");
     const pack = run("explain", "apiward:agents");
-    assert.equal(pack.status, 0, pack.stderr);
-    assert.match(pack.stdout, /^info {3}agents\/money-is-exact$/m);
-    assert.doesNotMatch(pack.stdout, /oas3|apiward\//);
+    assert.equal(pack.status, 0, pack.err);
+    assert.match(pack.out, /^info {3}agents\/money-is-exact$/m);
+    assert.doesNotMatch(pack.out, /oas3|apiward\//);
     assert.equal(run("explain", "apiward:nope").status, 3);
   });
 
@@ -275,28 +270,28 @@ describe("apiward CLI", () => {
   });
 
   it("has help for each command, with what belongs to it", () => {
-    const all = run("--help").stdout;
+    const all = run("--help").out;
     const commands = [...all.matchAll(/^ {2}([a-z]+(?: [a-z]+)?) {2}/gm)].map((m) => m[1] as string);
     // Those that the command line knows
-    const source = readFileSync(main, "utf8");
+    const source = readFileSync(MAIN, "utf8");
     const known = [...source.matchAll(/^ {4}case "([a-z]+)":/gm)].map((m) => m[1] as string);
     assert.deepEqual([...new Set(commands.map((c) => c.split(" ")[0]))].sort(), known.sort());
     const texts = commands.map((c) => run(...c.split(" "), "--help"));
     for (const [i, r] of texts.entries()) {
-      assert.deepEqual([r.status, r.stderr], [0, ""]);
-      assert.match(r.stdout, new RegExp(`^apiward ${commands[i]}: .+\\n[^]*\\nUsage:\\n[^]*\\nExamples?:\\n {2}[^]*\\nExit codes: .+\\nGuide: https:`));
-      const [, guide = ""] = /docs\/(\S+)\n$/.exec(r.stdout) ?? [];
+      assert.deepEqual([r.status, r.err], [0, ""]);
+      assert.match(r.out, new RegExp(`^apiward ${commands[i]}: .+\\n[^]*\\nUsage:\\n[^]*\\nExamples?:\\n {2}[^]*\\nExit codes: .+\\nGuide: https:`));
+      const [, guide = ""] = /docs\/(\S+)\n$/.exec(r.out) ?? [];
       assert.ok(existsSync(fileURLToPath(new URL(`../../../docs/${guide}`, import.meta.url))), guide);
     }
     // No option without a place where one can read about it. --recommended is only there for old scripts
     const options = /\n {6}options: \{\n([^]*?)\n {6}\},/.exec(source)?.[1] ?? "";
-    const missing = [...options.matchAll(/^ {8}"?([a-z-]+)"?: \{/gm)].map((m) => m[1] as string).filter((o) => !["recommended", "color", "help", "version"].includes(o) && !texts.some((t) => t.stdout.includes(`--${o}`)));
+    const missing = [...options.matchAll(/^ {8}"?([a-z-]+)"?: \{/gm)].map((m) => m[1] as string).filter((o) => !["recommended", "color", "help", "version"].includes(o) && !texts.some((t) => t.out.includes(`--${o}`)));
     assert.deepEqual(missing, []);
-    assert.doesNotMatch(run("init", "--help").stdout, /--port/);
-    assert.equal(run("help", "mock").stdout, run("mock", "--help").stdout);
-    assert.equal(run("rules", "--help").stdout, run("rules", "test", "--help").stdout);
+    assert.doesNotMatch(run("init", "--help").out, /--port/);
+    assert.equal(run("help", "mock").out, run("mock", "--help").out);
+    assert.equal(run("rules", "--help").out, run("rules", "test", "--help").out);
     const typo = run("moc", "--help");
-    assert.deepEqual([typo.status, typo.stderr], [3, 'apiward: unknown command: moc; did you mean mock?\nRun "apiward --help" for usage.\n']);
-    assert.match(run("mock", "--port", "x").stderr, /Run "apiward mock --help" for usage/);
+    assert.deepEqual([typo.status, typo.err], [3, 'apiward: unknown command: moc; did you mean mock?\nRun "apiward --help" for usage.\n']);
+    assert.match(run("mock", "--port", "x").err, /Run "apiward mock --help" for usage/);
   });
 });

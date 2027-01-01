@@ -1,17 +1,13 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { after, before, describe, it } from "node:test";
-import { fileURLToPath } from "node:url";
+import { before, describe, it } from "node:test";
 import { loadPackManifest, parseNpmRef } from "@apiward/engine";
+import { folder, runIn } from "./folder.ts";
 
-const main = fileURLToPath(new URL("../src/main.ts", import.meta.url));
 let dir = "";
-const run = (...args: string[]) =>
-  spawnSync(process.execPath, [main, ...args], { cwd: dir, encoding: "utf8", env: { ...process.env, NO_COLOR: "1" } });
+const run = (...args: string[]) => runIn(dir, args);
 const write = (path: string, text: string) => {
   mkdirSync(join(dir, path, ".."), { recursive: true });
   writeFileSync(join(dir, path), text);
@@ -25,7 +21,7 @@ const NPM = "node_modules/@acme/standards";
 
 describe("rule packs (extends: local paths and npm, apiward.lock)", () => {
   before(() => {
-    dir = mkdtempSync(join(tmpdir(), "apiward-packs-"));
+    dir = folder().dir;
     write("openapi.json", spec);
     write(`${NPM}/package.json`, '{ "name": "@acme/standards", "version": "2.1.0" }\n');
     write(`${NPM}/apiward-pack.yaml`, 'name: "@acme/standards"\nversion: 2.1.0\napiward: ">=0.1"\nrules: rules/*.yaml\n');
@@ -42,21 +38,20 @@ describe("rule packs (extends: local paths and npm, apiward.lock)", () => {
     write("team/apiward-pack.yaml", 'name: team\nversion: 1.0.0\nextends: ["npm:@acme/standards@^2"]\nrules:\n  team/info-description:\n    message: "info needs a description"\n    given: $.info\n    then: { field: description, function: truthy }\n');
     write(".apiward.yaml", "extends: [./team]\napis:\n  pets: { entry: openapi.json }\nrules:\n  acme/kebab-paths: error\n");
   });
-  after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
 
   it("runs rules from a local pack and the npm pack it extends; project overrides win; lock is written", () => {
     const r = run("check");
-    assert.equal(r.status, 1, r.stdout + r.stderr);
-    assert.match(r.stdout, /error +\/petOwners should be kebab-case +acme\/kebab-paths/);
-    assert.match(r.stdout, /info needs a description +team\/info-description/);
-    assert.match(r.stderr, /wrote apiward\.lock/);
+    assert.equal(r.status, 1, r.out + r.err);
+    assert.match(r.out, /error +\/petOwners should be kebab-case +acme\/kebab-paths/);
+    assert.match(r.out, /info needs a description +team\/info-description/);
+    assert.match(r.err, /wrote apiward\.lock/);
   });
 
   it("fails when a locked npm pack changes, until apiward lock", () => {
     appendFileSync(join(dir, NPM, "rules/naming.yaml"), "# changed\n");
     const r = run("check");
     assert.equal(r.status, 3);
-    assert.match(r.stderr, /@acme\/standards changed since apiward\.lock was written/);
+    assert.match(r.err, /@acme\/standards changed since apiward\.lock was written/);
     assert.equal(run("lock").status, 0);
     assert.equal(run("check").status, 1);
   });
@@ -76,14 +71,14 @@ describe("rule packs (extends: local paths and npm, apiward.lock)", () => {
     write("nested/openapi.json", spec);
     write("nested/.apiward.yaml", 'extends: ["npm:nested@^1"]\napis:\n  pets: { entry: openapi.json }\n');
     const check = () => run("check", "--config", "nested");
-    assert.match(check().stderr, /wrote apiward\.lock/);
+    assert.match(check().err, /wrote apiward\.lock/);
     assert.equal(check().status, 0);
     for (const [file, was, now] of [["b/apiward-pack.yaml", rules("warn"), rules("off")], ["style.yaml", style("warn"), style("off")], ...(runsModules ? [["own/m 1.js", module(""), module("return;")] as const] : [])] as const) {
       const text = file !== "b/apiward-pack.yaml" ? [was, now] : [was, now].map((r) => `name: b\nversion: 1.0.0\n${r}`);
       write(`${npm}/${file}`, text[1] as string);
       const r = check();
       assert.equal(r.status, 3, file);
-      assert.match(r.stderr, /nested changed since apiward\.lock was written \(locked 1\.0\.0, installed 1\.0\.0 with different content\)/);
+      assert.match(r.err, /nested changed since apiward\.lock was written \(locked 1\.0\.0, installed 1\.0\.0 with different content\)/);
       write(`${npm}/${file}`, text[0] as string);
       assert.equal(check().status, 0, file);
     }
@@ -94,7 +89,7 @@ describe("rule packs (extends: local paths and npm, apiward.lock)", () => {
     assert.equal(before.packs["npm:nested@^1"]?.integrity, `sha256-${own}`);
     const old = check();
     assert.equal(old.status, 3);
-    assert.match(old.stderr, /doesn't cover those yet, because Apiward before 0\.57 wrote it; run "apiward lock"/);
+    assert.match(old.err, /doesn't cover those yet, because Apiward before 0\.57 wrote it; run "apiward lock"/);
     assert.equal(run("lock", "--config", "nested").status, 0);
     assert.equal(check().status, 0);
   });
@@ -103,12 +98,12 @@ describe("rule packs (extends: local paths and npm, apiward.lock)", () => {
     write(".apiward.yaml", 'extends: ["npm:@acme/standards@^3", "github:acme/x", "npm:@acme/missing"]\napis:\n  pets: { entry: openapi.json }\n');
     const r = run("check");
     assert.equal(r.status, 3);
-    assert.match(r.stderr, /@acme\/standards@2\.1\.0 is installed, but the config asks for \^3/);
-    assert.match(r.stderr, /git and URL packs come after v1\.0/);
-    assert.match(r.stderr, /pack @acme\/missing is not installed; run: npm install --save-dev @acme\/missing/);
+    assert.match(r.err, /@acme\/standards@2\.1\.0 is installed, but the config asks for \^3/);
+    assert.match(r.err, /git and URL packs come after v1\.0/);
+    assert.match(r.err, /pack @acme\/missing is not installed; run: npm install --save-dev @acme\/missing/);
 
     write(".apiward.yaml", 'apiward: ">=9"\napis:\n  pets: { entry: openapi.json }\n');
-    assert.match(run("check").stderr, /this project needs Apiward >=9/);
+    assert.match(run("check").err, /this project needs Apiward >=9/);
   });
 
   it("detects extends cycles", () => {
@@ -117,7 +112,7 @@ describe("rule packs (extends: local paths and npm, apiward.lock)", () => {
     write(".apiward.yaml", "extends: [./a]\napis:\n  pets: { entry: openapi.json }\n");
     const r = run("check");
     assert.equal(r.status, 3);
-    assert.match(r.stderr, /packs extend each other in a cycle: a → b → a/);
+    assert.match(r.err, /packs extend each other in a cycle: a → b → a/);
   });
 });
 

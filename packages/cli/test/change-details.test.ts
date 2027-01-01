@@ -1,14 +1,12 @@
 /** `details` of a change: the old and the new value, for programs. */
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
-import { fileURLToPath } from "node:url";
 import { detailsOf, diffApis, MemoryHost, type Change, type ChangeCatalog, type DiffOptions, type FormatPack } from "@apiward/engine";
 import { GRAPHQL_CHANGE_KINDS, graphqlPack } from "@apiward/format-graphql";
 import { OPENAPI_CHANGE_KINDS, openapiPack } from "@apiward/format-openapi";
+import { folder, runIn } from "./folder.ts";
 
 type Json = any;
 /** What a reader of the JSON gets. */
@@ -216,18 +214,14 @@ describe("the documentation of details", () => {
 
   it("has an example that the command gives", () => {
     const example = JSON.parse(/```json\n(.*?)```/s.exec(section)?.[1] ?? "") as Json;
-    const dir = mkdtempSync(join(tmpdir(), "apiward-details-"));
-    try {
-      const books = (maximum: number) => JSON.stringify({ openapi: "3.1.0", info: { title: "Books", version: "1" }, paths: { "/books": { get: { parameters: [{ name: "limit", in: "query", schema: { type: "integer", maximum } }], responses: { 200: { description: "OK" } } } } } });
-      writeFileSync(join(dir, "a.json"), books(100));
-      writeFileSync(join(dir, "b.json"), books(50));
-      const r = spawnSync(process.execPath, [fileURLToPath(new URL("../src/main.ts", import.meta.url)), "diff", "a.json", "b.json", "--format", "json"], { cwd: dir, encoding: "utf8" });
-      assert.equal(r.status, 2, r.stderr);
-      const { kind, message, details } = (JSON.parse(r.stdout) as Json).apis[0].result.changes[0];
-      assert.deepEqual({ kind, message, details }, example);
-      if (process.env["SHOW"]) console.log(r.stdout);
-    } finally {
-      rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
-    }
+    const dir = folder().dir;
+    const books = (maximum: number) => JSON.stringify({ openapi: "3.1.0", info: { title: "Books", version: "1" }, paths: { "/books": { get: { parameters: [{ name: "limit", in: "query", schema: { type: "integer", maximum } }], responses: { 200: { description: "OK" } } } } } });
+    writeFileSync(join(dir, "a.json"), books(100));
+    writeFileSync(join(dir, "b.json"), books(50));
+    const r = runIn(dir, ["diff", "a.json", "b.json", "--format", "json"]);
+    assert.equal(r.status, 2, r.err);
+    const { kind, message, details } = (JSON.parse(r.out) as Json).apis[0].result.changes[0];
+    assert.deepEqual({ kind, message, details }, example);
+    if (process.env["SHOW"]) console.log(r.out);
   });
 });
