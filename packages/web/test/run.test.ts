@@ -6,7 +6,8 @@ import { fileURLToPath } from "node:url";
 import { apiIdFor } from "@apiward/engine";
 import { graphqlPack } from "@apiward/format-graphql";
 import { openapiPack } from "@apiward/format-openapi";
-import { prepareMocks } from "../src/mock.ts";
+import { answerLinks, linksIn } from "../src/links.ts";
+import { loadApis, prepareMocks } from "../src/mock.ts";
 import { fixEdit, fixEverything, globRegex, prepareOld, run, upgradeEverything, type OldVersion, type RunInput } from "../src/run.ts";
 
 const SAMPLES = fileURLToPath(new URL("../samples/", import.meta.url));
@@ -586,4 +587,17 @@ describe("playground upgrade", () => {
     assert.match((await of("openapi: 3.0\ninfo: { title: A, version: '1' }\npaths: {}\n"))[0]?.problem ?? "", /three numbers/);
     assert.match((await of("openapi: 3.0.4\ninfo: [\n"))[0]?.problem ?? "", /can't be read/);
   });
+});
+
+it("follows references across files and APIs, and says what leads nowhere", async () => {
+  const api = (ref: string) => `openapi: 3.1.0\ninfo: { title: A, version: "1" }\npaths:\n  /a:\n    get:\n      responses:\n        "200": { $ref: "${ref}" }\n`;
+  const input: RunInput = { files: { "my apis/one.yaml": api("shared.yaml#/Ok"), "my apis/two.yaml": api("shared.yaml#/Ok"), "my apis/three.yaml": api("gone.yaml#/Ok"), "my apis/shared.yaml": "No: { description: No }\nOk:\n  description: Fine\n" }, recommended: true, useConfig: true, today: "2027-01-01" };
+  const graphs = (await loadApis(input, (await run(input, packs, "test")).apis, packs)).map((a) => a.graph);
+  const ask = (what: "definition" | "uses", path: string, line: number, column: number) => answerLinks(graphs, linksIn(graphs), { what, path: `my apis/${path}`, line, column });
+  assert.deepEqual(ask("definition", "one.yaml", 7, 30), { to: { path: "my apis/shared.yaml", line: 2, column: 1 }, name: "Ok" });
+  assert.deepEqual(ask("definition", "three.yaml", 7, 30), { problem: '"gone.yaml#/Ok" leads nowhere, or to a file that isn\'t loaded' });
+  assert.deepEqual(ask("definition", "one.yaml", 2, 10), {});
+  const uses = ask("uses", "shared.yaml", 3, 5);
+  assert.deepEqual([uses.name, uses.uses?.map((u) => `${u.path}:${u.line} ${u.where}`).sort()], ["Ok", ["my apis/one.yaml:7 /paths/~1a/get/responses/200/$ref", "my apis/two.yaml:7 /paths/~1a/get/responses/200/$ref"]]);
+  assert.deepEqual(ask("uses", "shared.yaml", 1, 2), {});
 });
