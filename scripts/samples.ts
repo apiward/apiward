@@ -8,13 +8,13 @@ import { fileURLToPath } from "node:url";
 import { exampleNames } from "./examples.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
-const WEB = "packages/web/samples";
 
 /** Those with a button: name → folder or file. */
 export const WITH_BUTTON: ReadonlyMap<string, string> = new Map([
-  ...Object.entries({ coffee: "coffee-3.1.yaml", trains: "trains-3.0.yaml", petstore: "petstore-3.0.yaml", orders: "orders", versions: "versions", cinema: "cinema-3.2.yaml", swagger: "parcels-2.0.yaml", graphql: "graphql", kong: "kong", agents: "agents", secrets: "secrets", changes: "changes" }).map(([name, path]): [string, string] => [name, `${WEB}/${path}`]),
-  ["spectral", "examples/spectral"],
-  ["dictionary", "examples/data-dictionary"],
+  // These two are downloaded from there by what the README on npm says. They can move right before a release
+  ["coffee", "packages/web/samples/coffee-3.1.yaml"],
+  ["changes", "packages/web/samples/changes"],
+  ...Object.entries({ trains: "no-problems", petstore: "first-check", orders: "several-files", versions: "two-versions", cinema: "openapi-3-2", swagger: "swagger", graphql: "graphql", kong: "rules-for-kong", agents: "rules-for-agents", secrets: "leaked-credentials", spectral: "spectral", dictionary: "data-dictionary" }).map(([name, folder]): [string, string] => [name, `examples/${folder}`]),
 ]);
 
 const EXAMPLES: ReadonlyMap<string, string> = new Map(exampleNames().map((example) => {
