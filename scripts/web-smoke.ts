@@ -510,6 +510,13 @@ paths:
   p = await page();
   expect(p.files.length === 2 && p.issues.some((i) => i.startsWith("spectral/must-have-owner")), "uses a Spectral ruleset as it is", p.issues.join("\n    "));
   await shot("2-spectral");
+  await sampleOf("dictionary");
+  p = await page();
+  expect(p.files.length === 4 && p.issues.some((i) => i.startsWith("apiward/dictionary")), "checks the names of two APIs with one dictionary", p.issues.join("\n    "));
+  await evaluate("document.getElementById('mode-docs').click()");
+  await evaluate(`${D}.querySelector('[data-operation="GET /orders"]')?.click()`);
+  await waitFor(`${D}.querySelector('.article')?.textContent.includes('The customer in the CRM')`, "what a name means, in the docs");
+  await evaluate("document.getElementById('mode-check').click()");
   await evaluate("document.querySelector('[data-sample=cinema]').click()");
   await waitFor(`[...document.querySelectorAll('.rid')].some(e => e.textContent.startsWith('oas3.2/'))`, "the 3.2 sample");
   p = await page();

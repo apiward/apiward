@@ -61,6 +61,7 @@ describe("playground samples", () => {
     const shown = new Set<string>();
     for (const source of sets.values()) for (const r of rules(await check(files(source)))) shown.add(r.split("/")[0] as string);
     const versions = Array.from({ length: 10 }, (_, i) => `3.${i}`).filter((v) => openapiPack.supports(`${v}.0`));
+    assert.deepEqual(shown.has("apiward") && rules(await check(files(sets.get("dictionary")!))), Array(5).fill("apiward/dictionary"));
     for (const prefix of [...versions.map((v) => `oas${v}`), ...(openapiPack.supports("2.0") ? ["swagger2"] : []), "graphql", ...Object.keys(openapiPack.optional ?? {})]) assert.ok(shown.has(prefix), `no playground sample shows ${prefix}`);
   });
 });
