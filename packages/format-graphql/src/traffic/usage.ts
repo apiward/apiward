@@ -9,6 +9,8 @@ import type { Schema } from "./schema.ts";
 export interface Use {
   /** Takes the subject of a change that the request would notice, such as `Order.total`, `Query.orders(first)` or `Color.RED`. */
   readonly add: (subject: string) => void;
+  /** The same for what has no value somewhere, or maybe not. */
+  readonly lacks: (subject: string) => void;
   /** Its `variables`. */
   readonly sent: Readonly<Record<string, unknown>>;
 }
@@ -16,6 +18,8 @@ export interface Use {
 /** Somewhere in the request, an argument or input field has no value, or null. It can have one in another place. */
 const leftOut = (subject: string): string => `${subject} left out`;
 const asNull = (subject: string): string => `${subject} as null`;
+/** Its variable can be null, whatever was sent. Where null isn't allowed, a server refuses the query for that (spec §5.8.5). */
+const maybeNull = (subject: string): string => `${subject} by a nullable variable`;
 
 type Given = Literal | { readonly kind: "text" | "list" | "object" } | { readonly kind: "json"; readonly value: unknown };
 
@@ -28,8 +32,10 @@ export function noteGiven(use: Use, budget: Budget, subjectOf: (name: string) =>
     const value = values.get(name);
     if (value !== undefined) use.add(subject);
     const is = value === undefined ? undefined : valueOf(value, use, variables);
-    if (is === undefined) use.add(leftOut(subject));
-    else if (is === null) use.add(asNull(subject));
+    if (is === undefined) use.lacks(leftOut(subject));
+    else if (is === null) use.lacks(asNull(subject));
+    const variable = value?.kind === "variable" ? variables.get(value.name) : undefined;
+    if (variable !== undefined && !variable.type.endsWith("!") && (variable.default === undefined || variable.default.kind === "null")) use.lacks(maybeNull(subject));
   }
 }
 
@@ -143,7 +149,7 @@ export class GraphqlUsage implements ApiUsage {
     const isMissing = kind === "default-value-changed" || lostDefault || (was !== undefined && is === `${was}!`);
     // The type is in the argument or field, next to its default
     const hasDefault = is !== undefined && after !== undefined && get(at(after.doc.root, after.pointer.slice(0, -1)), "default") !== undefined;
-    const without = lostDefault || kind === "default-value-changed" ? [leftOut(wanted)] : [...(hasDefault ? [] : [leftOut(wanted)]), asNull(wanted)];
+    const without = [...(hasDefault ? [] : [leftOut(wanted)]), ...(kind === "default-value-changed" ? [] : [asNull(wanted), ...(hasDefault ? [] : [maybeNull(wanted)])])];
     const becameRequired = was !== undefined && is?.endsWith("!") === true && !was.endsWith("!");
     // The name of an enum is another one where it is only answered
     const isType = kind === "type-removed" || kind === "type-kind-changed";

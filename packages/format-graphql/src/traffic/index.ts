@@ -88,7 +88,7 @@ function compare(schema: Schema, operations: ReadonlyMap<Field, TrafficOperation
       return { ...result, unsure: true, refused: failed && !done, failed, deviations, ...emptyOf(done, 0, deviations) };
     }
     const uses = new Set<string>();
-    const checked = checkRequest(schema, budget, asked, counts === undefined ? undefined : { add: (subject) => void uses.add(subject), sent: asked.variables });
+    const checked = checkRequest(schema, budget, asked, counts === undefined ? undefined : { add: (subject) => void uses.add(subject), lacks: (subject) => void uses.add(subject), sent: asked.variables });
     counts?.found(exchange, uses);
     const unknown = open(checked.deviations.length > 0);
     if (unknown !== undefined) return checked.foreign ? { path: exchange.path, unknown } : { ...unknown, unsure: !checked.known };

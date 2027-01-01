@@ -151,6 +151,11 @@ export function checkRequest(schema: Schema, budget: Budget, { document, operati
       if (def === undefined) continue;
       use.add(`@${d.name}`);
       noteGiven(use, budget, (name) => `@${d.name}(${name})`, def.args, d.args, variables);
+      for (const [name, value] of d.args) {
+        const arg = def.args.get(name);
+        // Only for what is used: mistakes can be for a tool between the client and the API
+        if (arg !== undefined) checkInput(schema, budget, schema.ref(arg.type), value, inputWhere(schema, name, arg), variables, () => {}, use);
+      }
     }
   };
   for (const { directives: own } of [operation, ...operation.variables]) directives(own);
@@ -193,6 +198,9 @@ export function checkRequest(schema: Schema, budget: Budget, { document, operati
       }
       if (s.kind === "inline" || s.kind === "spread") {
         const fragment = s.kind === "spread" ? document.fragments.get(s.name) : undefined;
+        const on = s.kind === "spread" ? fragment?.on : s.on;
+        // Each time: a fragment can be in several unions
+        if (on !== undefined && type?.kind === "UNION" && schema.type(on) !== undefined) use?.add(`${type.name}|${on}`);
         if (s.kind === "spread") {
           if (fragment === undefined) {
             wrong(`the fragment "${clipped(s.name)}" isn't in its query`, schema.home);
@@ -204,13 +212,9 @@ export function checkRequest(schema: Schema, budget: Budget, { document, operati
           spreads.set(s.name, new Set());
           directives(fragment.directives);
         }
-        const on = fragment?.on ?? (s.kind === "inline" ? s.on : undefined);
         const target = on === undefined ? type : schema.type(on);
         if (on !== undefined && (target === undefined || !["OBJECT", "INTERFACE", "UNION"].includes(target.kind))) wrong(`a fragment is for ${clipped(on)}, which ${target === undefined ? "the contract doesn't have" : "has no fields"}`, schema.home);
-        if (target !== undefined) {
-          use?.add(target.name);
-          if (type?.kind === "UNION") use?.add(`${type.name}|${target.name}`);
-        }
+        if (target !== undefined) use?.add(target.name);
         // But not every one has the same entities
         if (type?.name === "_Entity" && on !== undefined && on !== type.name) target === undefined ? unknown++ : known++;
         work.push({ selections: fragment?.selections ?? (s.kind === "inline" ? s.selections : []), type: target, inside: fragment?.name ?? inside });
@@ -256,7 +260,7 @@ function checkVariable(schema: Schema, budget: Budget, v: Variable, given: Recor
   use?.add(target.name);
   const where = { label, place: schema.home, preset: false };
   const type = schema.ref(v.type);
-  if (v.default !== undefined) checkInput(schema, budget, type, v.default, where, new Map(), wrong, Object.hasOwn(given, v.name) ? undefined : use);
+  if (v.default !== undefined) checkInput(schema, budget, type, v.default, where, new Map(), wrong, use && (Object.hasOwn(given, v.name) ? { ...use, lacks: () => {} } : use));
   if (Object.hasOwn(given, v.name)) checkInput(schema, budget, type, { kind: "json", value: given[v.name] } satisfies Json, where, new Map(), wrong, use);
   else if (isNonNull(v.type) && v.default === undefined) wrong(`${label} is ${clipped(v.type)}, and it is missing`, schema.home);
 }

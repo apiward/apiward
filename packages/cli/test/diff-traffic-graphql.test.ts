@@ -75,7 +75,7 @@ it("counts who leaves something out or sends null, in each place", () => {
   const more = (to: string) => (s: string) => s.replace("first: Int", to);
   const query = "query A($n: Int) { books(first: $n) { id } }";
   const asks: Ask[] = [{ query, variables: { n: 1 } }, { query, variables: { n: null } }, { query }, { query: "{ a: books(first: 1) { id } b: books { id } }" }, { query: "query A($n: Int = 3) { books(first: $n) { id } }" }];
-  assert.deepEqual(observed(more("first: Int!"), ...asks), { "Query.books(first)": ["seen", 3, 5, "missing"] });
+  assert.deepEqual(observed(more("first: Int!"), ...asks), { "Query.books(first)": ["seen", 4, 5, "missing"] });
   write("new.graphql", more("first: Int! = 10")(SCHEMA));
   const both = JSON.parse(run("diff", "old.graphql", "new.graphql", "--traffic", "t.jsonl", "--format", "json").out).apis[0].result.changes as Change[];
   assert.deepEqual(Object.fromEntries(both.map((c) => [c.kind, c.observed?.count])), { "reference-narrowed": 1, "default-value-changed": 2 }, "the new default is for those who leave it out");
@@ -93,6 +93,16 @@ it("finds enums in answers, and directives everywhere in a query", () => {
   for (const query of ["query A @cached { books { id } }", "query A($n: Int @cached) { books(first: $n) { id } }", "{ books { ...b } } fragment b on Book @cached { id }"]) {
     const r = run("diff", write("old.graphql", on(SCHEMA)), write("new.graphql", SCHEMA.replace(/directive.*/, "")), "--traffic", write("t.jsonl", lines({ query })));
     assert.match(r.out, /@cached was removed.*\n(?: +instead.*\n)? +recorded: {2}seen in 1 of 1 request\n/, query);
+  }
+});
+
+it("looks into each spread, defaults of variables, and arguments of directives", () => {
+  for (const order of ["node(id: 1) { ...f } search { ...f }", "search { ...f } node(id: 1) { ...f }"]) assert.deepEqual(observed(without(" | Film"), { query: `{ ${order} } fragment f on Film { id }` }), { "Found|Film": ["seen", 1, 1] }, order);
+  assert.deepEqual(observed(without(" DATE"), { query: "query A($s: Sort = DATE) { books(filter: { sort: $s }) { id } }", variables: { s: "NAME" } }), { "Sort.DATE": ["seen", 1, 1] });
+  const old = `${SCHEMA}directive @order(by: Sort, or: Filter) on FIELD\n`;
+  for (const args of ["by: DATE", "or: { sort: DATE }"]) {
+    const r = run("diff", write("old.graphql", old), write("new.graphql", old.replace(" DATE", "")), "--traffic", write("t.jsonl", lines({ query: `{ books @order(${args}) { id } }` })));
+    assert.match(r.out, /Sort\.DATE was removed.*\n(?: +instead.*\n)? +recorded: {2}seen in 1 of 1 request\n/, args);
   }
 });
 
