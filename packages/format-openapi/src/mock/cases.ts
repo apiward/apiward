@@ -6,7 +6,7 @@ import { Effort, FORMATS, type ApiCases, type ApiGraph, type ContractCase, type 
 import { isJson } from "../rules/util.ts";
 import type { Family } from "../types.ts";
 import { FORM, FormOf } from "./form.ts";
-import { pathsIn, pathsOfServers } from "./index.ts";
+import { fewPathsIn, pathsOfServers } from "./index.ts";
 import { isObj, ownServers, type Place, Places, pointerText, serversOf, step, text } from "./place.ts";
 import { mediaType, RequestCheck, strings, type Parameter } from "./request.ts";
 import { match, template, type Template } from "./route.ts";
@@ -80,7 +80,7 @@ interface Inside {
 export function casesOpenApi(graph: ApiGraph, family: Family, seed: number): ApiCases {
   const places = new Places(graph, family);
   const effort = new Effort(STEPS);
-  const paths = pathsIn(places, family);
+  const paths = fewPathsIn(places, family);
   const shared: Shared = { left: MOST_TEXT, samples: new Map() };
   const servers = family === "2.0" ? [text(places.root, "basePath") ?? ""] : serversOf(places, places.root);
   const origins = new Set(servers.map(originOf));

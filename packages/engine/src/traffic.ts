@@ -115,8 +115,6 @@ export interface ApiTraffic {
   readonly paths: TrafficPlace;
   /** What can't be compared, whatever is sent, such as a pattern that can't be read. */
   readonly problems: readonly { readonly uri: string; readonly message: string }[];
-  /** Operations are left out, as there are too many. Then nobody knows whether the contract has a request that fits none. */
-  readonly incomplete?: true;
   /** Nothing says where the API is called, so this is a guess. Two such APIs can't be told apart. */
   readonly guessed?: string;
   /** Counts what the recorded requests and answers use. Missing for a format that can't tell. */
@@ -234,7 +232,7 @@ export class TrafficCheck {
 
   /** A request that the contract doesn't have. False unless it succeeded: an error can come from a gateway that knows as little about it. */
   addUnknown(result: Unmatched, exchange: Exchange, path: string): boolean {
-    if (exchange.status < 200 || exchange.status > 299 || this.traffic.incomplete === true) return false;
+    if (exchange.status < 200 || exchange.status > 299) return false;
     if (result.unknown !== undefined) {
       if (result.unknown.deviations.length === 0) return false;
       this.count(result.unknown, exchange);

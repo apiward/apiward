@@ -1,5 +1,5 @@
 /** `apiward cases`: requests at the limits of a contract, one per line. It sends nothing. */
-import { visible, type ApiCases, type ApiSpec, type FormatPack, type Host } from "@apiward/engine";
+import { ApiTooLarge, visible, type ApiCases, type ApiSpec, type FormatPack, type Host } from "@apiward/engine";
 import { pickPack } from "./diff.ts";
 
 export interface MadeCases {
@@ -50,7 +50,15 @@ export async function makeCases(apis: readonly Pick<ApiSpec, "id" | "entry" | "f
       none("not an OpenAPI description that Apiward can read; apiward check says more", true);
       continue;
     }
-    const { operations, problems } = pack.cases(graph, version, options.seed);
+    let cases: ApiCases;
+    try {
+      cases = pack.cases(graph, version, options.seed);
+    } catch (err) {
+      if (!(err instanceof ApiTooLarge)) throw err;
+      none(err.message, true);
+      continue;
+    }
+    const { operations, problems } = cases;
     if (operations.length === 0) none("it has no operations", false);
     for (const { message } of problems.slice(0, SHOWN)) none(message, false);
     if (problems.length > SHOWN) none(`${problems.length - SHOWN} more such problems; apiward check shows them`, false);

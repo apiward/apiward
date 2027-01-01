@@ -2,7 +2,7 @@
 import { decodePointer, parseJson, placeAt, type ApiGraph, type ApiTraffic, type Compared, type Deviation, type Exchange, type MockIssue, type MockRequest, type PointerSegment, type SchemaError, type TrafficOperation, type TrafficSite } from "@apiward/engine";
 import { isJson } from "../rules/util.ts";
 import type { Family } from "../types.ts";
-import { bestOf, pathsIn, pathsOfServers } from "./index.ts";
+import { bestOf, fewPathsIn, pathsOfServers } from "./index.ts";
 import { flag, isObj, ownServers, type Place, Places, pointerText, serversOf, step, text } from "./place.ts";
 import { scalar } from "./read.ts";
 import { fittingMedia, headerOf, isWrongJson, mediaType, RequestCheck, strings } from "./request.ts";
@@ -23,7 +23,7 @@ export function trafficOpenApi(graph: ApiGraph, family: Family): ApiTraffic {
   /** Thousands of operations can share a long list. */
   const keys = new Map<readonly string[], string>();
   const answers = new Map<Place, Answers>();
-  for (const { path, items, operations } of pathsIn(places, family)) {
+  for (const { path, items, operations } of fewPathsIn(places, family)) {
     for (const [method, place] of operations) {
       const servers = family === "2.0" ? shared : serversOfOperation(place, items) ?? shared;
       const key = keys.get(servers) ?? JSON.stringify(servers);
@@ -42,7 +42,6 @@ export function trafficOpenApi(graph: ApiGraph, family: Family): ApiTraffic {
     sites: [...groups.values()].map(({ servers, paths }) => siteOf(places, servers, [...paths].map(([path, operations]) => template(path, operations)))),
     usage: () => new Usage(places, family, all),
     paths: { uri: places.root.uri, pointer: ["paths"] },
-    ...(places.left > 0 ? { incomplete: true as const } : {}),
     problems: places.lost().map(({ uri, message }) => ({ uri, message: message.replace("the mock doesn't have what it stands for", "what it stands for isn't compared").replace("the mock doesn't check it", "it isn't checked") })),
   };
 }

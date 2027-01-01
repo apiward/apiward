@@ -510,7 +510,6 @@ export class DocsView {
     return [
       h("h1", { tabindex: "-1" }, o.title || "API"),
       h("p", { class: "muted small" }, [o.version && `Version ${o.version}`, o.format, `${o.operations.length} operation${o.operations.length === 1 ? "" : "s"}`].filter(Boolean).join(" · ")),
-      ...(o.left !== undefined ? [h("p", {}, `The API is too large to show everything: ${o.left.toLocaleString("en-US")} more operations are left out.`)] : []),
       ...(o.about !== undefined ? [markdown(o.about)] : []),
       ...serverList(o.servers),
       ...(o.security.length > 0 ? [h("h2", {}, "Security"), h("ul", { class: "facts-list" }, ...o.security.map((s) => h("li", {}, h("code", {}, s.name), ` ${s.how}`, s.about !== undefined && h("div", { class: "small" }, markdown(s.about)))))] : []),

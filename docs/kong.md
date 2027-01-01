@@ -140,6 +140,10 @@ A plugin in a file is for a `service` or `route` that this API doesn't have. dec
 
 The same plugin is there twice for a service, a route or everything, in the files or in a file and the description. decK refuses that, also if one of them is off or has another `instance_name`. The same plugin for a service and for one of its routes is fine, and Kong uses the one of the route. So is the same plugin for different consumers.
 
+### kong/too-many-operations
+
+The API has more than 1,000,000 operations, so the other rules about Kong don't look at it. Real APIs are far smaller. Paths can share operations with `$ref`, so a short file can have that many.
+
 ## Warnings
 
 ### kong/security-enforced
@@ -188,6 +192,5 @@ A route from decK has the whole path, so `strip_path: true` removes all of it, a
 
 - **The settings inside `config`.** They depend on the plugin and on your version of Kong. `deck gateway validate` asks your Kong.
 - **Plugins that your Kong doesn't have.** `deck gateway validate` says so.
-- **Operations beyond the first 50,000.** `kong/paths-required` says how many are left out.
 
 To check descriptions in a pipeline before they reach Kong, go on with [Checking APIs before they reach a gateway](gateways.md).

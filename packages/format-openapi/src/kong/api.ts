@@ -1,6 +1,7 @@
 /** What the Kong rules share: the description as decK reads it, and what decK makes of it. */
 import { guide, get, isArray, isObject, isString, type ApiGraph, type Category, type Document, type Fix, type Node, type PointerSegment, type Rule, type RuleContext, type Severity } from "@apiward/engine";
 import { operationsOf } from "../types.ts";
+import { MOST_OPERATIONS, tooMany } from "../mock/index.ts";
 import { isExact, isLogin, slug } from "./names.ts";
 
 
@@ -20,8 +21,6 @@ export interface Api {
   readonly ctx: RuleContext;
   readonly root: Place;
   readonly operations: readonly Operation[];
-  /** How many more there are than a rule looks at. */
-  readonly left: number;
 }
 
 type Run = (api: Api) => void;
@@ -35,7 +34,8 @@ export function rule(name: string, category: Category, severity: Severity, why: 
         const doc = ctx.graph.entry;
         if (doc === undefined) return;
         const root = { doc, pointer: [], node: doc.root };
-        run({ ctx, root, ...operationsIn(ctx, root) });
+        const found = operations(ctx, root);
+        if (typeof found !== "number") run({ ctx, root, operations: found });
       },
     }),
   };
@@ -69,37 +69,53 @@ export function child(p: Place, ...keys: PointerSegment[]): Place | undefined {
   return node === undefined ? undefined : { doc: p.doc, pointer: [...p.pointer, ...keys], node };
 }
 
-/** Far more than any real API has. Paths can share operations, so a short file can have endlessly many. */
-const MOST_OPERATIONS = 50_000;
+const listed = new WeakMap<ApiGraph, readonly Operation[] | number>();
 
-const known = new WeakMap<ApiGraph, Pick<Api, "operations" | "left">>();
-
-/** The same for all rules. */
-function operationsIn(ctx: RuleContext, root: Place): Pick<Api, "operations" | "left"> {
-  let found = known.get(ctx.graph);
-  if (found === undefined) known.set(ctx.graph, (found = findOperations(ctx, root)));
+/** The operations, which all rules share, or how many there are if that is too many. */
+function operations(ctx: RuleContext, root: Place): readonly Operation[] | number {
+  let found = listed.get(ctx.graph);
+  if (found === undefined) listed.set(ctx.graph, (found = findOperations(ctx, root)));
   return found;
 }
 
-function findOperations(ctx: RuleContext, root: Place): Pick<Api, "operations" | "left"> {
+/** Says why no other rule does. */
+export const tooLarge: Rule = {
+  meta: {
+    id: "kong/too-many-operations",
+    category: "governance",
+    severity: "error",
+    formats: ["openapi"],
+    why: "The other rules about Kong don't look at an API with so many operations. Paths can share operations with `$ref`, so a short file can have endlessly many.",
+    howToFix: "Split the API, or remove paths that lead to the same operations.",
+    docs: guide("kong", "kongtoo-many-operations"),
+  },
+  create: (ctx) => ({
+    visit: {},
+    end: () => {
+      const doc = ctx.graph.entry;
+      if (doc === undefined) return;
+      const root = { doc, pointer: [], node: doc.root };
+      const found = operations(ctx, root);
+      if (typeof found === "number") say(ctx, root, `The rules about Kong don't check this: ${tooMany(found)}`, "paths");
+    },
+  }),
+};
+
+function findOperations(ctx: RuleContext, root: Place): readonly Operation[] | number {
   const paths = get(root.node, "paths");
-  if (!isObject(paths)) return { operations: [], left: 0 };
-  let room = MOST_OPERATIONS;
-  let left = 0;
+  if (!isObject(paths)) return [];
   const shared = new Map<Node, ReturnType<typeof operationsOf>>();
-  const operations = paths.entries
+  const items = paths.entries
     .filter((e) => e.key.startsWith("/"))
-    .flatMap((e) => {
+    .map((e) => {
       const item = follow(ctx, { doc: root.doc, pointer: ["paths", e.key], node: e.value });
-      const all = shared.get(item.node) ?? operationsOf(item.node).filter((o) => isObject(o.node));
-      shared.set(item.node, all);
-      const own = all.slice(0, room);
-      room -= own.length;
-      left += all.length - own.length;
-      return own
-        .map((o) => ({ doc: item.doc, pointer: [...item.pointer, ...o.path], node: o.node, method: o.method, path: e.key, item }));
+      const own = shared.get(item.node) ?? operationsOf(item.node).filter((o) => isObject(o.node));
+      shared.set(item.node, own);
+      return { path: e.key, item, own };
     });
-  return { operations, left };
+  const count = items.reduce((n, { own }) => n + own.length, 0);
+  if (count > MOST_OPERATIONS) return count;
+  return items.flatMap(({ path, item, own }) => own.map((o) => ({ doc: item.doc, pointer: [...item.pointer, ...o.path], node: o.node, method: o.method, path, item })));
 }
 
 export const label = (o: Operation) => `${o.method} ${o.path}`;

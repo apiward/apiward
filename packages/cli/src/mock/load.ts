@@ -1,5 +1,5 @@
 /** Makes a mock from a description, in this process. */
-import { HostError, type ApiConfig, type Host, type MockOptions } from "@apiward/engine";
+import { ApiTooLarge, HostError, type ApiConfig, type ApiMock, type Host, type MockOptions } from "@apiward/engine";
 import type { MockApi } from "@apiward/mock";
 import { displayPath } from "../project.ts";
 import { packs } from "../runner.ts";
@@ -66,12 +66,18 @@ export async function loadApi(source: Source, from: Host, command: Pick<MockComm
   const version = pack.version(graph);
   if (version === undefined) throw new MockProblem(`${file}: doesn't say which version of OpenAPI it uses`);
   if (!pack.supports(version)) throw new MockProblem(`${file}: ${pack.misspelledVersion?.(graph, version)?.message ?? `OpenAPI ${version} is not supported yet`}`);
+  let mock: ApiMock;
+  try {
+    mock = pack.mock(graph, version, { seed: command.seed, invalidStatus: command.invalidStatus, ...(command.strict === true ? { strict: true } : {}), ...(command.drops !== undefined ? { drops: command.drops } : {}), ...(command.sessions !== undefined ? { sessions: command.sessions } : {}) });
+  } catch (err) {
+    throw err instanceof ApiTooLarge ? new MockProblem(`${file}: ${err.message}`) : err;
+  }
   return {
     id,
     entry,
     texts,
     assemble: async (uri, other) => pack.assemble(uri, other),
-    mock: pack.mock(graph, version, { seed: command.seed, invalidStatus: command.invalidStatus, ...(command.strict === true ? { strict: true } : {}), ...(command.drops !== undefined ? { drops: command.drops } : {}), ...(command.sessions !== undefined ? { sessions: command.sessions } : {}) }),
+    mock,
     deprecated: source.status !== "active",
     ...(source.sunset !== undefined ? { sunset: source.sunset } : {}),
   };

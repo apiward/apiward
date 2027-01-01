@@ -13,8 +13,6 @@ export interface DocsOverview {
   readonly security: readonly { readonly name: string; readonly how: string; readonly about?: string }[];
   readonly groups: readonly DocsGroup[];
   readonly operations: readonly DocsEntry[];
-  /** How many more there are, if the API is too large to list them all. */
-  readonly left?: number;
   /** Whom to ask, and what is allowed. Addresses are as they are written, and can be anything. */
   readonly contact?: { readonly name?: string; readonly url?: string; readonly email?: string };
   readonly license?: { readonly name: string; readonly url?: string };

@@ -1,5 +1,5 @@
 /** What recorded traffic uses of APIs as they were, for `apiward diff --traffic`. */
-import { TrafficCheck, unknownUse, type ApiUsage, type Exchange, type ProjectConfig } from "@apiward/engine";
+import { ApiTooLarge, TrafficCheck, unknownUse, type ApiTraffic, type ApiUsage, type Exchange, type ProjectConfig } from "@apiward/engine";
 import type { BaseApi } from "../diff.ts";
 import { host } from "../runner.ts";
 import { loadRival, sortTraffic, type Rival, type TrafficApi } from "./apis.ts";
@@ -31,9 +31,16 @@ export async function observeRecordings(files: readonly string[], bases: readonl
   for (const base of [...bases].sort((a, b) => Number(a.retired === true) - Number(b.retired === true))) {
     const { id, pack, graph, endpoint } = base;
     const version = pack.version(graph);
-    const traffic = version === undefined || !pack.supports(version) ? undefined : pack.traffic?.(graph, version, endpoint === undefined ? {} : { endpoint });
+    let traffic: ApiTraffic | undefined;
+    let why = "the old description can't be compared with traffic";
+    try {
+      if (version !== undefined && pack.supports(version)) traffic = pack.traffic?.(graph, version, endpoint === undefined ? {} : { endpoint });
+    } catch (err) {
+      if (!(err instanceof ApiTooLarge)) throw err;
+      why = err.message;
+    }
     const counts = traffic?.usage?.();
-    usage.set(base, counts ?? nothingKnown(traffic === undefined ? "the old description can't be compared with traffic" : "Apiward can't map recorded GraphQL to changes yet"));
+    usage.set(base, counts ?? nothingKnown(traffic === undefined ? why : "Apiward can't map recorded GraphQL to changes yet"));
     if (version === undefined || traffic === undefined) continue;
     if (counts === undefined) {
       rivals.push({ id, traffic });

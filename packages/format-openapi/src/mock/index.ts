@@ -1,5 +1,5 @@
 /** Answers requests as an OpenAPI description says (ADR 0008). */
-import { Effort, type Like, type MockIssue, type Schemas, type ApiGraph, type ApiMock, type MockAnswer, type MockForm, type MockListing, type MockOperation, type MockOptions, type MockRequest } from "@apiward/engine";
+import { ApiTooLarge, Effort, type Like, type MockIssue, type Schemas, type ApiGraph, type ApiMock, type MockAnswer, type MockForm, type MockListing, type MockOperation, type MockOptions, type MockRequest } from "@apiward/engine";
 import type { Family } from "../types.ts";
 import { HTTP_METHODS } from "../types.ts";
 import { FormOf } from "./form.ts";
@@ -15,7 +15,7 @@ import { missingCredentials, unknownIn } from "./security.ts";
 
 export function mockOpenApi(graph: ApiGraph, family: Family, options: MockOptions): ApiMock {
   const places = new Places(graph, family);
-  const found = pathsIn(places, family);
+  const found = fewPathsIn(places, family);
   const unknown = unknownIn(places, found);
   const paths = found.flatMap(({ path, items, operations: own }) => {
     const operations = new Map<string, Operation>();
@@ -108,25 +108,30 @@ interface PathItem {
   readonly operations: readonly (readonly [string, Place])[];
 }
 
-/** Far more than any real API has. Paths can share operations, so a short file can have endlessly many. */
-const MOST_OPERATIONS = 250_000;
-
-/** The operations that can be called. The documentation has them in the same order. `places.left` says how many there are beyond the limit. */
-export function pathsIn(places: Places, family: Family, key: "paths" | "webhooks" = "paths", most = MOST_OPERATIONS): (PathItem & { readonly path: string })[] {
+/** The operations that can be called. The documentation has them in the same order. */
+export function pathsIn(places: Places, family: Family, key: "paths" | "webhooks" = "paths"): (PathItem & { readonly path: string })[] {
   const map = places.at(places.root, key);
   if (!isObj(map?.value)) return [];
   const known = new Map<Place, PathItem>();
-  let room = most;
   return Object.keys(map.value).flatMap((path) => {
     const item = (key === "paths" ? path.startsWith("/") : true) ? step(map, path) : undefined;
     const found = item === undefined ? undefined : pathItemAt(places, item, family, known);
-    if (found === undefined) return [];
-    const operations = found.operations.length <= room ? found.operations : found.operations.slice(0, room);
-    room -= operations.length;
-    places.left += found.operations.length - operations.length;
-    return [{ path, items: found.items, operations }];
+    return found === undefined ? [] : [{ path, ...found }];
   });
 }
+
+/** Far more than any real API has. Paths can share operations, so a short file can have endlessly many. */
+export const MOST_OPERATIONS = 1_000_000;
+
+/** The same, for those who keep something about each operation. */
+export function fewPathsIn(places: Places, family: Family, key: "paths" | "webhooks" = "paths"): ReturnType<typeof pathsIn> {
+  const found = pathsIn(places, family, key);
+  const count = found.reduce((n, p) => n + p.operations.length, 0);
+  if (count > MOST_OPERATIONS) throw new ApiTooLarge(tooMany(count));
+  return found;
+}
+
+export const tooMany = (count: number) => `the API has ${count.toLocaleString("en-US")} operations, and at most ${MOST_OPERATIONS.toLocaleString("en-US")} are possible here`;
 
 const MOST_STEPS = 32;
 

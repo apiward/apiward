@@ -351,7 +351,7 @@ The log has paths and the names of fields, but no queries, headers or values, as
 
 ## What it doesn't do
 
-- Answer for more than the first 250,000 operations of an API. It says at the start how many are left out.
+- Start with an API that has more than 1,000,000 operations.
 - GraphQL.
 - Remember what you `POST`, unless you start it [with `--state`](#flows-a-mock-that-remembers).
 - Look into multipart forms and binary bodies, or XML that it receives.

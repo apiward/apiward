@@ -1,6 +1,6 @@
 /** The documentation and the mocks of loaded descriptions. No server: each request is answered here. */
 import { collectionOf, type CollectionFile, type CollectionKind } from "./collection.ts";
-import { at, decodePointer, markOf, positionAt, type ApiDocs, type ApiGraph, type ApiMock, type DocsOverview, type FormatPack, type MockAnswer, type MockBody, type MockField, type MockForm, type MockPart, type MockRequest } from "@apiward/engine";
+import { ApiTooLarge, at, decodePointer, markOf, positionAt, type ApiDocs, type ApiGraph, type ApiMock, type DocsOverview, type FormatPack, type MockAnswer, type MockBody, type MockField, type MockForm, type MockPart, type MockRequest } from "@apiward/engine";
 
 export interface MockedApi {
   readonly id: string;
@@ -105,22 +105,39 @@ export function openSession(apis: readonly SessionApi[], pathOf: (uri: string) =
     if (graph.diagnostics.some((d) => (d.severity ?? "error") === "error") || version === undefined) no("The description can't be read. The problems say why.");
     else if (!pack.supports(version)) no(pack.misspelledVersion?.(graph, version)?.message ?? `OpenAPI ${version} is not supported yet`);
     else {
-      const mock = pack.mock(graph, version, { seed: 1, invalidStatus: 422 });
+      let mock: ApiMock;
+      try {
+        mock = pack.mock(graph, version, { seed: 1, invalidStatus: 422 });
+      } catch (err) {
+        if (!(err instanceof ApiTooLarge)) throw err;
+        no(`The mock and the documentation can't show this: ${err.message}.`);
+        continue;
+      }
       mocks.set(id, mock);
       graphs.set(id, graph);
       if (pack.docs !== undefined) makers.set(id, () => (pack.docs as NonNullable<FormatPack["docs"]>)(graph, version));
       out.push({ id, base: mock.bases[0] ?? "", operations: mock.operations.map(({ method, path, about }) => ({ method, path, ...(about !== undefined ? { about } : {}) })) });
     }
   }
+  /** Why there is no documentation. */
+  const failed = new Map<string, string>();
   const docsOf = (id: string): ApiDocs | undefined => {
-    const known = made.get(id) ?? makers.get(id)?.();
+    let known = made.get(id);
+    if (known !== undefined || failed.has(id)) return known;
+    try {
+      known = makers.get(id)?.();
+    } catch (err) {
+      if (!(err instanceof ApiTooLarge)) throw err;
+      failed.set(id, `The documentation can't show this: ${err.message}.`);
+    }
     if (known !== undefined) made.set(id, known);
     return known;
   };
   return {
     apis: out,
-    docs: () => out.map(({ id, problem }) => {
+    docs: () => out.map(({ id, problem: unread }) => {
       const overview = docsOf(id)?.overview();
+      const problem = unread ?? failed.get(id);
       return { id, ...(problem !== undefined ? { problem } : {}), ...(overview !== undefined ? { overview } : {}) };
     }),
     api: docsOf,

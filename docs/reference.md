@@ -638,6 +638,7 @@ For APIs that go to Kong, with `extends: [apiward:kong]`. See [Kong](kong.md).
 | [`kong/settings`](#kongsettings) | error | design |
 | [`kong/strip-path`](#kongstrip-path) | warn | design |
 | [`kong/tags`](#kongtags) | error | design |
+| [`kong/too-many-operations`](#kongtoo-many-operations) | error | governance |
 
 ### `kong/circular-schemas`
 
@@ -798,6 +799,14 @@ Error · design · [more about it](https://apiward.github.io/apiward/guides/kong
 The tags say which parts of Kong belong to this API: `deck gateway sync --select-tag` goes by them. decK skips a single text without a message, and Kong refuses a tag with a comma or a slash.
 
 **Fix:** Write a list of texts, such as `x-kong-tags: [orders]`.
+
+### `kong/too-many-operations`
+
+Error · governance · [more about it](https://apiward.github.io/apiward/guides/kong.html#kongtoo-many-operations)
+
+The other rules about Kong don't look at an API with so many operations. Paths can share operations with `$ref`, so a short file can have endlessly many.
+
+**Fix:** Split the API, or remove paths that lead to the same operations.
 
 ## Rules for AI agents
 

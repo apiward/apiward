@@ -91,13 +91,9 @@ export class Places {
     return undefined;
   }
 
-  /** Operations that `pathsIn` left out. */
-  left = 0;
-
-  /** References that lead nowhere, patterns that can't be read, and operations that are left out. Those in examples are data. */
+  /** References that lead nowhere, and patterns that can't be read. Those in examples are data. */
   lost(): { readonly uri: string; readonly message: string }[] {
     const out = new Map<string, { uri: string; message: string }>();
-    if (this.left > 0) out.set("", { uri: this.root.uri, message: `the API is too large, so ${this.left.toLocaleString("en-US")} of its operations are left out` });
     const data = new Set(["example", "default", "enum", "const", "value", "dataValue"]);
     /** `up` is the way back, so that deep documents don't need a pointer for each value. */
     interface Step { readonly uri: string; readonly value: unknown; readonly named: boolean; readonly key?: PointerSegment; readonly up?: Step }
