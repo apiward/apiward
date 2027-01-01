@@ -132,7 +132,7 @@ h1:focus-visible { outline: none; }
 .op.first { display: block; }
 .nav-list > .all { margin: 2px 6px 6px; }
 div.all { display: flex; gap: 8px; align-items: center; margin: 10px 0; }
-div.all[hidden] { display: none; }
+div.all:not(:has(> button:not([hidden]))) { display: none; }
 .place { display: block; margin-top: 2px; font-size: 12px; font-weight: 400; overflow-wrap: anywhere; }
 .inside .section:first-child { margin-top: 10px; }
 ::highlight(apiward-found) { background: var(--mark, #ffe08a); color: #1b1d21; }

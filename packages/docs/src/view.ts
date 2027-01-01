@@ -7,7 +7,7 @@ import { parseMarkdown, safeLink, type Block, type Inline } from "./markdown.ts"
 import { PAGE, plain, slugOf, type OwnPage } from "./pages.ts";
 import { MockPanel, PARTS, type Page, type Part } from "./mock-panel.ts";
 import type { DocumentedApi, MockedApi } from "./session.ts";
-import type { DocsFound, DocsHit } from "./find.ts";
+import type { DocsHit } from "./find.ts";
 import type { DocsSource } from "./source.ts";
 import { DOCS_CSS } from "./styles.ts";
 
@@ -161,6 +161,7 @@ export class DocsView {
     });
     this.search.addEventListener("input", () => this.renderList());
     this.keys();
+    this.article.addEventListener("toggle", () => this.sayFields(), true);
     this.exportFor(page.exports ?? (Object.keys(COLLECTIONS) as CollectionKind[]));
     if (page.choices !== undefined) this.choices(page.choices.names, page.choices.chosen);
     this.which.addEventListener("change", () => {
@@ -427,7 +428,8 @@ export class DocsView {
       const from = e.target as HTMLElement;
       if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey || from.closest("input, textarea, select, [contenteditable]") !== null) return;
       e.preventDefault();
-      if (getComputedStyle(this.menu).display !== "none" && !this.frame.classList.contains("open")) this.toggle(true);
+      // Only where the list covers the page
+      if (getComputedStyle(this.menu.parentElement as HTMLElement).display !== "none" && !this.frame.classList.contains("open")) this.toggle(true);
       this.search.focus();
       this.search.select();
     });
@@ -435,7 +437,8 @@ export class DocsView {
     nav.addEventListener("keydown", (e) => {
       const from = e.target as HTMLElement;
       const inSearch = from === this.search;
-      if (!inSearch && !this.list.contains(from)) return;
+      // An input method takes the same keys to choose a word
+      if (e.isComposing || (!inSearch && !this.list.contains(from))) return;
       if (e.key === "Escape" && this.search.value !== "") {
         // The next one closes the list, where it covers the page
         e.stopPropagation();
@@ -443,14 +446,14 @@ export class DocsView {
         this.renderList();
         this.search.focus();
       } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-        const all = [...this.list.querySelectorAll<HTMLElement>(".op, summary")].filter((o) => o.offsetParent !== null);
+        const all = [...this.list.querySelectorAll<HTMLElement>(".op, summary")].filter((o) => o.tagName === "SUMMARY" || o.closest("details:not([open])") === null);
         const at = inSearch ? -1 : all.indexOf(from);
         const to = at + (e.key === "ArrowDown" ? 1 : -1);
         if (inSearch && e.key === "ArrowUp") return;
         e.preventDefault();
         if (to < 0) this.search.focus();
         else all[to]?.focus();
-      } else if (e.key === "Enter" && inSearch) this.list.querySelector<HTMLElement>(".op")?.click();
+      } else if (e.key === "Enter" && inSearch && this.search.value.trim() !== "") this.list.querySelector<HTMLElement>(".op")?.click();
     });
   }
 
@@ -526,16 +529,15 @@ export class DocsView {
     this.list.append(box);
     const text = this.search.value.trim();
     const none = () => others === 0 && box.replaceChildren(h("p", { class: "empty small" }, "Nothing has that."));
-    // One letter is everywhere
-    if (text.length < 2) return void none();
     // Not at each key of a word
     await new Promise((done) => setTimeout(done, 120));
     if (!box.isConnected) return;
-    const found = await this.source.find(this.api, text).catch((): DocsFound => ({ hits: [], more: 0, partial: false }));
+    const found = await this.source.find(this.api, text).catch((): undefined => undefined);
     if (!box.isConnected) return;
+    if (found === undefined) return box.replaceChildren(h("p", { class: "empty small" }, "The search inside operations failed. Change the text to try again."));
     if (found.hits.length === 0) none();
     else box.replaceChildren(h("h2", { class: "section" }, "Inside operations"), ...found.hits.map((hit) => this.hit(overview, hit, text)));
-    const rest = [found.more > 0 && `${found.more} more operations have it. Type more to find fewer.`, found.partial && "This API is very large, so only its first part was searched."].filter(Boolean).join(" ");
+    const rest = [found.more > 0 && `${found.more} more operations have it. Type more to find fewer.`, found.partial && "This API is too large to search all of it."].filter(Boolean).join(" ");
     if (rest !== "") box.append(h("p", { class: "empty small" }, rest));
   }
 
@@ -547,8 +549,12 @@ export class DocsView {
 
   /** Opens an operation at a place inside of it, with what is on the way there. */
   private async openAt(operation: string, steps: readonly string[], text: string): Promise<void> {
-    await this.open(operation);
+    const opening = this.open(operation);
+    // `open` has counted already, and another one can come while this waits
     const { turn } = this;
+    await opening;
+    if (turn !== this.turn) return;
+    if (this.layout === "client") this.tabs.querySelector<HTMLElement>("[data-part=docs]")?.click();
     const [first = "", ...rest] = steps;
     let at: HTMLElement | undefined = this.article;
     let left = [...steps];
@@ -572,6 +578,10 @@ export class DocsView {
       at = box === null ? undefined : await this.openBox(box);
       if (turn !== this.turn) return;
     }
+    // Its text can be inside
+    const inside = here !== undefined && here !== this.article && !hasWord(here, text) ? here.querySelector<HTMLDetailsElement>(":scope > details.more") : null;
+    if (inside !== null) await this.openBox(inside);
+    if (turn !== this.turn) return;
     if (here !== undefined && here !== this.article) here.scrollIntoView({ block: "center" });
     if (here !== undefined) highlight(here, text);
   }
@@ -704,31 +714,41 @@ export class DocsView {
 
   /** Opens everything inside of fields, level by level: schemas can lead to themselves. */
   private allFields(): HTMLElement {
+    const open = h("button", { class: "btn small", type: "button", "data-fields": "open" }, "Open all fields");
+    const close = h("button", { class: "btn small", type: "button", "data-fields": "close" }, "Close all fields");
     const said = h("span", { class: "muted small", role: "status" });
-    const button = h("button", { class: "btn small", type: "button", "data-fields": "" }, "Open all fields");
-    const closed = () => [...this.article.querySelectorAll<HTMLDetailsElement>("details.more")].filter((b) => !b.open);
-    let isOpen = false;
-    button.addEventListener("click", async () => {
-      said.textContent = "";
-      if (isOpen) for (const box of this.article.querySelectorAll<HTMLDetailsElement>("details.more")) box.open = false;
-      else {
-        const { turn } = this;
-        let left = MOST_BOXES;
-        for (let next = closed(); next.length > 0 && left > 0 && turn === this.turn; next = closed()) {
-          await Promise.all(next.slice(0, left).map((box) => this.openBox(box)));
-          left -= next.length;
-        }
+    const boxes = (which: string) => [...this.article.querySelectorAll<HTMLDetailsElement>(`details.more${which}`)];
+    const closed = () => boxes(":not([open])");
+    this.sayFields = () => {
+      const focused = open.matches(":focus") || close.matches(":focus");
+      open.hidden = closed().length === 0;
+      close.hidden = boxes("[open]").length === 0;
+      // The one with the focus can be gone now
+      if (focused && (open.hidden ? !close.matches(":focus") : close.hidden)) (open.hidden ? close : open).focus({ preventScroll: true });
+    };
+    open.addEventListener("click", async () => {
+      const { turn } = this;
+      let left = MOST_BOXES;
+      for (let next = closed(); next.length > 0 && left > 0; next = closed()) {
+        await Promise.all(next.slice(0, left).map((box) => this.openBox(box)));
         if (turn !== this.turn) return;
-        if (closed().length > 0) said.textContent = "There is more inside. Open it where you need it.";
+        left -= next.length;
       }
-      isOpen = !isOpen;
-      button.textContent = isOpen ? "Close all fields" : "Open all fields";
+      said.textContent = closed().length > 0 ? "There is more inside. Press again to open more." : "";
+      this.sayFields();
     });
-    // After the page is there: only then it is known whether there is something to open
-    queueMicrotask(() => (bar.hidden = closed().length === 0));
-    const bar = h("div", { class: "all" }, button, said);
-    return bar;
+    close.addEventListener("click", () => {
+      said.textContent = "";
+      for (const box of boxes("[open]")) box.open = false;
+      this.sayFields();
+    });
+    // What there is to open is known when the page is there
+    queueMicrotask(() => this.sayFields());
+    return h("div", { class: "all" }, open, close, said);
   }
+
+  /** Shows the buttons that can do something, after other fields came. */
+  private sayFields = (): void => {};
 
   private parameters(list: readonly DocsParameter[], at: string): HTMLElement {
     return h("div", { class: "rows" }, ...list.map((p) => this.row(p.name, p.required, { ...p.schema, ...(p.about !== undefined ? { about: p.about } : {}), ...(p.deprecated ? { deprecated: true } : {}) }, `${at}${p.name}`)));
@@ -745,6 +765,7 @@ export class DocsView {
         ...(response.headers.length > 0 ? [h("h3", {}, "Headers"), this.parameters(response.headers, "header:")] : []),
         response.media.length > 0 ? this.media(response.media) : h("p", { class: "muted small" }, "No body"),
       );
+      this.sayFields();
     };
     codes.append(...list.map((r) => {
       const b = h("button", { type: "button", "data-code": r.name }, r.name);
@@ -759,7 +780,7 @@ export class DocsView {
     const box = h("div", {});
     const show = (media: DocsMedia | undefined) => box.replaceChildren(media?.schema === undefined ? h("p", { class: "muted small" }, "The description doesn't say what is in it.") : this.whole(media.schema));
     const pick = h("select", { class: "select small", "aria-label": "Media type" }, ...list.map((m) => h("option", {}, m.type)));
-    pick.addEventListener("change", () => show(list[pick.selectedIndex]));
+    pick.addEventListener("change", () => (show(list[pick.selectedIndex]), this.sayFields()));
     show(list[0]);
     return h("div", {}, h("div", { class: "media" }, list.length > 1 ? pick : h("code", {}, list[0]?.type ?? "")), box);
   }
@@ -818,7 +839,9 @@ export class DocsView {
       const rows = h("div", { class: "rows" });
       box.append(rows);
       const found = schema.more === undefined ? schema : await this.source.schema(api, schema.more);
-      rows.replaceChildren(...(found === undefined ? [] : this.inside(found)));
+      // One of very many fields has its text only here
+      const own = found === undefined || found === schema || this.details(schema).length > 0 ? [] : this.details(found);
+      rows.replaceChildren(...(own.length > 0 ? [h("div", { class: "row" }, ...own)] : []), ...(found === undefined ? [] : this.inside(found)));
       if (rows.childElementCount === 0) rows.replaceChildren(h("div", { class: "row small muted" }, found?.type ?? "This can't be shown any more. Open the operation again."));
       return rows;
     };
@@ -827,6 +850,8 @@ export class DocsView {
     return box;
   }
 }
+
+const hasWord = (place: HTMLElement, text: string) => text.toLowerCase().split(/\s+/).some((w) => w !== "" && place.textContent.toLowerCase().includes(w));
 
 /** "Open all fields" stops there. */
 const MOST_BOXES = 200;

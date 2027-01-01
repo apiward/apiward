@@ -58,7 +58,7 @@ const FIND = (() => {
   return {
     openapi: "3.1.0",
     info: { title: "Find", version: "1" },
-    paths: { "/a": { get: { tags: ["one"], responses: { 200: json({ type: "string" }), 404: json(schema) } } }, "/b": { get: { tags: ["two"], summary: "Second", responses: { 200: json({ $ref: "#/components/schemas/Tree" }), 400: { description: "No treasure here" } } } } },
+    paths: { "/a": { get: { tags: ["one"], responses: { 200: json({ type: "string" }), 404: json(schema) } } }, "/b": { get: { tags: ["two"], summary: "Second", responses: { 200: json({ $ref: "#/components/schemas/Tree" }), 400: { description: "No treasure here" } } } }, "/many": { get: { tags: ["two"], responses: { 200: json({ type: "object", properties: Object.fromEntries(Array.from({ length: 400 }, (_, i) => [`f${i}`, { type: "string", description: i === 390 ? "A rare pearl" : "x" }])) }) } } } },
     components: { schemas: { Tree: tree } },
   };
 })();
@@ -158,19 +158,55 @@ try {
   const place = await evaluate<{ text: string; isOn: boolean; code: string }>(`(() => { const r = [...CSS.highlights.get('apiward-found')][0]; const box = r.getBoundingClientRect(); return { text: r.toString(), isOn: box.height > 0 && box.top >= 0 && box.bottom <= innerHeight, code: ${root}.querySelector('.responses > .codes [aria-pressed=true]').textContent }; })()`);
   expect(place.text === "treasure" && place.isOn && place.code === "404", "opens the place, with everything on the way", place);
   await evaluate(`${root}.querySelector('input[type=search]').focus()`);
+  expect(!(await evaluate<boolean>(`${root}.querySelector('.docs').classList.contains('open')`)), "/ doesn't open the list of small pages in a wide one");
   await press("Escape");
+  const now = () => evaluate<string>(`document.querySelector('apiward-docs').operation ?? "overview"`);
+  const opened1 = await now();
+  await press("Enter", "Enter", "\r");
+  expect(opened1 === "GET /a" && (await now()) === "GET /a", "Enter without a search leaves the page", [opened1, await now()]);
   expect(await evaluate<boolean>(`${root}.querySelector('input[type=search]').value === '' && ${root}.querySelectorAll('.nav-list > details').length === 2`), "Escape clears the search");
   const groups = () => evaluate<string>(`[${root}.querySelectorAll('.nav-list > details[open]').length, ${root}.querySelector('[data-groups]').textContent].join()`);
   const before = await groups();
   await evaluate(`${root}.querySelector('[data-groups]').click()`);
   const after = await groups();
   expect(before === "2,Close all groups" && after === "0,Open all groups", "opens and closes all groups", [before, after]);
-  await evaluate("document.querySelector('apiward-docs').operation = 'GET /b'");
+  await evaluate(`${root}.querySelector('.nav-list > details:first-of-type summary').focus()`);
+  await press("ArrowDown");
+  expect(await evaluate<boolean>(`${root}.activeElement === ${root}.querySelectorAll('.nav-list > details > summary')[1]`), "the arrows skip what is in closed groups");
+  const search = (text: string) => evaluate(`(() => { const s = ${root}.querySelector('input[type=search]'); s.value = ${JSON.stringify(text)}; s.dispatchEvent(new Event('input')); })()`);
+  await search("4");
+  await waitFor(`${root}.querySelector('.inside .place') !== null`, "what one letter finds");
+  // In the layout of a client, what was found is on a part that isn't shown at first
+  await evaluate(`${root}.querySelector('[data-layout=client]').click()`);
+  await search("treasure");
+  await waitFor(`${root}.querySelectorAll('.inside .op').length === 2`, "the results again");
+  await evaluate(`CSS.highlights.clear(), ${root}.querySelector('.inside .op').click()`);
+  await waitFor(`CSS.highlights.get('apiward-found')?.size === 1`, "the place in the layout of a client");
+  expect(await evaluate<boolean>(`[...CSS.highlights.get('apiward-found')][0].getBoundingClientRect().height > 0`), "shows the place in the layout of a client too");
+  await evaluate(`${root}.querySelector('[data-layout=docs]').click()`);
+  await search("pearl");
+  await waitFor(`${root}.querySelector('.inside .place')?.textContent === '200 · f390'`, "one of very many fields");
+  await evaluate(`CSS.highlights.clear(), ${root}.querySelector('.inside .op').click()`);
+  await waitFor(`CSS.highlights.get('apiward-found')?.size === 1`, "its text");
+  await search("treasure");
+  await waitFor(`${root}.querySelectorAll('.inside .op').length === 2`, "the results once more");
+  await evaluate("document.querySelector('apiward-docs').operation = 'GET /a'");
+  await waitFor(`${heading} === '/a'`, "the first operation");
+  const shownFields = () => evaluate<string>(`[...${root}.querySelectorAll('[data-fields]')].filter((b) => b.offsetParent !== null).map((b) => b.dataset.fields).join()`);
+  const answer = (code: string) => evaluate(`${root}.querySelector('.responses [data-code="${code}"]').click()`);
+  await answer("200");
+  const plain = await shownFields();
+  await answer("404");
+  expect(plain === "" && (await shownFields()) === "open", "offers to open fields where there are some", [plain, await shownFields()]);
+  // The second of two that are opened at once stays
+  await evaluate(`CSS.highlights.clear(), ${root}.querySelector('.inside .op').click(), document.querySelector('apiward-docs').operation = 'GET /b'`);
   await waitFor(`${heading} === 'Second'`, "the second operation");
-  await evaluate(`${root}.querySelector('[data-fields]').click()`);
-  await waitFor(`${root}.querySelector('[data-fields]').textContent === 'Close all fields'`, "all fields");
+  await new Promise((r) => setTimeout(r, 200));
+  expect(await evaluate<boolean>(`!CSS.highlights.has('apiward-found') && ${heading} === 'Second'`), "what was opened last stays as it is");
+  await evaluate(`${root}.querySelector('[data-fields=open]').click()`);
+  await waitFor(`${root}.querySelector('.all [role=status]').textContent !== ''`, "all fields");
   const opened = await evaluate<number>(`${root}.querySelectorAll('details.more[open]').length`);
-  await evaluate(`${root}.querySelector('[data-fields]').click()`);
+  await evaluate(`${root}.querySelector('[data-fields=close]').click()`);
   expect(opened >= 200 && opened < 500 && (await evaluate<number>(`${root}.querySelectorAll('details.more[open]').length`)) === 0, "opens all fields up to a limit, and closes them", opened);
   expect(ours().length === 0, "no errors while searching", ours());
 
