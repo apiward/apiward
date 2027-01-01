@@ -19,8 +19,8 @@ It needs nothing else: Apiward is inside it and runs on VS Code's own Node.js. O
 | Folder with `.apiward.yaml` | The project's rules, baselines and waivers, on every file its APIs use. Mistakes in the configuration are shown in it |
 | Any other OpenAPI file | The specification's rules and `apiward:recommended` |
 | Breaking changes | Compared with the main branch, where you make them |
-| `$ref` | Go to Definition, also into other files. Hover to see the definition. The same for `$dynamicRef`, `operationRef` and what a `discriminator` names |
-| A schema, or anything else that is referred to | Find All References, in every API of the project that uses the file |
+| `$ref` | Go to Definition, also into other files. Hover to see the definition. The same for `$dynamicRef`, for what a `discriminator` or a security requirement names, and for an `operationRef` into a file that the API loads |
+| A schema, or anything else that is referred to | Find All References, in all files of every API of the project that uses the file |
 | Quick fixes | For the problems below, on the light bulb (<kbd>⌘.</kbd> or <kbd>Ctrl+.</kbd>) |
 | Rule names in `.apiward.yaml` | Hover to see what a rule checks, why, and how to fix it |
 

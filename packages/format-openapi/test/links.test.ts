@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { encodePointer, MemoryHost, positionAt } from "@apiward/engine";
-import { definitionAt, linkAt, linksOf, nameOf, openapiPack, usesOf } from "../src/index.ts";
+import { definitionAt, linkAt, linksOf, nameOf, openapiPack, pointerOf, usesOf } from "../src/index.ts";
 
 const MAIN = `openapi: 3.1.0
 info: { title: A, version: "1" }
+security: [{ key: [] }]
 paths:
   /pets:
     get:
@@ -21,6 +22,8 @@ paths:
       requestBody: { $ref: "shared.yaml#/Body" }
       responses: {}
 components:
+  securitySchemes:
+    key: { type: apiKey, in: header, name: K }
   schemas:
     Pet:
       oneOf: [{ $ref: "#/components/schemas/Cat" }]
@@ -40,6 +43,7 @@ const SHARED = `Body:
   content:
     application/json:
       schema: { $ref: "main.yaml#/components/schemas/Cat" }
+Unused: { $ref: "#/Body" }
 `;
 const graph = await openapiPack.assemble("mem:///main.yaml", new MemoryHost({ "mem:///main.yaml": MAIN, "mem:///shared.yaml": SHARED }));
 const links = linksOf(graph, "3.1.0");
@@ -65,7 +69,7 @@ describe("references for editors", () => {
   it("are found from the definition, and from another reference to it", () => {
     const uses = (needle: string) => {
       const target = definitionAt(links, "mem:///main.yaml", offset(MAIN, needle));
-      return target && usesOf(links, target).map((l) => `${l.doc.uri.slice(7)}#${encodePointer(l.pointer)}`).sort();
+      return target && usesOf(links, target).map((l) => `${l.doc.uri.slice(7)}#${encodePointer(pointerOf(l))}`).sort();
     };
     const cat = ["main.yaml#/components/schemas/Cat/properties/friend/$dynamicRef", "main.yaml#/components/schemas/Pet/discriminator/mapping/cat", "main.yaml#/components/schemas/Pet/oneOf/0/$ref", "shared.yaml#/Body/content/application~1json/schema/$ref"];
     assert.deepEqual(uses("    Cat:\n".trimStart()), cat);
@@ -73,5 +77,15 @@ describe("references for editors", () => {
     assert.deepEqual(uses("#/components/schemas/Cat"), cat, "from a reference");
     assert.deepEqual(uses("Pet:\n"), ["main.yaml#/paths/~1pets/get/responses/200/content/application~1json/schema/$ref"], "what an example has is data");
     assert.equal(uses("title: A"), undefined);
+    assert.deepEqual(uses("key: { type"), ["main.yaml#/security/0/key"], "a security scheme");
+    const body = definitionAt(links, "mem:///shared.yaml", 1)!;
+    assert.deepEqual(usesOf(links, body).map((l) => encodePointer(pointerOf(l))).sort(), ["/Unused/$ref", "/paths/~1pets/post/requestBody/$ref"], "also in what nothing uses");
+  });
+
+  it("are all that a $dynamicRef can lead to", async () => {
+    const schemas = { Page: { $defs: { item: { $dynamicAnchor: "item" } }, items: { $dynamicRef: "#item" } }, Pets: { $ref: "#/components/schemas/Page", $defs: { own: { $dynamicAnchor: "item", type: "object" } } } };
+    const text = JSON.stringify({ openapi: "3.1.0", info: { title: "A", version: "1" }, paths: {}, components: { schemas } });
+    const api = linksOf(await openapiPack.assemble("mem:///a.json", new MemoryHost({ "mem:///a.json": text })), "3.1.0");
+    for (const name of ['"item":{', '"own":{']) assert.deepEqual(usesOf(api, definitionAt(api, "mem:///a.json", text.indexOf(name) + 2)!).map((l) => encodePointer(pointerOf(l))), ["/components/schemas/Page/items/$dynamicRef"], name);
   });
 });

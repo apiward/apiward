@@ -473,7 +473,7 @@ export class Server {
     return { uri: this.clientUri(target.doc.uri), range: rangeOf(positionAt(target.doc, range.start), positionAt(target.doc, range.end)) };
   }
 
-  private async refTarget(clientUri: string, position: LspPosition): Promise<{ ref: string; node: Node; doc: Document; target: Target } | undefined> {
+  private async refTarget(clientUri: string, position: LspPosition): Promise<Followed | undefined> {
     const doc = this.parsed(clientUri);
     const found = doc === undefined ? undefined : refAt(doc.root, offsetAt(doc.text, position));
     if (doc === undefined) return undefined;
@@ -484,14 +484,11 @@ export class Server {
   }
 
   /** The other kinds of references. Editors ask at each place under the pointer, so first whether there can be one. */
-  private async linkTarget(doc: Document, offset: number): Promise<{ ref: string; node: Node; doc: Document; target: Target } | undefined> {
+  private async linkTarget(doc: Document, offset: number): Promise<Followed | undefined> {
     const keys = keysAt(doc.root, offset);
-    if (!/^(\$dynamicRef|operationRef|defaultMapping)$/.test(keys.at(-1) ?? "") && keys.at(-2) !== "mapping") return undefined;
-    for (const links of await this.linksWith(doc.uri)) {
-      const link = linkAt(links, doc.uri, offset);
-      if (link?.to !== undefined) return { ref: link.ref, node: link.node, doc, target: link.to };
-    }
-    return undefined;
+    if (!/^(\$dynamicRef|operationRef|defaultMapping)$/.test(keys.at(-1) ?? "") && !/^(mapping|security)$/.test(keys.at(-2) ?? "")) return undefined;
+    const link = linkAt((await this.linksWith(doc)).filter((l) => l.to !== undefined), doc.uri, offset);
+    return link?.to === undefined ? undefined : { ref: link.ref, node: { range: link.text }, doc, target: link.to };
   }
 
   private async references(clientUri: string, position: LspPosition, withDefinition: boolean): Promise<unknown> {
@@ -501,17 +498,16 @@ export class Server {
     // APIs can share files, and each of them has its own uses
     const found = new Map<string, { readonly doc: Document; readonly start: number; readonly end: number }>();
     const add = (at: Document, { start, end }: { readonly start: number; readonly end: number }) => void found.set(`${at.uri} ${start}`, { doc: at, start, end });
-    for (const links of await this.linksWith(doc.uri)) {
-      const target = definitionAt(links, doc.uri, offset);
-      if (target === undefined) continue;
-      if (withDefinition) add(target.doc, nameOf(target));
-      for (const link of usesOf(links, target)) add(link.doc, link.node.range);
-    }
+    const links = await this.linksWith(doc);
+    const target = definitionAt(links, doc.uri, offset);
+    if (target === undefined) return [];
+    if (withDefinition) add(target.doc, nameOf(target));
+    for (const link of usesOf(links, target)) add(link.doc, link.text);
     return [...found.values()].map(({ doc: at, start, end }) => ({ uri: this.clientUri(at.uri), range: rangeOf(positionAt(at, start), positionAt(at, end)) }));
   }
 
-  /** The references of each API that reads this file. Without a project, the file is the API. */
-  private async linksWith(uri: string): Promise<Link[][]> {
+  /** The references of each API that reads this file. Without a project, the file is the API. None if it was edited while this was going on. */
+  private async linksWith({ uri, text }: Document): Promise<Link[]> {
     const unit = this.unitOf(uri);
     // The check finds out which API reads which file
     while (!this.stopped && unit !== undefined && (this.running || this.dirty.has(unit.key))) await new Promise((resolve) => setTimeout(resolve, 20));
@@ -522,7 +518,7 @@ export class Server {
       const graph = await openapiPack.assemble(entry, this.host(new Set())).catch(() => undefined);
       if (graph !== undefined) all.push(linksOf(graph, openapiPack.version(graph)));
     }
-    return all;
+    return this.open.get(uri)?.text === text ? all.flat() : [];
   }
 
   private parsed(clientUri: string): Document | undefined {
@@ -636,6 +632,14 @@ export class Server {
     }
     return actions;
   }
+}
+
+interface Followed {
+  readonly ref: string;
+  /** Its text. */
+  readonly node: { readonly range: { readonly start: number; readonly end: number } };
+  readonly doc: Document;
+  readonly target: Target;
 }
 
 interface LspPosition { readonly line: number; readonly character: number }
