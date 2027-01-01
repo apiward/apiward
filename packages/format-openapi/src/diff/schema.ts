@@ -311,7 +311,6 @@ interface State {
   /** Hundreds of schemas can have the same parts. */
   readonly links: WeakMap<Node, Links>;
   readonly nullParts: WeakMap<Node, NullParts>;
-  readonly targets: WeakMap<Node, ReadonlyMap<string, Located | undefined> | null>;
   readonly lost: WeakMap<Node, NonNullable<View["lost"]> | null>;
   spareParts: number;
   /** The version it is compared with. */
@@ -323,7 +322,7 @@ const states = new WeakMap<ApiGraph, State>();
 
 function stateOf(graph: ApiGraph): State {
   let state = states.get(graph);
-  if (state === undefined) states.set(graph, (state = { views: new WeakMap(), links: new WeakMap(), nullParts: new WeakMap(), lost: new WeakMap(), targets: new WeakMap(), nullable: new WeakMap(), spareParts: SPARE_LAYERS, dynamic: false }));
+  if (state === undefined) states.set(graph, (state = { views: new WeakMap(), links: new WeakMap(), nullParts: new WeakMap(), lost: new WeakMap(), nullable: new WeakMap(), spareParts: SPARE_LAYERS, dynamic: false }));
   return state;
 }
 
@@ -976,7 +975,8 @@ export class SchemaDiffer {
   }
 
   private readonly alike = new PairMemo<boolean>();
-  private spareAlike = 1_000_000;
+  /** Nodes to read for it. Without it, comparing takes longer or is refused. */
+  private spareAlike = 2_000_000;
   /** How many calls of `hasChanges` are waiting for the answer of another one. */
   private asked = 0;
 
@@ -996,9 +996,9 @@ export class SchemaDiffer {
       const [b, a] = next;
       const known = this.alike.get(b.node, a.node);
       if (known === true || !seen.enter(b.node, a.node, "")) continue;
-      if (known === false || --this.spareAlike < 0) return differs();
-      const [from, to] = [targetsOf(this.before, b), targetsOf(this.after, a)];
-      if (from === undefined || to === undefined || digest(b.node) !== digest(a.node)) return differs();
+      if (known === false || digest(b.node) !== digest(a.node)) return differs();
+      const [from, to] = [this.targetsOf(this.before, b), this.targetsOf(this.after, a)];
+      if (from === undefined || to === undefined) return differs();
       for (const [ref, x] of from) {
         const y = to.get(ref);
         if ((x === undefined) !== (y === undefined)) return differs();
@@ -1008,6 +1008,25 @@ export class SchemaDiffer {
     }
     for (const [b, a] of passed) this.alike.set(b, a, "", true);
     return true;
+  }
+
+  /** What the references in a schema lead to, by their text. Undefined if that isn't all that counts, or takes too long. */
+  private targetsOf(graph: ApiGraph, start: Located): ReadonlyMap<string, Located | undefined> | undefined {
+    if (combined.has(start.node)) return undefined;
+    const out = new Map<string, Located | undefined>();
+    const left: Node[] = [start.node];
+    for (let node = left.pop(); node !== undefined; node = left.pop()) {
+      if (--this.spareAlike < 0) return undefined;
+      if (node.kind === "array") for (const item of node.items) left.push(item);
+      if (node.kind !== "object") continue;
+      const ref = refOf(node);
+      if (ref !== undefined && !out.has(ref)) out.set(ref, graph.resolve(start.doc, ref, node));
+      for (const e of node.entries) {
+        if (MEANS_MORE.has(e.key)) return undefined;
+        left.push(e.value);
+      }
+    }
+    return out;
   }
 
   /** True if anything below this pair changed. */
@@ -1834,31 +1853,6 @@ export class SchemaDiffer {
 
 /** With one of these, the same text can mean something else. */
 const MEANS_MORE: ReadonlySet<string> = new Set(["$dynamicRef", "$id", "id", "discriminator"]);
-
-/** What the references in a schema lead to, by their text. Undefined if that isn't all that counts. */
-function targetsOf(graph: ApiGraph, start: Located): ReadonlyMap<string, Located | undefined> | undefined {
-  const { targets } = stateOf(graph);
-  let known = targets.get(start.node);
-  if (known === undefined) targets.set(start.node, (known = findTargets(graph, start) ?? null));
-  return known ?? undefined;
-}
-
-function findTargets(graph: ApiGraph, start: Located): ReadonlyMap<string, Located | undefined> | undefined {
-  if (combined.has(start.node)) return undefined;
-  const out = new Map<string, Located | undefined>();
-  const left: Node[] = [start.node];
-  for (let node = left.pop(); node !== undefined; node = left.pop()) {
-    if (node.kind === "array") for (const item of node.items) left.push(item);
-    if (node.kind !== "object") continue;
-    const ref = refOf(node);
-    if (ref !== undefined && !out.has(ref)) out.set(ref, graph.resolve(start.doc, ref, node));
-    for (const e of node.entries) {
-      if (MEANS_MORE.has(e.key)) return undefined;
-      left.push(e.value);
-    }
-  }
-  return out;
-}
 
 const digests = new WeakMap<Node, string>();
 
