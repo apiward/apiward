@@ -282,6 +282,7 @@ async function runCheck() {
   renderTree();
   renderGutter();
   el.toDocs.hidden = el.refUses.hidden = !hasDocs();
+  showCursor();
   docsOld = true;
   showDocs();
   const total = Object.keys(state.files).length;
@@ -550,7 +551,10 @@ function renderEditor(line?: number) {
   el.text.placeholder = path === undefined ? "Paste an OpenAPI document or GraphQL schema here, or drop files on the left" : "";
   renderGutter();
   if (line !== undefined) jumpTo(line);
-  else el.text.scrollTop = 0;
+  else {
+    el.text.scrollTop = 0;
+    showCursor();
+  }
 }
 
 function lineCount(text: string): number {
@@ -628,6 +632,7 @@ function jumpTo(line: number, column = 1) {
   el.text.scrollTop = Math.max(0, (line - 1) * LINE - el.text.clientHeight / 3);
   el.text.focus({ preventScroll: true });
   el.text.setSelectionRange(offset, offset);
+  showCursor();
   paintGutter();
   paintHighlight();
 }
@@ -1074,16 +1079,17 @@ function lineAbove(before: string): string {
   const all = before.slice(-5000).split("\n");
   const depth = (line: string) => /^[\s-]*/.exec(line)?.[0].length ?? 0;
   const own = depth(all.pop() ?? "");
-  return all.findLast((line) => line.trim() !== "" && depth(line) < own) ?? "";
+  // Not one that has only a bracket
+  return all.findLast((line) => /\w/.test(line) && depth(line) < own) ?? "";
 }
-const showCursor = () => {
+function showCursor() {
   const before = el.text.value.slice(0, el.text.selectionStart);
   const line = lineCount(before);
   el.cursor.textContent = `Ln ${line}, Col ${before.length - before.lastIndexOf("\n")}`;
   // Whether it leads somewhere is found out when somebody goes there. A line can be a whole file
   const around = el.text.value.slice(Math.max(before.lastIndexOf("\n") + 1, before.length - 300), before.length + 300).split("\n", 1)[0] ?? "";
   el.refGo.hidden = el.refUses.hidden || !(/\$ref|\$dynamicRef|operationRef|mapping|security|["' ]#\//i.test(around) || /^\s*["']?(mapping|security)["']?\s*:/.test(lineAbove(before)));
-};
+}
 el.text.addEventListener("keyup", showCursor);
 el.text.addEventListener("click", showCursor);
 el.text.addEventListener("keydown", (e) => {
@@ -1130,7 +1136,6 @@ function goTo(to: Place) {
   if (state.files[to.path] === undefined) return toast(`${display(to.path)} isn't loaded`);
   if (state.selected !== to.path) select(to.path, to.line);
   jumpTo(to.line, to.column);
-  showCursor();
 }
 function step(from: Place, to: Place) {
   steps.push(from);
@@ -1152,10 +1157,11 @@ function moveSteps(path: string, before: string, after: string) {
   steps = steps.map((s) => {
     if (s.path !== path || s.line <= same) return s;
     if (s.line > old.length - last) return { ...s, line: s.line + now.length - old.length };
-    // Between two changes: the nearest line that is the same
+    // In what changed: the line itself, or one of several that were changed together
+    if (old.length === now.length) return s;
     const text = old[s.line - 1];
-    for (let far = 0; far < now.length; far++) for (const i of [s.line - 1 - far, s.line - 1 + far]) if (now[i] === text) return { ...s, line: i + 1 };
-    return { ...s, line: Math.min(s.line, now.length) };
+    const found = now.slice(same, now.length - last).indexOf(text ?? "");
+    return { ...s, line: found === -1 ? Math.min(s.line, now.length) : same + found + 1 };
   });
 }
 function forgetSteps() {
