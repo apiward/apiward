@@ -388,6 +388,52 @@ test("hover: what a $ref points to, and what a rule is", async () => {
   await e.stop();
 });
 
+test("hover: what a name means in the data dictionary", async () => {
+  const spec = `openapi: 3.1.0
+info: { title: Shop, version: "1" }
+paths:
+  /orders:
+    get:
+      parameters:
+        - { name: customerID, in: query, schema: { type: string } }
+        - { name: x-tenant, in: header, schema: { type: string } }
+      responses: { "200": { description: OK } }
+components:
+  schemas:
+    Order:
+      type: object
+      properties:
+        custId: { type: string }
+        other: { type: string }
+        unclear: { type: string }
+      example: { properties: { orderID: 1 } }
+`;
+  const dictionary = `in: [property, parameter, header]
+terms:
+  customerID: { means: "The customer in the *CRM*", schema: { type: string, format: uuid }, insteadOf: [custId] }
+  X-Tenant: { in: [header], means: Whose data it is }
+  orderID: { means: The number on the invoice }
+  unclear: {}
+`;
+  const dir = folder({ ".apiward.yaml": `${CONFIG}dictionary: { file: dictionary.yaml }\n`, "openapi.yaml": spec, "dictionary.yaml": dictionary });
+  const e = new Editor();
+  await e.start();
+  const uri = url(dir, "openapi.yaml");
+  e.open(uri, spec);
+  const hover = async (needle: string) => {
+    const line = spec.split("\n").findIndex((l) => l.includes(needle));
+    return (await e.request("textDocument/hover", { textDocument: { uri }, position: { line, character: spec.split("\n")[line]!.indexOf(needle) + 2 } }))?.contents.value;
+  };
+  assert.equal(await hover("customerID, in"), "**customerID** in dictionary.yaml · string (uuid)\n\nThe customer in the \\*CRM\\*");
+  assert.match(await hover("custId"), /^custId is called \*\*customerID\*\* in dictionary\.yaml/);
+  assert.equal(await hover("x-tenant"), "**X-Tenant** in dictionary.yaml\n\nWhose data it is", "the case of a header doesn't matter");
+  assert.equal(await hover("unclear"), "**unclear** in dictionary.yaml");
+  for (const nothing of ["other", "orderID", "Order:", "title"]) assert.equal(await hover(nothing), undefined, nothing);
+  e.open(url(dir, "dictionary.yaml"), dictionary.replace("Whose data it is", "The area of a customer"));
+  assert.match(await hover("x-tenant"), /The area of a customer$/, "as the dictionary is in the editor now");
+  await e.stop();
+});
+
 // ---------------------------------------------------------------------------
 // Breaking changes
 

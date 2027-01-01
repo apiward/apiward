@@ -63,9 +63,9 @@ export function loadDictionary(text: string, uri: string): { readonly dictionary
   }
 
   const terms = new Map<string, Term>();
-  for (const [name, { schema, insteadOf = [], extended = "off", in: list }] of Object.entries(raw.terms ?? {})) {
+  for (const [name, { means, schema, insteadOf = [], extended = "off", in: list }] of Object.entries(raw.terms ?? {})) {
     const types = schema === undefined ? undefined : [schema.type].flat().map((type) => (type === "string" && schema.format !== undefined ? `string (${schema.format})` : type));
-    terms.set(name, { name, ...placesIn(list, ["terms", name]), ...(types !== undefined ? { types } : {}), insteadOf, extended });
+    terms.set(name, { name, ...(means !== undefined ? { means } : {}), ...placesIn(list, ["terms", name]), ...(types !== undefined ? { types } : {}), insteadOf, extended });
   }
   // Each name can only mean one thing in each place, and the case of a header doesn't matter
   const taken = new Map<string, { readonly term: Term; readonly name: string }>();

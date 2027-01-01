@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { encodePointer, MemoryHost, positionAt } from "@apiward/engine";
-import { definitionAt, linkAt, linksOf, nameOf, openapiPack, pointerOf, usesOf } from "../src/index.ts";
+import { at, encodePointer, get, getEntry, MemoryHost, positionAt, type Node } from "@apiward/engine";
+import { definitionAt, linkAt, linksOf, namedAt, nameOf, openapiPack, pointerOf, usesOf } from "../src/index.ts";
 
 const MAIN = `openapi: 3.1.0
 info: { title: A, version: "1" }
@@ -126,4 +126,75 @@ Parts:
     const api = linksOf(await openapiPack.assemble("mem:///a.json", new MemoryHost({ "mem:///a.json": text })), "3.1.0");
     for (const name of ['"item":{', '"own":{']) assert.deepEqual(usesOf(api, definitionAt(api, "mem:///a.json", text.indexOf(name) + 2)!).map((l) => encodePointer(pointerOf(l))), ["/components/schemas/Page/items/$dynamicRef"], name);
   });
+});
+
+describe("the name at a place", () => {
+  const read = async (text: string) => {
+    const graph = await openapiPack.assemble("mem:///a.yaml", new MemoryHost({ "mem:///a.yaml": text }));
+    return { graph, root: graph.entry?.root as Node, names: openapiPack.names?.(graph, openapiPack.version(graph) ?? "").names ?? [] };
+  };
+  const THREE = `openapi: 3.1.0
+info: { title: A, version: "1" }
+paths:
+  /a/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    get:
+      parameters:
+        - $ref: "#/components/parameters/page"
+        - { in: header, name: X-Tenant, schema: { type: string } }
+        - { in: cookie, name: session, schema: { type: string } }
+      responses:
+        "200":
+          description: OK
+          headers: { X-Rate: { schema: { type: integer } } }
+          content: { application/json: { schema: { type: array, items: { properties: { inside: { type: object, properties: { deep: {} } } } } } } }
+components:
+  parameters:
+    page: { name: pageSize, in: query, schema: { type: integer } }
+  headers:
+    Shared: { schema: { type: string } }
+  securitySchemes:
+    key: { type: apiKey, in: header, name: X-Key }
+  schemas:
+    properties:
+      properties:
+        properties: { type: object, properties: { name: { type: string }, example: { type: string }, in: { type: string } } }
+        headers: { type: object }
+      example: { properties: { wrong: 1 } }
+      x-more: { properties: { wrong: 1 } }
+`;
+  const TWO = `swagger: "2.0"
+info: { title: A, version: "1" }
+paths:
+  /a:
+    post:
+      parameters:
+        - { name: file, in: formData, type: file }
+        - { name: body, in: body, schema: { $ref: "#/definitions/A" } }
+      responses: { 200: { description: OK, headers: { X-Rate: { type: integer } } } }
+definitions:
+  A: { type: object, properties: { a: { type: string } } }
+securityDefinitions:
+  key: { type: apiKey, in: query, name: token }
+`;
+
+  for (const [version, text] of [["3.1", THREE], ["2.0", TWO]] as const) {
+    it(`is the same as the check has, and there are no others (${version})`, async () => {
+      const { root, names } = await read(text);
+      const wanted = names.flatMap((n) => Array.from({ length: n.count }, (_, i) => {
+        const { path } = n.place(i);
+        const node = at(root, path);
+        const range = typeof path.at(-1) === "number" || get(node, "in") !== undefined && get(node, "name") !== undefined ? get(node, "name")?.range : getEntry(at(root, path.slice(0, -1)), String(path.at(-1)))?.keyRange;
+        return `${range?.start} ${n.in} ${n.name}`;
+      })).sort();
+      const found = new Set<string>();
+      for (let i = 0; i <= text.length; i++) {
+        const named = namedAt(root, i);
+        if (named !== undefined) found.add(`${named.range.start} ${named.in} ${named.name}`);
+      }
+      assert.ok(wanted.length > 2);
+      assert.deepEqual([...found].sort(), wanted);
+    });
+  }
 });

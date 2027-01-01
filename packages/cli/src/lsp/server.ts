@@ -1,8 +1,8 @@
 import { basename, dirname } from "node:path";
 import type { Readable, Writable } from "node:stream";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { guide, at, check, decodePointer, describeExpired, describeUses, editFor, fixesFor, getEntry, HostError, isString, positionAt, type ApiConfig, type ApiGraph, type ApiSpec, type Change, type CheckOptions, type Document, type FormatPack, type Host, type Issue, type Node, type Place, type Position, type ProjectConfig, type RuleMeta, type Target } from "@apiward/engine";
-import { definitionAt, linkAt, linksOf, nameOf, offsetAt, openapiPack, pathAt, refAt, usesOf, type Link } from "@apiward/format-openapi";
+import { guide, at, check, decodePointer, describeExpired, describeUses, editFor, fixesFor, getEntry, HostError, isString, loadDictionary, positionAt, termFor, type ApiConfig, type ApiGraph, type ApiSpec, type Change, type CheckOptions, type Dictionary, type Document, type FormatPack, type Host, type Issue, type Node, type Place, type Position, type ProjectConfig, type RuleMeta, type Target } from "@apiward/engine";
+import { definitionAt, linkAt, linksOf, namedAt, nameOf, offsetAt, openapiPack, pathAt, refAt, usesOf, type Link } from "@apiward/format-openapi";
 import { ConfigProblem, findConfig, readConfig, type ProjectRun } from "../project.ts";
 import { builtInRules, host as disk, notesOf, packs, prepare, today, VERSION, withProjectRules, type View } from "../runner.ts";
 import { sandboxUnsupported } from "../sandbox/index.ts";
@@ -510,13 +510,8 @@ export class Server {
 
   /** The references of each API that reads this file. Without a project, the file is the API. None if it was edited while this was going on, and undefined if the project's configuration can't be used. */
   private async linksWith({ uri, text }: Document): Promise<Link[] | undefined> {
-    let unit = this.unitOf(uri);
     // The check finds out which API reads which file
-    while (!this.stopped && unit !== undefined && (this.running || this.dirty.has(unit.key))) {
-      await new Promise((resolve) => setTimeout(resolve, 20));
-      // With a changed configuration it is another one
-      unit = this.unitOf(uri);
-    }
+    const unit = await this.checkedUnit(uri);
     if (unit?.configPath !== undefined && unit.views === undefined) return undefined;
     const entries = new Set<string>();
     for (const { run } of unit?.views ?? []) for (const { id, entry } of run.apis) if (entry !== undefined && unit?.apis.get(id)?.reads.has(uri) === true) entries.add(entry);
@@ -526,6 +521,17 @@ export class Server {
       if (graph !== undefined) all.push(linksOf(graph, openapiPack.version(graph)));
     }
     return this.open.get(uri)?.text === text ? all.flat() : [];
+  }
+
+  /** With its configuration, once the running check is done. */
+  private async checkedUnit(uri: string): Promise<Unit | undefined> {
+    let unit = this.unitOf(uri);
+    while (!this.stopped && unit !== undefined && (this.running || this.dirty.has(unit.key))) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      // With a changed configuration it is another one
+      unit = this.unitOf(uri);
+    }
+    return unit;
   }
 
   private parsed(clientUri: string): Document | undefined {
@@ -539,7 +545,7 @@ export class Server {
   }
 
   // -------------------------------------------------------------------------
-  // Hover: what a $ref points to, and what a rule named in the project's files means
+  // Hover: what a $ref points to, what a name means in the data dictionary, and what a rule named in the project's files means
 
   private async hover(clientUri: string, position: LspPosition): Promise<unknown> {
     const path = normalize(clientUri);
@@ -551,12 +557,38 @@ export class Server {
       return { contents: { kind: "markdown", value: describeRule(rule) }, range: rangeOf(positionAt(doc, word.range.start), positionAt(doc, word.range.end)) };
     }
     const found = await this.refTarget(clientUri, position);
-    if (found === undefined) return null;
+    if (found === undefined) return this.meaning(clientUri, position);
     const { doc, node, ref, target } = found;
     const file = target.doc.uri === doc.uri ? "" : ` in ${basename(fileURLToPath(target.doc.uri))}`;
     const value = `**${escapeMarkdown(pointerOf(ref).at(-1) ?? basename(ref))}**${escapeMarkdown(file)}\n\n${snippet(target)}`;
     return { contents: { kind: "markdown", value }, range: rangeOf(positionAt(doc, node.range.start), positionAt(doc, node.range.end)) };
   }
+
+  private async meaning(clientUri: string, position: LspPosition): Promise<unknown> {
+    const doc = this.parsed(clientUri);
+    const named = doc && namedAt(doc.root, offsetAt(doc.text, position));
+    if (doc === undefined || named === undefined) return null;
+    const uri = (await this.checkedUnit(doc.uri))?.config?.dictionary;
+    const dictionary = uri === undefined ? undefined : await this.dictionaryIn(uri);
+    const term = dictionary && termFor(dictionary, named.name, named.in);
+    if (uri === undefined || term === undefined) return null;
+    const isOther = term.name !== named.name && !(named.in === "header" && term.name.toLowerCase() === named.name.toLowerCase());
+    const title = isOther ? `${escapeMarkdown(named.name)} is called **${escapeMarkdown(term.name)}**` : `**${escapeMarkdown(term.name)}**`;
+    const value = [`${title} in ${escapeMarkdown(basename(fileURLToPath(uri)))}${term.types !== undefined ? ` · ${escapeMarkdown(term.types.join(" or "))}` : ""}`, ...(term.means !== undefined && term.means.trim() !== "" ? [escapeMarkdown(term.means.trim())] : [])].join("\n\n");
+    return { contents: { kind: "markdown", value }, range: rangeOf(positionAt(doc, named.range.start), positionAt(doc, named.range.end)) };
+  }
+
+  /** As it is in the editor. A file with a mistake has none: the check says what is wrong. */
+  private async dictionaryIn(uri: string): Promise<Dictionary | undefined> {
+    const text = this.open.get(uri)?.text ?? (await disk.readText(uri).catch(() => undefined));
+    if (text === undefined) return undefined;
+    if (this.dictionaryCache?.uri !== uri || this.dictionaryCache.text !== text) {
+      const { dictionary } = loadDictionary(text, uri);
+      this.dictionaryCache = { uri, text, ...(dictionary !== undefined ? { dictionary } : {}) };
+    }
+    return this.dictionaryCache.dictionary;
+  }
+  private dictionaryCache: { readonly uri: string; readonly text: string; readonly dictionary?: Dictionary } | undefined;
 
   private get rules(): Map<string, RuleMeta> {
     return (this.ruleCache ??= builtInRules());

@@ -19,6 +19,7 @@ export interface Matcher {
 }
 export interface Term {
   readonly name: string;
+  readonly means?: string;
   readonly in?: readonly NamePlace[];
   readonly insteadOf: readonly string[];
   readonly types?: readonly string[];
@@ -125,6 +126,14 @@ function checkerFor(place: NamePlace, dictionary: Dictionary, differing: Readonl
     const near = spelled.get(plainName(name));
     return { severity: unregistered, isUnregistered: true, message: `${shown} isn't in the data dictionary${near !== undefined ? `, which has ${near}` : ""}`, isNew: near === undefined || differing.has(plainName(name)) };
   };
+}
+
+/** What a name stands for in this place, also if it is another name of a term. */
+export function termFor(dictionary: Dictionary, name: string, place: NamePlace): Term | undefined {
+  if (!dictionary.in.includes(place)) return undefined;
+  const written = (text: string) => (place === "header" ? text.toLowerCase() : text);
+  const here = [...dictionary.terms.values()].filter((term) => term.in === undefined || term.in.includes(place));
+  return here.find((term) => written(term.name) === written(name)) ?? here.find((term) => term.insteadOf.some((other) => written(other) === written(name)));
 }
 
 /** What `dictionary write` has to know about a use of a name: it is still to be registered, it is registered or needn't be, or the check reports it and has to go on doing so. */

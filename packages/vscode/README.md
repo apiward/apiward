@@ -7,6 +7,7 @@ Checks Swagger 2.0, OpenAPI 3.0, 3.1 and 3.2 and GraphQL contracts as you type, 
 - **Breaking changes** underlined as you make them, compared with your main branch.
 - **Quick fixes** for misspelled fields and references, undeclared path parameters, missing `operationId`s and more. Your comments and formatting stay as they are.
 - **`$ref`**: Go to Definition and a preview on hover, in the same file and across files. Find All References shows what uses a definition.
+- **Data dictionary**: point at the name of a property, parameter or header to see what it means.
 
 Nothing else to install, and nothing leaves your computer: Apiward makes no network requests.
 
