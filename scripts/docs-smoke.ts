@@ -179,7 +179,7 @@ try {
   await evaluate(`${root}.querySelector('.nav-list > details:first-of-type summary').focus()`);
   await press("ArrowDown");
   expect(await evaluate<boolean>(`${root}.activeElement === ${root}.querySelectorAll('.nav-list > details > summary')[1]`), "the arrows skip what is in closed groups");
-  const search = (text: string) => evaluate(`(() => { const s = ${root}.querySelector('input[type=search]'); s.value = ${JSON.stringify(text)}; s.dispatchEvent(new Event('input')); })()`);
+  const search = (text: string) => callWith(`function (text) { const s = ${root}.querySelector('input[type=search]'); s.value = text; s.dispatchEvent(new Event('input')); }`, text);
   await search("4");
   await waitFor(`${root}.querySelector('.inside .place') !== null`, "what one letter finds");
   // In the layout of a client, what was found is on a part that isn't shown at first
@@ -301,7 +301,7 @@ try {
   }
   const beside = await evaluate<number[]>(`[${root}.querySelector('.named strong'), ${picker}, ${root}.querySelector('.nav')].map((e) => e.getBoundingClientRect()).map((b, i) => [b.top + b.height / 2, b.right][i === 2 ? 1 : 0]).concat(${picker}.getBoundingClientRect().right)`);
   expect(Math.abs(beside[0]! - beside[1]!) <= 2 && beside[3]! < beside[2]!, "the version is next to the title", beside);
-  const choose = (name: string) => evaluate(`(s => { s.focus(); s.value = ${JSON.stringify(name)}; s.dispatchEvent(new Event('change')); })(${picker})`);
+  const choose = (name: string) => callWith(`function (name) { const s = ${picker}; s.focus(); s.value = name; s.dispatchEvent(new Event('change')); }`, name);
   await evaluate(`${root}.querySelector('[data-operation="GET /drinks"]').click()`);
   await waitFor(`${heading} === 'List drinks'`, "an operation of version 2");
   await choose("v1");
