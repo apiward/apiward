@@ -226,7 +226,7 @@ This writes `dictionary.yaml` with every name, the type that most APIs give it, 
 - **Decide** where a comment says that other APIs have another type. The check reports those APIs until they agree, unless the name [may differ](#names-that-may-differ).
 - **Spellings** that only a few APIs have are left out, so the check reports them.
 
-Run it again whenever you like. It only adds names that are new, and lists those that no API has any more, if all APIs could be read completely. All that you wrote stays as it is. Names that `allow` or `flag` covers aren't added.
+Run it again whenever you like. It only adds names that are new, and lists those that no API has any more, if all APIs could be read completely. It also lists patterns in `except` that no API needs any more, so you can delete them, unless another project uses the same dictionary. One that an example in `passes` needs isn't listed. All that you wrote stays as it is. Names that `allow` or `flag` covers aren't added.
 
 It follows [the places](#choose-the-places) of the file. To start with headers too, first make a `dictionary.yaml` that has only the line `in: [property, parameter, header]`. A name that is right in some places and reported in others gets an `in`. Places where `unregistered` is `off` are left out, unless it is `off` for all.
 
