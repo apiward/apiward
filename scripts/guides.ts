@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 import { type Block, type Inline, parseMarkdown } from "../packages/docs/src/markdown.ts";
 import { diagram } from "./diagrams.ts";
 import { exampleNames, fileOfExample, filesOf } from "./examples.ts";
+import { sampleOf } from "./samples.ts";
 import { entry, esc, page } from "./page.ts";
 
 const ROOT = new URL("../", import.meta.url);
@@ -177,6 +178,7 @@ class Guide {
 /** The files of an example, which GitHub shows in its folder. */
 const filesIn = (example: string) => `
 <h2 id="files">Files</h2>
+<p><a href="../playground/?sample=${sampleOf(example)}">Open them in the playground</a> to change them and see what happens, without installing anything.</p>
 ${filesOf(example).map((f) => `<h3>${esc(f)}</h3>\n<pre><code>${esc(readFileSync(new URL(`examples/${example}/${f}`, ROOT), "utf8").replace(/\r\n/g, "\n"))}</code></pre>`).join("\n")}`;
 
 const shortened = (text: string) => (text.length <= 160 ? text : `${text.slice(0, 160).replace(/\s+\S*$/, "")} …`);

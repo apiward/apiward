@@ -416,7 +416,11 @@ async function entriesFromDrop(items: DataTransferItemList): Promise<Record<stri
 
 async function loadSample(name: string, open: Opened & { readonly push?: boolean } = {}) {
   const res = await fetch(new URL(`../../../samples/${name}.json`, import.meta.url));
-  if (!res.ok) return toast(`Couldn't load the ${name} sample (HTTP ${res.status})`);
+  if (!res.ok) {
+    toast(`Couldn't load the ${name} sample (HTTP ${res.status})`);
+    if (state.sample === undefined && Object.keys(state.files).length === 0 && name !== "petstore") await loadSample("petstore");
+    return;
+  }
   const files = (await res.json()) as Record<string, string>;
   // A sample with an old/ and a new/ folder is a comparison
   const part = (dir: string) => Object.fromEntries(Object.entries(files).flatMap(([p, t]) => (p.startsWith(dir) ? [[p.slice(dir.length), t]] : [])));
@@ -1473,7 +1477,7 @@ el.version.textContent = `Engine ${VERSION}`;
     setMode("docs");
   }
   if (url) return void loadUrl(url, open);
-  // ?sample=changes, for links from elsewhere
+  // ?sample=changes, for links from elsewhere. The examples have no button, but can be opened too
   const sample = params.get("sample");
-  await loadSample([...document.querySelectorAll<HTMLElement>("[data-sample]")].some((b) => b.dataset["sample"] === sample) ? (sample as string) : "petstore", open);
+  await loadSample(sample !== null && /^[a-z][a-z-]*$/.test(sample) ? sample : "petstore", open);
 })();

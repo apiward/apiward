@@ -1,50 +1,34 @@
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join, relative, sep } from "node:path";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
-import { fileURLToPath } from "node:url";
 import { apiIdFor } from "@apiward/engine";
 import { graphqlPack } from "@apiward/format-graphql";
 import { openapiPack } from "@apiward/format-openapi";
+import { filesOfSample, SAMPLES, WITH_BUTTON } from "../../../scripts/samples.ts";
 import { answerLinks, linksIn } from "../src/links.ts";
 import { loadApis, prepareMocks } from "../src/mock.ts";
 import { fixEdit, fixEverything, globRegex, prepareOld, run, upgradeEverything, type OldVersion, type RunInput } from "../src/run.ts";
 
-const SAMPLES = fileURLToPath(new URL("../samples/", import.meta.url));
 const packs = [openapiPack, graphqlPack];
-const folder = (dir: string): Record<string, string> => {
-  const out: Record<string, string> = {};
-  const walk = (d: string) => {
-    for (const n of readdirSync(d)) {
-      const p = join(d, n);
-      if (statSync(p).isDirectory()) walk(p);
-      else out[relative(dir, p).split(sep).join("/")] = readFileSync(p, "utf8");
-    }
-  };
-  walk(dir);
-  return out;
-};
 const check = (files: Record<string, string>, extra: Partial<RunInput> = {}) =>
   run({ files, recommended: true, useConfig: true, today: "2026-12-18", ...extra }, packs, "test");
 const rules = (out: Awaited<ReturnType<typeof run>>) => out.issues.map((i) => i.ruleId);
 
-const pets = readFileSync(join(SAMPLES, "petstore-3.0.yaml"), "utf8");
+const textOf = (sample: string, path: string): string => filesOfSample(sample)[path]!;
+const pets = textOf("petstore", "petstore-3.0.yaml");
 
 describe("playground samples", () => {
   const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
-  const build = readFileSync(new URL("../../../scripts/build-web.ts", import.meta.url), "utf8");
-  const sets = new Map([.../sampleSets[^{]*\{([^}]*)\}/.exec(build)![1]!.matchAll(/(\w+): "([^"]+)"/g)].map((m) => [m[1] as string, m[2] as string]));
-  const files = (source: string) => (source.endsWith(".yaml") ? { [source]: readFileSync(join(SAMPLES, source), "utf8") } : folder(join(SAMPLES, source)));
 
   it("every button has a sample, and every sample a button", () => {
-    assert.deepEqual([...html.matchAll(/data-sample="(\w+)"/g)].map((m) => m[1]).sort(), [...sets.keys()].sort());
+    assert.deepEqual([...html.matchAll(/data-sample="(\w+)"/g)].map((m) => m[1]).sort(), [...WITH_BUTTON.keys()].sort());
   });
 
   it("every button names the version of its sample", async () => {
     const buttons = [...html.matchAll(/class="sample" data-sample="(\w+)">.*<span class="ver">([^<]+)<\/span>/g)];
-    assert.equal(buttons.length, sets.size - 1, "all but the one for comparing");
+    assert.equal(buttons.length, WITH_BUTTON.size - 1, "all but the one for comparing");
     for (const [, name, version] of buttons) {
-      const texts = Object.values(files(sets.get(name as string)!));
+      const texts = Object.values(filesOfSample(name as string));
       const written = texts.map((t) => /^(?:openapi|swagger): *["']?(\d+\.\d+)/m.exec(t)?.[1]).find((v) => v !== undefined);
       assert.equal(version, written ?? "SDL", name);
     }
@@ -54,15 +38,25 @@ describe("playground samples", () => {
     const group = /aria-labelledby="samples-ideal">([\s\S]*?)<\/div>/.exec(html)![1]!;
     const names = [...group.matchAll(/data-sample="(\w+)"/g)].map((m) => m[1] as string);
     assert.ok(names.length >= 2);
-    for (const name of names) assert.deepEqual((await check(files(sets.get(name)!))).issues.map((i) => `${i.ruleId} ${i.line}`), [], name);
+    for (const name of names) assert.deepEqual((await check(filesOfSample(name))).issues.map((i) => `${i.ruleId} ${i.line}`), [], name);
   });
 
   it("there is one for every supported format, version and rule pack, and each shows something", async () => {
     const shown = new Set<string>();
-    for (const source of sets.values()) for (const r of rules(await check(files(source)))) shown.add(r.split("/")[0] as string);
+    for (const name of WITH_BUTTON.keys()) for (const r of rules(await check(filesOfSample(name)))) shown.add(r.split("/")[0] as string);
     const versions = Array.from({ length: 10 }, (_, i) => `3.${i}`).filter((v) => openapiPack.supports(`${v}.0`));
-    assert.deepEqual(shown.has("apiward") && rules(await check(files(sets.get("dictionary")!))), Array(5).fill("apiward/dictionary"));
+    assert.deepEqual(shown.has("apiward") && rules(await check(filesOfSample("dictionary"))), Array(5).fill("apiward/dictionary"));
     for (const prefix of [...versions.map((v) => `oas${v}`), ...(openapiPack.supports("2.0") ? ["swagger2"] : []), "graphql", ...Object.keys(openapiPack.optional ?? {})]) assert.ok(shown.has(prefix), `no playground sample shows ${prefix}`);
+  });
+
+  it("the page of every example opens it, and the playground can read it", async () => {
+    for (const [name, source] of SAMPLES) {
+      if (!source.startsWith("examples/")) continue;
+      assert.match(name, /^[a-z][a-z-]*$/, "app.ts opens only such names");
+      const files = filesOfSample(name);
+      const out = await check(files["new/openapi.yaml"] === undefined ? files : { "openapi.yaml": files["new/openapi.yaml"] });
+      assert.deepEqual([out.configErrors, out.apis.length > 0], [[], true], name);
+    }
   });
 });
 
@@ -86,7 +80,7 @@ describe("playground check (packages/web/src/run.ts)", () => {
     assert.deepEqual([await found(10), await found(1_000_000)], [1, 0]);
   });
   it("uses a dropped .apiward.yaml: APIs, custom rules, multi-file $refs", async () => {
-    const out = await check(folder(join(SAMPLES, "orders")));
+    const out = await check(filesOfSample("orders"));
     assert.equal(out.configUsed, true);
     assert.deepEqual(out.configErrors, []);
     assert.deepEqual(out.apis.map((a) => a.id), ["orders-v2"]);
@@ -95,7 +89,7 @@ describe("playground check (packages/web/src/run.ts)", () => {
   });
 
   it("shows where a credential is, and not what it is", async () => {
-    const out = await check(folder(join(SAMPLES, "secrets")));
+    const out = await check(filesOfSample("secrets"));
     assert.deepEqual(out.issues.map((i) => `${i.path} ${i.ruleId}`), ["openapi.yaml secrets/url-credentials", "schemas/delivery.yaml shop/courier-token"]);
     for (const part of ["q7Rk2ZpX", "k3v9x2m7"]) assert.ok(!JSON.stringify(out).includes(part));
   });
@@ -123,7 +117,7 @@ apis: { gateway: { entry: g.yaml, ruleset: gw }, pets: { entry: p.yaml } }
   });
 
   it("checks the plugin files that an API names", async () => {
-    const files = folder(join(SAMPLES, "kong"));
+    const files = filesOfSample("kong");
     const out = await check(files);
     assert.deepEqual([out.configErrors, out.notes], [[], []]);
     assert.ok(out.issues.some((i) => i.path === "kong/plugins.yaml" && i.ruleId === "kong/plugin-scope" && i.message.includes('did you mean "orders"?')));
@@ -149,14 +143,14 @@ apis: { gateway: { entry: g.yaml, ruleset: gw }, pets: { entry: p.yaml } }
   const OWNER = "rules:\n  must-have-owner: { given: $.info, severity: error, then: { field: x-owner, function: truthy } }\n";
 
   it("uses the Spectral ruleset next to the specs", async () => {
-    const out = await check(folder(join(SAMPLES, "spectral")), { recommended: false });
+    const out = await check(filesOfSample("spectral"), { recommended: false });
     assert.deepEqual([out.configErrors, out.apis.map((a) => a.id)], [[], ["library"]]);
     const found = rules(out);
     assert.ok(found.includes("spectral/paths-kebab-case") && found.includes("spectral/must-have-owner"));
     assert.ok(found.includes("apiward/operation-id"), "spectral:oas");
     assert.ok(!found.includes("apiward/info-contact") && !found.includes("apiward/error-responses"), found.join());
     assert.match(out.notes[0]!, /^The rules of \.spectral\.yaml are used\.$/);
-    const both = await check(folder(join(SAMPLES, "spectral")));
+    const both = await check(filesOfSample("spectral"));
     assert.ok(rules(both).includes("apiward/error-responses"), "with the recommended rules");
     const [, choice] = /, and Apiward's recommended ones too\. To use only yours, choose "([^"]+)" at the top\.$/.exec(both.notes[0]!) ?? [];
     assert.ok(readFileSync(new URL("../index.html", import.meta.url), "utf8").includes(`<option value="compliance">${choice}</option>`), both.notes[0]);
@@ -186,7 +180,7 @@ apis: { gateway: { entry: g.yaml, ruleset: gw }, pets: { entry: p.yaml } }
   });
 
   it("finds API roots in loose files and groups GraphQL files into one API", async () => {
-    const files = { ...folder(join(SAMPLES, "orders")), "schema.graphql": "type Query { a: Int }\n", "more.graphql": "extend type Query { b: Int }\n" };
+    const files = { ...filesOfSample("orders"), "schema.graphql": "type Query { a: Int }\n", "more.graphql": "extend type Query { b: Int }\n" };
     const out = await check(files, { useConfig: false });
     assert.deepEqual(out.apis.map((a) => `${a.id}:${a.format}`).sort(), ["graphql:graphql", "orders-v2:openapi"]);
   });
@@ -279,7 +273,7 @@ apis: { gateway: { entry: g.yaml, ruleset: gw }, pets: { entry: p.yaml } }
 describe("playground: breaking changes", () => {
   const compare = async (old: OldVersion, files: Record<string, string>, extra: Partial<RunInput> = {}) =>
     run({ files, recommended: false, useConfig: true, today: "2026-12-18", ...extra }, packs, "test", await prepareOld(old, packs));
-  const sample = folder(join(SAMPLES, "changes"));
+  const sample = filesOfSample("changes");
   const [before, after] = [sample["old/bookshop-1.4.yaml"] as string, sample["new/bookshop-1.5.yaml"] as string];
   const shown = (out: Awaited<ReturnType<typeof run>>) => out.changes?.map((c) => `${c.class} ${c.kind} ${c.path}:${c.line}`);
 
@@ -355,7 +349,7 @@ describe("playground: fixes", () => {
 
 describe("playground: fix all", () => {
   it("fixes what is most likely right in every file, leaves decisions, and makes nothing worse", async () => {
-    for (const files of [{ "petstore-3.0.yaml": pets }, folder(join(SAMPLES, "orders")), { "c.yaml": readFileSync(join(SAMPLES, "cinema-3.2.yaml"), "utf8") }]) {
+    for (const files of [{ "petstore-3.0.yaml": pets }, filesOfSample("orders"), filesOfSample("cinema")]) {
       const before = await check(files);
       const { files: changed, fixed } = await fixEverything({ files, recommended: true, useConfig: true, today: "2026-12-18" }, packs);
       const after = await check({ ...files, ...changed });
@@ -385,7 +379,7 @@ components: { schemas: { UserV1: { type: string } } }
 });
 
 it("playground: a mistake in a duplicate GraphQL field is shown and can be fixed", async () => {
-  const text = readFileSync(join(SAMPLES, "graphql/schema.graphql"), "utf8").replace("status: String", "status: tring");
+  const text = textOf("graphql", "schema.graphql").replace("status: String", "status: tring");
   const out = await check({ "schema.graphql": text });
   const line = text.split("\n").findIndex((l) => l.includes("tring") && !l.includes("Strng")) + 1;
   assert.ok(out.issues.some((i) => i.line === line && /Unknown type "tring"/.test(i.message) && i.fixes?.includes('Change to "String"')));
@@ -394,7 +388,7 @@ it("playground: a mistake in a duplicate GraphQL field is shown and can be fixed
 
 describe("playground upgrade", () => {
   const input = (files: Record<string, string>, extra: Partial<RunInput> = {}): RunInput => ({ files, recommended: false, useConfig: true, today: "2026-12-18", ...extra });
-  const parcels = readFileSync(join(SAMPLES, "parcels-2.0.yaml"), "utf8");
+  const parcels = textOf("swagger", "parcels-2.0.yaml");
   const upgrade = async (i: RunInput, to: string) => upgradeEverything(i, (await run(i, packs, "test")).apis, to);
 
   it("offers the versions that come after the one of the file", async () => {
@@ -454,9 +448,8 @@ describe("playground upgrade", () => {
 
   it("answers requests to every operation of every OpenAPI sample", async () => {
     let answered = 0;
-    for (const sample of ["coffee-3.1.yaml", "trains-3.0.yaml", "petstore-3.0.yaml", "cinema-3.2.yaml", "parcels-2.0.yaml", "orders", "versions", "kong", "agents", "spectral"]) {
-      const path = join(SAMPLES, sample);
-      const files = statSync(path).isDirectory() ? folder(path) : { [sample]: readFileSync(path, "utf8") };
+    for (const sample of ["coffee", "trains", "petstore", "cinema", "swagger", "orders", "versions", "kong", "agents", "spectral"]) {
+      const files = filesOfSample(sample);
       const input: RunInput = { files, recommended: true, useConfig: true, today: "2026-12-22" };
       const mocks = await prepareMocks(input, await run(input, packs, "test"), packs);
       for (const api of mocks.apis) {
@@ -503,7 +496,7 @@ describe("playground upgrade", () => {
   });
 
   it("makes up other data each time, and says where data is from", async () => {
-    const files = { "petstore-3.0.yaml": readFileSync(join(SAMPLES, "petstore-3.0.yaml"), "utf8") };
+    const files = filesOfSample("petstore");
     const input: RunInput = { files, recommended: true, useConfig: true, today: "2026-12-22" };
     const output = await run(input, packs, "test");
     const { issues } = output;

@@ -621,6 +621,13 @@ paths:
   await s("Page.navigate", { url: `${site}/?sample=changes` }); // the playground's address until 0.62.2: the homepage passes it on
   await waitFor(`${tab} === 'Breaking changes (4)'`, "a link to the example");
   expect(true, "a link can open the example");
+  const toFiles = await evaluate<string>(`fetch('${site}/guides/example-required-header.html').then(r => r.text()).then(t => /href="\\.\\.(\\/playground\\/\\?sample=[a-z-]+)"/.exec(t)?.[1] ?? '')`);
+  await s("Page.navigate", { url: `${site}${toFiles}` });
+  await waitFor(`[...document.querySelectorAll('.rid')].some(e => e.textContent === 'apiward/required')`, `the files of an example, from its page (${toFiles})`);
+  expect(true, "the page of an example opens its files");
+  await s("Page.navigate", { url: `${site}/playground/?sample=no-such-sample` });
+  await waitFor("document.querySelector('.sample[aria-current=true]')?.dataset.sample === 'petstore'", "the pet store instead of an unknown sample");
+  expect(true, "an unknown sample opens the pet store");
   await s("Page.navigate", { url: "about:blank" });
   await s("Page.navigate", { url: shared });
   await waitFor(`${tab} === 'Breaking changes (4)'`, "the shared comparison");
@@ -691,7 +698,8 @@ paths:
   }
 
   expect(unreadable.size === 0, "all text has enough contrast, and all controls have a name", [...unreadable].slice(0, 12).join("\n      "));
-  expect(errors.length === 0, "no errors in the browser console", errors.join("\n    "));
+  const unexpected = errors.filter((e) => !e.endsWith("/samples/no-such-sample.json")); // asked for above
+  expect(unexpected.length === 0, "no errors in the browser console", unexpected.join("\n    "));
 
   // 10. A page that can't load the engine must say so, not look as if there were no problems.
   if (arg("--url") === undefined) {
